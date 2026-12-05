@@ -1,0 +1,176 @@
+{
+  "format": 2,
+  "id": "rac2-native-plus",
+  "name": "RAC2 Native+",
+  "version": "0.1.0-dev.66",
+  "author": "glawks",
+  "description": "Experimental enhanced pause root, Options and settings overlays and mod browser for Going Commando.",
+  "license": "GPL-3.0-only",
+  "api": "1.42",
+  "games": {
+    "rac2": [
+      "ntsc"
+    ]
+  },
+  "settings": [
+    {
+      "key": "alphabetical",
+      "name": "Alphabetical mod list",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "mark_defaults",
+      "name": "Mark default settings",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "custom_renderer",
+      "name": "Custom pause UI",
+      "type": "bool",
+      "default": true,
+      "description": "Experimental Native+ layout over the native pause page."
+    },
+    {
+      "key": "native_panel_suppression",
+      "name": "Native panel suppression",
+      "type": "bool",
+      "default": true,
+      "description": "Hides the inherited Camera page; uses opaque fallback when validation fails."
+    },
+    {
+      "key": "native_font_experiment",
+      "name": "Use native font",
+      "type": "bool",
+      "default": false,
+      "description": "Off: Overlay (default). On: All-native title, rows and prompts on validated level 1. Other levels fall back to Overlay."
+    },
+    {
+      "key": "overlay_typeface",
+      "name": "Overlay typeface (0 Pixel, 1 Oxanium, 2 Rajdhani)",
+      "type": "int",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "description": "Custom fonts are prepared at build time. Pixel fallback if unavailable. Native mode is unchanged."
+    },
+    {
+      "key": "enhanced_hub",
+      "name": "Enhanced overlay hub",
+      "type": "bool",
+      "default": true,
+      "description": "Opens the new Native+ hub from pause Options in Overlay mode. Off: original Mods list. Title and Native mode retain the classic entry."
+    },
+    {
+      "key": "overhaul_options",
+      "name": "Enhanced Options screen",
+      "type": "bool",
+      "default": true,
+      "description": "Experimental NTSC-U Options and Camera overlays with native navigation. Relocated page validation and native fallback."
+    },
+    {
+      "key": "extra_options",
+      "name": "Experimental separate Native+ entry",
+      "type": "bool",
+      "default": true,
+      "description": "Adds a virtual row after Mods and scrolls the enhanced Options menu on validated planets. Disable if input conflicts."
+    },
+    {
+      "key": "overhaul_root",
+      "name": "Enhanced main pause menu (experimental)",
+      "type": "bool",
+      "default": true,
+      "description": "Restyle the full seven-entry pause menu on validated NTSC-U layouts. Other layouts stay native."
+    },
+    {
+      "key": "overhaul_weapons",
+      "name": "Enhanced Weapons typography and mouse (experimental)",
+      "type": "bool",
+      "default": true,
+      "description": "Keeps native weapon icons, preview and layout. Restyles labels and Exit on validated English NTSC pages."
+    },
+    {
+      "key": "overhaul_gadgets",
+      "name": "Enhanced Gadgets typography and mouse (experimental)",
+      "type": "bool",
+      "default": true,
+      "description": "Keeps native gadget icons, previews and equipment actions. Restyles headings, live name and validated prompts, with mouse selection/equip on validated NTSC layouts."
+    },
+    {
+      "key": "weapons_custom_layout_v2",
+      "name": "Weapons: experimental custom layout",
+      "type": "bool",
+      "default": true,
+      "description": "Requires Enhanced Weapons. Replaces four native static shell sprites. Reload after changing."
+    },
+    {
+      "key": "custom_weapon_classic",
+      "name": "Weapons: Classic recreation",
+      "type": "bool",
+      "default": true,
+      "description": "Custom layout only. Rebuilds the original chamfered shell. Off: rectangular prototype. Classic ignores grid shift and retains native slot backdrops."
+    },
+    {
+      "key": "weapons_tinted_underlay_v2",
+      "name": "Weapons: Classic tinted native underlay (test)",
+      "type": "bool",
+      "default": true,
+      "description": "Retains only the native background sprite beneath icons; applies the selected theme and opacity. Off: fully custom shell with transparent cut-outs. Falls back if the background colour cannot be validated."
+    },
+    {
+      "key": "custom_weapon_slots",
+      "name": "Weapons: custom slot frames",
+      "type": "bool",
+      "default": true,
+      "description": "Custom layout only. Classic replaces slot borders but retains native backgrounds and cursor; rectangle mode replaces both. Disable to retain native slot styling."
+    },
+    {
+      "key": "custom_weapon_shift",
+      "name": "Weapons: test grid shift",
+      "type": "bool",
+      "default": false,
+      "description": "Requires custom layout and slots. Moves native grid 12 units left and adjusts hover hitboxes. Experimental; disable if alignment differs."
+    },
+    {
+      "key": "weapon_theme_v2",
+      "name": "Weapons: theme (0 Default, 1 Blue, 2 Violet, 3 Amber, 4 Grey)",
+      "type": "int",
+      "default": 2,
+      "min": 0,
+      "max": 4,
+      "description": "Violet is the dev.58 test default. Theme 0 retains the original-style Classic palette. Change in game through Native+ hub > Appearance > Weapons theme. Launcher live updates depend on the running port receiving settings changes."
+    },
+    {
+      "key": "weapon_panel_opacity",
+      "name": "Weapons: panel opacity (%)",
+      "type": "int",
+      "default": 91,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "weapons_hd_icons",
+      "name": "Weapons: runtime icons (test)",
+      "type": "bool",
+      "default": true,
+      "description": "Generate transparent weapon silhouettes locally from the player\u2019s RAC2 HUD textures. Experimental; missing or rejected icons stay native. Turn off to use native icons."
+    },
+    {
+      "key": "weapons_icon_outline",
+      "name": "Weapons: outline runtime icons",
+      "type": "bool",
+      "default": false,
+      "description": "Hollow contour for generated weapon icons. Turn off for filled silhouettes. Takes effect after returning to gameplay; cached styles are stored separately."
+    },
+    {
+      "key": "weapons_icon_upscaler",
+      "name": "Weapons: upscaler (3 Glawks Adaptive)",
+      "type": "int",
+      "default": 3,
+      "min": 0,
+      "max": 7,
+      "description": "0 Bicubic, 1 xBRZ, 2 Hybrid, 3 Glawks Adaptive, 4 Standard, 5 Detail, 6 Thin, 7 Precision. Glawks uses CPU-only xBRZ, pre-trace filters and Potrace. Return to gameplay after changing settings."
+    }
+  ]
+}

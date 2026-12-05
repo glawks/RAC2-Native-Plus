@@ -1,0 +1,54 @@
+{
+  "Clank Zapper": {
+    "turdsize": 0,
+    "opticurve": true,
+    "item": 9,
+    "blur": 0.6,
+    "close": 1.0,
+    "contrast": 3.0,
+    "sharpen": 200,
+    "threshold": 198,
+    "stroke": -1,
+    "alphamax": 1.34,
+    "opttolerance": 1.0
+  },
+  "Miniturret Glove": {
+    "turdsize": 0,
+    "opticurve": true,
+    "item": 41,
+    "blur": 1.05,
+    "close": 1.5,
+    "contrast": 1.15,
+    "sharpen": 200,
+    "threshold": 182,
+    "stroke": -1,
+    "alphamax": 1.34,
+    "opttolerance": 1.0
+  },
+  "Hoverbomb Gun": {
+    "turdsize": 0,
+    "opticurve": true,
+    "item": 25,
+    "blur": 1.1,
+    "close": 0,
+    "contrast": 2.65,
+    "sharpen": 150,
+    "threshold": 254,
+    "stroke": 0,
+    "alphamax": 0.05,
+    "opttolerance": 0.03
+  },
+  "Zodiac": {
+    "turdsize": 0,
+    "opticurve": true,
+    "item": 43,
+    "blur": 0.4,
+    "close": 0,
+    "contrast": 1.95,
+    "sharpen": 0,
+    "threshold": 230,
+    "stroke": 1,
+    "alphamax": 0.79,
+    "opttolerance": 0.62
+  }
+}

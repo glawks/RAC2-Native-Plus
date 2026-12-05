@@ -1,0 +1,43 @@
+diff --git a/port/game/rac2/host/options.c b/port/game/rac2/host/options.c
+--- a/port/game/rac2/host/options.c
++++ b/port/game/rac2/host/options.c
+@@ -518,7 +518,39 @@
+ static int video_shown(void) {
+     return video_page != 0
+            && (GREF(gaddr, MENU_SCREEN + 0x14u) == video_page
+                || GREF(gaddr, MENU_SCREEN + 0x18u) == video_page);
+ }
+ 
++/* Optional read-only C ABI for menu-overhaul mods. Call from a game-tick
++ * callback, not the renderer thread. No changes to settings or input. */
++#ifdef __cplusplus
++extern "C"
++#endif
++#if defined(_WIN32)
++__declspec(dllexport)
++#endif
++int openrac_rac2_video_snapshot_v1(uint32_t source, int* cursor, char* text,
++                                  int max_rows, int text_bytes) {
++    if (cursor == NULL || text == NULL || max_rows <= 0 || max_rows > 64
++        || text_bytes != 96 || !video_shown() || source != video_page
++        || GREF(gaddr, MENU_SCREEN + 0x14u) != video_page
++        || GREF(gaddr, MENU_SCREEN + 0x18u) != 0) {
++        return 0;
++    }
++    const int rows = openrac_game_option_rows();
++    if (rows <= 0 || rows > max_rows || page_cursor < 0 || page_cursor >= rows) {
++        return 0;
++    }
++    for (int i = 0; i < rows; ++i) {
++        char* label = text + (2 * i) * text_bytes;
++        char* value = label + text_bytes;
++        memset(label, 0, (size_t)(2 * text_bytes));
++        openrac_game_option_row_text(i, label, value, text_bytes);
++        label[text_bytes - 1] = 0;
++        value[text_bytes - 1] = 0;
++    }
++    *cursor = page_cursor;
++    return rows;
++}
++
+ static int video_text(int id) {
