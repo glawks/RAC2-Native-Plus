@@ -1,6 +1,12 @@
-# RAC2 Native+ 0.1.0-dev.66
+# RAC2 Native+ 0.1.0-dev.67
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
+
+## dev.67 testing
+
+Fresh settings use OpenRAC’s pause root and Options panel. Weapons and Gadgets keep their own enhancement switches. Existing profiles keep their preferences. For the native layout on an existing profile, turn off Enhanced main pause menu and Enhanced Options screen. Native+ settings are inside Mods.
+
+To exercise the row-order fix, enable Enhanced Options screen with Use native font off. On current OpenRAC, check Controller, Keyb. and Mouse, Mods, Sound, Camera and Video in order. Test entering and backing out with controller, keyboard and mouse on the level-6 save, then change planets. With Enhanced Options off, also check weapon selection, equip, gadget preview and generated icons.
 
 ## Licence
 

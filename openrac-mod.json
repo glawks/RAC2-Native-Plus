@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.66",
+  "version": "0.1.0-dev.67",
   "author": "glawks",
   "description": "Experimental enhanced pause root, Options and settings overlays and mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -66,21 +66,21 @@
       "key": "overhaul_options",
       "name": "Enhanced Options screen",
       "type": "bool",
-      "default": true,
+      "default": false,
       "description": "Experimental NTSC-U Options and Camera overlays with native navigation. Relocated page validation and native fallback."
     },
     {
       "key": "extra_options",
       "name": "Experimental separate Native+ entry",
       "type": "bool",
-      "default": true,
+      "default": false,
       "description": "Adds a virtual row after Mods and scrolls the enhanced Options menu on validated planets. Disable if input conflicts."
     },
     {
       "key": "overhaul_root",
       "name": "Enhanced main pause menu (experimental)",
       "type": "bool",
-      "default": true,
+      "default": false,
       "description": "Restyle the full seven-entry pause menu on validated NTSC-U layouts. Other layouts stay native."
     },
     {

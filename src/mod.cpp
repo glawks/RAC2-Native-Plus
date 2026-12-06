@@ -30,7 +30,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.66";
+constexpr char version[] = "0.1.0-dev.67";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -395,14 +395,48 @@ void restore_panels() {
 // Validate the live options table independently of an executable-to-level
 // relocation. The SDK clones Camera's descriptor for Video and mod entries,
 // preserving its parent pointer and all 14 widget slots (options.c).
+struct OptionRow {
+    uint32_t text, action;
+    const char* label;
+    const char* help;
+};
+constexpr OptionRow game_rows[] = {
+    {0x2d93,3,"HelpDesk","Toggle in-game HelpDesk messages."},
+    {0x2d94,4,"Save","Save your current game progress."},
+    {0x2d95,5,"Load","Load a saved game."},
+    {0x2d61,3,"Controller","Configure the controller."},
+    {0x2d97,3,"Sound","Adjust music and sound settings."},
+    {0x2d98,3,"Camera","Adjust camera movement and speed."},
+    {0x7f02,3,"Video","Open OpenRAC video settings."},
+    {0x2d99,3,"Subtitles","Change subtitle settings."},
+    {0x2d9b,12,"Quit Game","Return to the title screen."},
+};
+uint32_t option_entry(uint32_t table,uint32_t count,uint32_t text,uint32_t action) {
+    if ((count!=10 && count!=11) || !page_range(table,20u*(count+1)) ||
+        read_word(table+20u*count+4)!=0) return 0;
+    uint32_t found=0;
+    for(unsigned i=0;i<count;++i){
+        const auto row=table+20u*i;
+        if(read_word(row+4)!=text)continue;
+        if(found || read_word(row+8)!=action)return 0;
+        found=row;
+    }
+    return found;
+}
+bool option_destination(uint32_t table,uint32_t count,uint32_t text,uint32_t source){
+    const auto row=option_entry(table,count,text,3);
+    return row && source && read_word(row+12)==source;
+}
 struct OptionsLinks { uint32_t parent=0, camera=0, mods=0; };
 OptionsLinks options_links(uint32_t table,uint32_t count) {
     if((count!=10&&count!=11)||!page_range(table,20u*(count+1))||
         read_word(table+20u*count+4)!=0)return {};
-    const unsigned last_mod=count==11?8:7;
-    if(read_word(table+20u*5+4)!=0x2d98u||read_word(table+20u*6+4)!=0x7f02u||
-       read_word(table+20u*7+4)!=0x7e82u||(count==11&&read_word(table+20u*8+4)!=0x7e83u))return {};
-    const auto cam=read_word(table+20u*5+12);
+    const auto camera=option_entry(table,count,0x2d98,3);
+    const auto video=option_entry(table,count,0x7f02,3);
+    const auto first=option_entry(table,count,0x7e82,3);
+    const auto second=count==11?option_entry(table,count,0x7e83,3):0;
+    if(!camera||!video||!first||(count==11&&!second))return {};
+    const auto cam=read_word(camera+12);
     if(!guest_range(cam,0x130))return {};
     const auto parent=read_word(cam+0xe0);
     if(!guest_range(parent,0x130)||parent==cam)return {};
@@ -412,15 +446,16 @@ OptionsLinks options_links(uint32_t table,uint32_t count) {
         ++widgets;
     }
     if(widgets!=1)return {};
-    for(unsigned i=5;i<=last_mod;++i){
-        if(read_word(table+20u*i+8)!=3u)return {};
-        const auto child=read_word(table+20u*i+12);
-        if(i>5&&(child<statics_begin||!page_range(child,0x130)))return {};
-        if(read_word(child+0xe0)!=parent||child==parent)return {};
+    std::vector<uint32_t> children{cam};
+    for(auto row:{video,first,second}){
+        if(!row)continue;
+        const auto child=read_word(row+12);
+        if(child<statics_begin||!page_range(child,0x130)||read_word(child+0xe0)!=parent||
+           std::find(children.begin(),children.end(),child)!=children.end())return {};
         for(unsigned j=0;j<14;++j)if(read_word(child+0xec+4*j)!=read_word(cam+0xec+4*j))return {};
-        for(unsigned k=5;k<i;++k)if(child==read_word(table+20u*k+12))return {};
+        children.push_back(child);
     }
-    return {parent,cam,read_word(table+20u*last_mod+12)};
+    return {parent,cam,read_word((second?second:first)+12)};
 }
 OptionsLinks current_options_links() {
     if(!api->relocate_data)return {};
@@ -486,14 +521,6 @@ void sync_suppression() {
         // This gives a second validation path when symbol lookup differs by planet.
         const auto links=current_options_links();
         bool matching_camera_clone=links.mods!=0&&source==links.mods;
-        if(source>=statics_begin&&validated_options_level==status.level&&validated_options_loads==status.loads&&page_range(validated_options_table,20u*6)&&read_word(validated_options_table+20u*5+4)==0x2D98u&&read_word(validated_options_table+20u*5+8)==3u){
-            const auto original=read_word(validated_options_table+20u*5+12);
-            if(!matching_camera_clone&&guest_range(original,0x124)){
-                unsigned occupied_original=0;matching_camera_clone=true;
-                for(unsigned j=0;j<14;++j){const auto w=read_word(original+0xEC+4*j);occupied_original+=w!=0;if(w!=read_word(source+0xEC+4*j))matching_camera_clone=false;}
-                matching_camera_clone=matching_camera_clone&&occupied_original==1;
-            }
-        }
         bool observed_pair=false;
         for(unsigned i=0;i<14;++i) {
             const auto widget=read_word(source+0xEC+4*i);
@@ -742,7 +769,7 @@ bool prompt_matches(uint32_t addr,const char* word){
     }return false;
 }
 bool equipment_page_current(uint32_t source){
-    if(!source||!api->relocate_data||!custom_renderer||native_font_test||!transparency_test||page_visible)return false;
+    if(!source||!api->relocate_data||!custom_renderer||!transparency_test||page_visible)return false;
     const auto state=api->relocate_data(0x001F2840u),game=api->relocate_data(0x001A8BB0u);
     return guest_range(state,0x1c)&&guest_range(game,4)&&read_word(game)==3&&read_word(state+4)&&read_word(state+0x14)==source&&!read_word(state+0x18);
 }
@@ -837,7 +864,7 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
 // worker or do file I/O / image generation inside the native draw hook.
 void preload_runtime_icons(){
     if(!api||!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")||
-       !overhaul_weapons||!custom_weapons_shell||!custom_renderer||native_font_test||
+       !overhaul_weapons||!custom_weapons_shell||!custom_renderer||
        !overlay_registered||!original_item_colors||!api->relocate_data||!api->overlay_image_create)return;
     openrac_play_status st{};
     if(!status_now(st)||st.phase!=OPENRAC_PLAY_PLAYING||st.level<0)return;
@@ -1011,7 +1038,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
        guest_range(state,0x1c)&&read_word(state+0x14)==options_source&&!read_word(state+0x18)&&
        read_word(options_list+0x2FC)==1&&read_word(options_list+0x220)==1&&
        read_word(options_list+0x2F4)==options_table&&read_word(options_list+0x1CC)==options_count&&
-       read_word(options_table+20u*mods_index+4)==(mods_index==8?0x7e83u:0x7e82u);
+       read_word(options_table+20u*mods_index+4)==(options_count==11?0x7e83u:0x7e82u);
     const uint16_t vertical=OPENRAC_PAD_UP|OPENRAC_PAD_DOWN;
     if(gadgets.source){
         if(!input_ok||in->captured||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!gadget_identity(gadgets,st)||!guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=gadgets.source||read_word(state+0x18))return;
@@ -1217,7 +1244,7 @@ void probe_menu(const openrac_play_status& st,uint32_t source,uint32_t list) {
 // Restyle the actual vanilla Camera page, keeping its original controls.
 // Identify it through the live Options table, not by the last selected label.
 bool sync_camera(const openrac_play_status& st,uint32_t source,uint32_t gui,uint32_t table,uint32_t count) {
-    if(table!=validated_options_table||st.loads!=validated_options_loads||st.level!=validated_options_level||count<10||count>11||!page_range(table,20u*(count+1))||read_word(table+20u*5+4)!=0x2D98u||read_word(table+20u*5+8)!=3u||read_word(table+20u*5+12)!=source||!guest_range(source,0x124))return false;
+    if(table!=validated_options_table||st.loads!=validated_options_loads||st.level!=validated_options_level||count<10||count>11||!page_range(table,20u*(count+1))||!option_destination(table,count,0x2d98,source)||!guest_range(source,0x124))return false;
     const auto object=gui+0x3D060u;
     if(!guest_range(object,0x2AC))return false;
     const auto selected=read_word(object+0x2A8),vertical=read_word(0x001A7BA4u),horizontal=read_word(0x001A7BA8u),speed=read_word(0x001A7BACu);
@@ -1249,7 +1276,7 @@ bool sync_camera(const openrac_play_status& st,uint32_t source,uint32_t gui,uint
 bool sync_sound(const openrac_play_status& st,uint32_t source,uint32_t gui,uint32_t table,uint32_t count) {
     if(table!=validated_options_table||st.loads!=validated_options_loads||st.level!=validated_options_level||
        count<10||count>11||!page_range(table,20u*(count+1))||!guest_range(source,0x130)||
-       read_word(table+20u*4+8)!=3u||read_word(table+20u*4+12)!=source)return false;
+       !option_destination(table,count,0x2d97,source))return false;
     const auto links=options_links(table,count);
     // Require the known Options parent and an original, distinct Sound page.
     if(!links.parent||source==links.camera||source==links.parent||read_word(source+0xe0)!=links.parent)return false;
@@ -1283,7 +1310,7 @@ bool sync_sound(const openrac_play_status& st,uint32_t source,uint32_t gui,uint3
 bool sync_controls(const openrac_play_status& st,uint32_t source,uint32_t gui,uint32_t table,uint32_t count) {
     if(table!=validated_options_table||st.loads!=validated_options_loads||st.level!=validated_options_level||
        count<10||count>11||!page_range(table,20u*(count+1))||!guest_range(source,0x130)||
-       read_word(table+20u*3+4)!=0x2d61u||read_word(table+20u*3+8)!=3u||read_word(table+20u*3+12)!=source)return false;
+       !option_destination(table,count,0x2d61,source))return false;
     const auto links=options_links(table,count);
     // Require the known Options parent and an original, distinct Controls page.
     if(!links.parent||source==links.camera||source==links.parent||read_word(source+0xe0)!=links.parent)return false;
@@ -1330,9 +1357,8 @@ bool sync_toggles(const openrac_play_status& st,uint32_t source,uint32_t gui,uin
        (count!=10&&count!=11)||!page_range(table,20u*(count+1))||!guest_range(source,0x130))return false;
     const auto links=options_links(table,count);
     if(!links.parent||source==links.camera||source==links.parent||read_word(source+0xe0)!=links.parent)return false;
-    const unsigned sub=count-2;
-    const bool help=read_word(table+4)==0x2d93u&&read_word(table+8)==3u&&read_word(table+12)==source;
-    const bool subtitles=read_word(table+20u*sub+4)==0x2d99u&&read_word(table+20u*sub+8)==3u&&read_word(table+20u*sub+12)==source;
+    const bool help=option_destination(table,count,0x2d93,source);
+    const bool subtitles=option_destination(table,count,0x2d99,source);
     if(help==subtitles)return false;
     std::vector<HiddenPanel> found;
     for(unsigned i=0;i<14;++i){const auto w=read_word(source+0xec+4*i);if(!w)continue;
@@ -1377,7 +1403,7 @@ bool sync_toggles(const openrac_play_status& st,uint32_t source,uint32_t gui,uin
 bool sync_video(const openrac_play_status& st,uint32_t source,uint32_t table,uint32_t count){
     if(!video_bridge||table!=validated_options_table||st.loads!=validated_options_loads||st.level!=validated_options_level||
        (count!=10&&count!=11)||!page_range(table,20u*(count+1))||
-       read_word(table+20u*6+4)!=0x7f02u||read_word(table+20u*6+8)!=3u||read_word(table+20u*6+12)!=source)return false;
+       !option_destination(table,count,0x7f02,source))return false;
     const auto links=options_links(table,count);
     if(!links.parent||source==links.camera||source==links.mods||source<statics_begin||!page_range(source,0x130))return false;
     std::array<npvideo::Text,npvideo::capacity> data{};
@@ -1415,13 +1441,18 @@ void survey_submenu(const openrac_play_status& st,uint32_t source,uint32_t gui,u
     if(table!=validated_options_table||st.loads!=validated_options_loads||st.level!=validated_options_level||!page_range(table,20u*(count+1))||!page_range(source,0x130))return;
     const auto links=options_links(table,count);if(!links.parent||read_word(source+0xe0)!=links.parent)return;
     const char* title=nullptr;unsigned row=0;
-    for(unsigned i:{0u,1u,2u,3u,4u,6u,7u,count-2,count-1})if(read_word(table+20u*i+8)==3u&&read_word(table+20u*i+12)==source){row=i;title=i==0?"HelpDesk":i==1?"Save":i==2?"Load":i==3?"Controls":i==4?"Sound":i==6?"Video":i==count-2?"Subtitles":i==count-1?"Quit Game":"Keyboard and mouse";break;}
+    for(const auto& known:game_rows){
+        if(!option_destination(table,count,known.text,source))continue;
+        row=(option_entry(table,count,known.text,3)-table)/20;
+        title=known.label;
+        break;
+    }
     if(!title)return;
     if(surveyed_submenu==source&&surveyed_loads==st.loads&&surveyed_level==st.level)return;
     surveyed_submenu=source;surveyed_loads=st.loads;surveyed_level=st.level;
     std::string msg=std::string(title)+" level="+std::to_string(st.level)+" page="+std::to_string(source)+" row_id="+std::to_string(read_word(table+20u*row+4))+" parent="+std::to_string(links.parent)+" gui="+std::to_string(gui);
     for(unsigned i=0;i<14;++i){const auto w=read_word(source+0xec+4*i);if(guest_range(w,0x28))msg+=" slot="+std::to_string(i)+":"+std::to_string(w)+"/"+std::to_string(read_word(w))+"/"+std::to_string(read_word(w+4))+"/"+std::to_string(read_word(w+0x10));}
-    if(row==4){const auto o=gui+0x3d5c0u;if(guest_range(o,0x340))msg+=" audio_cursor="+std::to_string(read_word(o+0x2a8))+" mode="+std::to_string(read_word(0x001a7b98u))+" music="+std::to_string(read_word(0x001a7b9cu))+" effects="+std::to_string(read_word(0x001a7ba0u));}
+    if(read_word(table+20u*row+4)==0x2d97){const auto o=gui+0x3d5c0u;if(guest_range(o,0x340))msg+=" audio_cursor="+std::to_string(read_word(o+0x2a8))+" mode="+std::to_string(read_word(0x001a7b98u))+" music="+std::to_string(read_word(0x001a7b9cu))+" effects="+std::to_string(read_word(0x001a7ba0u));}
     log(OPENRAC_LOG_INFO,"Native+ submenu survey: "+msg);
 }
 // Root list: ConfigureMenuChoiceList / UpdateMenuChoiceListWidgets.
@@ -1633,7 +1664,7 @@ void sync_options() {
         if(guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18))probe_menu(st,read_word(state+0x14),0);
     }
     if(!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0||(options_level>=0&&options_level!=st.level)){config_pending=false;expanded_parent=false;}
-    if(page_visible||!overhaul_options||native_font_test||!custom_renderer||!transparency_test||!pause_registered||!overlay_registered||!api->relocate_data||!api->function_at||!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0) {restore_options();return;}
+    if(page_visible||!custom_renderer||!transparency_test||!pause_registered||!overlay_registered||!api->relocate_data||!api->function_at||!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0) {restore_options();return;}
     const auto state=api->relocate_data(0x001F2840u),game=api->relocate_data(0x001A8BB0u);
     if(!guest_range(state,0x1c)||!guest_range(game,4)||read_word(game)!=3u||!read_word(state+4)||read_word(state+0x18)) {
         restore_options();
@@ -1653,8 +1684,10 @@ void sync_options() {
     if(gadgets.source)restore_gadgets();
     if(sync_weapons(st,source,gui))return;
     if(weapons.source)restore_weapons();
+    if(native_font_test){restore_options();return;}
     if(sync_root(st,source,gui,links))return;
     if(root_active)restore_options();
+    if(!overhaul_options){restore_options();return;}
     if(!source||(source!=native_options_page(st.level)&&source!=links.parent)){
         if(sync_camera(st,source,gui,table,count))return;
         if(sync_sound(st,source,gui,table,count))return;
@@ -1671,7 +1704,12 @@ void sync_options() {
     }
     // Only render layouts whose extra rows match the known SDK IDs. The built-in
     // keyboard/mouse slot precedes Native+ on this build. Do not relabel unknown mods.
-    if(read_word(table+20u*5+4)!=0x2D98u||read_word(table+20u*5+8)!=3u||read_word(table+20u*6+4)!=0x7F02u||read_word(table+20u*6+8)!=3u||read_word(table+20u*7+4)!=0x7E82u|| (count==11&&read_word(table+20u*8+4)!=0x7E83u)) {refuse("unexpected row IDs");return;}
+    for(const auto& known:game_rows){
+        if(!option_entry(table,count,known.text,known.action)){refuse("unexpected row IDs");return;}
+    }
+    const auto first_mod=option_entry(table,count,0x7e82,3);
+    const auto mods=count==11?option_entry(table,count,0x7e83,3):first_mod;
+    if(!first_mod||!mods){refuse("unexpected registered rows");return;}
     bool keyboard=false;
     for(int i=0,n=api->mod_count();i<n;++i){openrac_mod_entry e{};e.size=sizeof e;if(api->mod_entry(i,&e)==OPENRAC_HOOK_OK&&safe(e.id)=="keyboard-mouse")keyboard=true;}
     if((count==11)!=keyboard){refuse("unrecognized extra mod layout");return;}
@@ -1695,7 +1733,7 @@ void sync_options() {
         options_log("active level="+std::to_string(st.level)+" identity="+(source==links.parent?"table parent":"relocation")+" rows="+std::to_string(count)+" list="+std::to_string(list));
     }
     validated_options_table=table;validated_options_loads=st.loads;validated_options_level=st.level;
-    options_list=list;options_source=source;options_table=table;options_count=count;mods_index=keyboard?8:7;
+    options_list=list;options_source=source;options_table=table;options_count=count;mods_index=(mods-table)/20;
     const bool expanded=extra_options&&enhanced_hub&&pad_registered;
     expanded_parent=expanded;parent_age=0;
     if(!expanded){virtual_selected=false;up_to_virtual=false;}
@@ -1707,11 +1745,15 @@ void sync_options() {
     for(const auto& p:options_panels)write_word(p.address+0x10,read_word(p.address+0x10)|hidden_bit);
     Snapshot next;next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::options;next.title="Options";next.cursor=static_cast<int>(selected);
     auto add=[&](const char* label,const char* desc){Row r{};r.label=label;r.full_label=desc;r.kind=OPENRAC_UI_BUTTON;next.rows.push_back(std::move(r));};
-    add("HelpDesk","Toggle in-game HelpDesk messages.");add("Save","Save your current game progress.");add("Load","Load a saved game.");add("Controls","Configure the game controls.");add("Sound","Adjust music and sound settings.");add("Camera","Adjust camera movement and speed.");add("Video","Open OpenRAC video settings.");
-    if(keyboard)add("Keyboard and mouse","Configure keyboard, mouse and gyro.");
-    add("Mods",expanded?"Browse installed mods.":"Browse installed mods and Native+ settings.");
-    if(expanded){add("Native+","Configure appearance and Native+ preferences.");if(selected>mods_index||virtual_selected)++next.cursor;}
-    add("Subtitles","Change subtitle settings.");add("Quit Game","Return to the title screen.");
+    for(unsigned i=0;i<count;++i){
+        const auto entry=table+20u*i;
+        if(entry==mods){
+            add("Mods","Browse installed mods and Native+ settings.");
+            if(expanded)add("Native+","Configure appearance and Native+ preferences.");
+        }else if(entry==first_mod)add("Keyb. and Mouse","Configure keyboard and mouse.");
+        else for(const auto& known:game_rows)if(known.text==read_word(entry+4)){add(known.label,known.help);break;}
+    }
+    if(expanded&&(selected>mods_index||virtual_selected))++next.cursor;
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
 }
 void publish() {
@@ -2332,7 +2374,7 @@ extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
-    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.66 is for RAC2 NTSC"); return 1;}
+    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.67 is for RAC2 NTSC"); return 1;}
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();video_active=false;video_source=0;toggles_active=false;toggles_source=0;submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
@@ -2341,7 +2383,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     const int pause=a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
-    log(OPENRAC_LOG_INFO,"Native+ dev.66: title="+std::to_string(title)+" pause="+std::to_string(pause));
+    log(OPENRAC_LOG_INFO,"Native+ dev.67: title="+std::to_string(title)+" pause="+std::to_string(pause));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     resolve_video_bridge();

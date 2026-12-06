@@ -1,5 +1,7 @@
 # RAC2 Native+ — developer handbook and AI handover
 
+For dev67 see [Development Log](Development-Log.md) and the [current testing instructions](../README.md#dev67-testing). The handbook below describes dev66.
+
 **Maintainer:** glawks (Tom)  
 **Documentation snapshot:** 4 December 2026  
 **Source baseline:** `RAC2-Native-Plus-0.1.0-dev.66-source.zip` (2 December 2026)  

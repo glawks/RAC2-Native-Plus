@@ -1,5 +1,13 @@
 # Native+ development log
 
+## 2026-12-06 — 0.1.0-dev.67 test build
+
+OpenRAC #1042 moved registered pause rows below Controller. Dev66 assumed Camera, Video and the mod entries occupied consecutive fixed positions. Dev67 resolves rows by text ID and native action, follows validated destinations and Camera clone parent/widget links, and renders the live table order. Unrecognised layouts use the game's screen.
+
+Fresh profiles use native root and Options, one Mods row and independently enabled equipment enhancements. Existing configuration keys are preserved. No SDK, icon algorithm or cache migration. See README for testing and existing-profile switches.
+
+Verified the menu integration mock under UBSan, including modern and previous ordering, duplicate-ID fallback, Camera transitions and enhanced equipment with native menu preferences. Built with pinned SDK 1.42.0 on Linux and cross-built Windows x64 using LLVM-MinGW, with both official font atlases, xBRZ and Potrace. Linux linked icon CTest passed. The Windows DLL exports and imports were inspected. Live Windows/ForgeDock and in-game navigation, pointer hit testing, appearance and equip/preview still need testing.
+
 ## 2026-12-05 — repository baseline
 - Imported exact dev66 source archive (SDK 1.42.0), NTSC-U.
 - Source archive SHA-256: ce2953334e497714df64dadf8f5f87302f842d945eb9d4fbab2ccfca41d5585d.

@@ -208,6 +208,8 @@ int main(){
  put(widget_a,0x00344B10u);put(widget_a+4,0x00344B20u);put(widget_a+0x10,1);
  put(widget_b,0x00344AC8u);put(widget_b+4,0x00344AD8u);put(widget_b+0x10,2);
  put(opt_list+0x2fc,1);put(opt_list+0x1cc,11);put(opt_list+0x1bc,8);put(opt_list+0x2f4,opt_table);put(opt_list+0x220,1);
+ const uint32_t initial_ids[]={0x2d93,0x2d94,0x2d95,0x2d61,0x2d97,0x2d98,0x7f02,0x7e82,0x7e83,0x2d99,0x2d9b};
+ for(unsigned i=0;i<11;++i){put(opt_table+20*i+4,initial_ids[i]);put(opt_table+20*i+8,i==1?4:i==2?5:i==10?12:3);}
  put(opt_table+20*5+4,0x2d98);put(opt_table+20*5+8,3);put(opt_table+20*6+4,0x7f02);put(opt_table+20*6+8,3);put(opt_table+20*7+4,0x7e82);put(opt_table+20*8+4,0x7e83);
  frame_cb(nullptr);assert(options_active&&snapshot.view==View::options&&snapshot.rows.size()==11&&snapshot.cursor==8&&snapshot.rows[8].label=="Mods");
  assert(get(widget_a+0x10)==5&&get(widget_b+0x10)==6);
@@ -381,6 +383,19 @@ int main(){
  put(state_addr+0x14,other_page);put(opt_list+0x1bc,8);put(opt_list+0x278,8);
  assert(native_options_page(2)!=other_page&&options_links(opt_table,11).parent==other_page);
  frame_cb(nullptr);assert(options_active&&snapshot.rows.size()==12&&options_status.find("table parent")!=std::string::npos);
+ // Current OpenRAC inserts registered rows immediately after Controller.
+ std::array<uint8_t,220> legacy_rows;
+ std::memcpy(legacy_rows.data(),ram+opt_table,legacy_rows.size());
+ constexpr unsigned current_order[]={0,1,2,3,7,8,4,5,6,9,10};
+ for(unsigned i=0;i<11;++i)std::memcpy(ram+opt_table+20*i,legacy_rows.data()+20*current_order[i],20);
+ frame_cb(nullptr);
+ assert(options_active&&options_links(opt_table,11).parent==other_page&&mods_index==5);
+ assert(snapshot.rows[4].label=="Keyb. and Mouse"&&snapshot.rows[5].label=="Mods"&&snapshot.rows[7].label=="Sound");
+ put(state_addr+0x14,cam_page);frame_cb(nullptr);assert(camera_active&&get(cam_widget+0x10)==5);
+ put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active&&get(cam_widget+0x10)==1);
+ put(opt_table+20*8+4,0x2d98);frame_cb(nullptr);assert(!options_active&&!snapshot.visible);
+ std::memcpy(ram+opt_table,legacy_rows.data(),legacy_rows.size());
+ frame_cb(nullptr);assert(options_active);
  // Refuse if a child has an unrelated parent; no hidden widget flags survive.
  put(video_clone+0xe0,other_page+0x800);frame_cb(nullptr);assert(!options_active&&get(other_a+0x10)==1&&get(other_b+0x10)==2);
  put(video_clone+0xe0,other_page);frame_cb(nullptr);assert(options_active);
@@ -586,6 +601,7 @@ int main(){
  std::memcpy(ram+title_string,"Weapons",8);std::memcpy(ram+wo+0x4a0,"Ammo: 185/200",14);std::memcpy(ram+wo+0x4b8,"Lancer",7);
  constexpr uint32_t wl[]={0x210,0x258,0x2a0},strings[]={title_string,wo+0x4a0,wo+0x4b8};
  for(unsigned i=0;i<3;++i){auto pos=0x00511000u+i*16;put(wo+wl[i],pos);put(pos,float_bits(200.f));put(pos+4,float_bits(50.f));put(wo+wl[i]+0x40,strings[i]);put(wo+wl[i]+0x44,1);}
+ overhaul_options=false; native_font_test=true; // Native pause presentation with enhanced equipment.
  put(state_addr+0x14,wp);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.view==View::weapons&&snapshot.title=="Weapons"&&snapshot.hint=="Ammo: 185/200"&&snapshot.version=="Lancer");
  assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0);
  // Weapons: use the same D-pad route for both left-stick axes. Preserve
