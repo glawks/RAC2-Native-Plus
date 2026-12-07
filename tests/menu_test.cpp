@@ -936,15 +936,34 @@ int main(){
  }
  assert(std::equal(original_items.begin(),original_items.end(),ram+io));
  put(state_addr+0x18,wr);const int before_exit=image_calls;overlay_callback(nullptr,&o);
- assert(image_calls==before_exit);frame_cb(nullptr);assert(!items_source&&!snapshot.visible);
- put(state_addr+0x18,0);put(io+0x368,0);frame_cb(nullptr);assert(!items_source);
- put(io+0x368,io+0x400);put(iw+4,root_update+0x7dc);frame_cb(nullptr);assert(!items_source);
- put(iw+4,root_update+0x7d8);frame_cb(nullptr);assert(items_source==ip);
- overhaul_items=false;frame_cb(nullptr);assert(!items_source&&!snapshot.visible);
+ assert(image_calls==before_exit);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
+ put(state_addr+0x18,0);put(io+0x368,0);frame_cb(nullptr);assert(!editor_source);
+ put(io+0x368,io+0x400);put(iw+4,root_update+0x7dc);frame_cb(nullptr);assert(!editor_source);
+ put(iw+4,root_update+0x7d8);frame_cb(nullptr);assert(editor_source==ip);
+ overhaul_items=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  const auto items_art=items_shell::artwork();
  for(auto pt:std::initializer_list<classic_weapons::Point>{{64,125},{525,205},{185,460},{620,500},{420,451},{440,588}}){
      assert(items_art[int(pt.y)*gadget_shell::w+int(pt.x)]==classic_weapons::clear);
  }
+ // Quick Select shares the palette while the native editor owns assignment.
+ constexpr uint32_t qp=0x00542000,qw=0x00543000,qo=gui+0x3a388;
+ put(qp+0xe0,wr);put(qp+0xec+6*4,qw);put(qw,root_update+0x578);put(qw+4,root_update+0x608);
+ put(qo+0xa58,1);put(qo+0x810,gui+0x36f10);overhaul_quick_select=true;
+ put(state_addr+0x14,qp);std::vector<uint8_t> original_editor(ram+qo,ram+qo+0xa5c);
+ for(int theme=0;theme<5;++theme){
+     weapon_theme_pref=theme;frame_cb(nullptr);assert(snapshot.view==View::quick_select&&snapshot.weapon_theme==theme);
+     const int draws=image_calls;overlay_callback(nullptr,&o);assert(image_calls==draws+3);
+ }
+ assert(std::equal(original_editor.begin(),original_editor.end(),ram+qo));
+ put(qo+0x810,0);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
+ put(qo+0x810,gui+0x36f10);overhaul_items=true;frame_cb(nullptr);
+ put(state_addr+0x14,ip);frame_cb(nullptr);assert(snapshot.view==View::items);
+ put(state_addr+0x14,qp);frame_cb(nullptr);assert(snapshot.view==View::quick_select);
+ put(state_addr+0x18,wr);const int last_draw=image_calls;overlay_callback(nullptr,&o);assert(image_calls==last_draw);
+ put(state_addr+0x18,0);overhaul_quick_select=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
+ const auto quick_art=quick_select_shell::artwork();
+ for(int row=0;row<6;++row)for(int col=0;col<4;++col)
+     assert(quick_art[(140+int(77.6f*row))*gadget_shell::w+84+int(80.7f*col)]==classic_weapons::clear);
  openrac_mod_unload();
  munmap(ram,0x100000000ULL);
  std::cout<<"Mock menu integration tests passed\n";

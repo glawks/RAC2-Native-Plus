@@ -1,8 +1,12 @@
-# RAC2 Native+ 0.1.0-dev.70
+# RAC2 Native+ 0.1.0-dev.71
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
-## dev.70 Items and Gadgets test
+## dev.71 Quick Select editor test
+
+Enable **Enhanced Quick Select frame** and choose Violet under Appearance > Equipment theme. Open Pause > Quick Select. Move through the weapon grid and gadgets, assign an item to a wheel slot, then reopen the editor to check the assignment. Check the selected rim, progress strips, wheel prompts and footer. With Expanded Quick Select installed, check both pages. Toggle the frame off for a native comparison.
+
+## Items and Gadgets test
 
 Enable **Enhanced Items frame** and **Enhanced Gadgets** in the launcher. Select Violet under Native+ hub > Appearance > Equipment theme. In Pause > Items, move between an inventory item and Platinum Bolt. Check the model, description, Found / Used / Remain counters and Exit prompt against the native screen. Toggle Enhanced Items frame off for comparison. The game supplies the input and text on this first Items pass.
 

@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.71 Quick Select editor
+
+Added an independently enabled equipment-theme frame for Pause > Quick Select based on the native 16:9 capture. Openings preserve all 24 inventory slots and their progress strips, the entire wheel and shoulder prompts, the gadget group and the three footer labels. Recognition follows the editor's input and draw wrappers (0x002CD660 and 0x002CD6F0 at boot) and checks the enabled resident radial menu and its owner. The overlay reads editor state. The game handles selection, wheel assignments and persistence.
+
+The UBSan menu mock passed with both release atlases, including all five palette selections, transitions between Items and Quick Select, disable, mismatched owner, pending exit and preservation of the editor object. Linked Linux icon tests passed and the Windows x64 package built with SDK 1.42.0. Live alignment, assignment and page switching with Expanded Quick Select still need in-game testing.
+
 ## 2026-12-07 — 0.1.0-dev.70 combined Items and Gadgets test
 
 Added an independent Enhanced Items frame switch and a procedural overlay traced from the native Items capture. It follows the equipment theme and opacity. Windows in the artwork preserve the native title, equipment and collectible icons, selection, model, coloured descriptions, counter text and Exit prompt. Navigation stays with the game. Dev.69 Gadgets is included in the same package.
