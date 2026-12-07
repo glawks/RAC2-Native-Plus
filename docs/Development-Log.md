@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.74 shared pause menu theme
+
+The existing main-menu preference now controls Options and its supported submenus too. Removed the independent launcher Options switch. Profiles with conflicting choices follow their main-menu preference. Original restores the game's widgets. Equipment screens retain their separate appearance settings.
+
+The Windows x64 build, linked Linux icon test and UBSan menu integration passed. The menu replay switched themes while Options and Camera were open and checked that native widget visibility was restored. Live visual and input testing is pending.
+
 ## 2026-12-07 — 0.1.0-dev.73 pause menu style
 
 Appearance now offers Original and Native+ for the main pause menu. The selector uses the existing overhaul_root preference, so existing profiles retain their choice. Original lets the game draw the seven blue rows, selection highlight and native text. A launcher change takes effect on the next menu frame.

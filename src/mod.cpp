@@ -32,7 +32,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.73";
+constexpr char version[] = "0.1.0-dev.74";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -49,7 +49,7 @@ int list_page = 0, detail_page = 0, return_cursor = 0, hub_cursor = 0;
 bool appearance_from_prefs=false;
 int appearance_return_cursor=0;
 bool enhanced_hub = true, hub_session = false, prefs_from_hub = false;
-bool overhaul_root=false, overhaul_weapons=false, overhaul_gadgets=false, overhaul_items=false, overhaul_quick_select=false;
+bool native_plus_menu_theme=false, overhaul_weapons=false, overhaul_gadgets=false, overhaul_items=false, overhaul_quick_select=false;
 bool custom_weapons_shell=true, custom_weapon_slots=true, custom_weapon_shift=false, custom_weapon_classic=true, classic_native_underlay=true;
 std::atomic<bool> hd_weapon_icons{false};
 std::atomic<uint32_t> hd_weapon_seen{0};
@@ -108,7 +108,7 @@ void read_weapon_style(){
     weapon_panel_opacity=int(std::clamp<int64_t>(api->setting_int(self,"weapon_panel_opacity"),0,100));
 }
 constexpr float weapon_shift_guest=-12.f, weapon_shift_overlay=-9.f;
-bool overhaul_options=false, direct_session=false, pause_registered=false;
+bool direct_session=false, pause_registered=false;
 bool extra_options=false, pad_registered=false, separate_session=false, config_session=false;
 // Virtual row lives immediately after Mods. Its native carrier is always Mods.
 bool virtual_selected=false, config_pending=false, expanded_parent=false;
@@ -225,8 +225,7 @@ void read_prefs() {
     custom_weapon_classic = api->setting_bool(self,"custom_weapon_classic") != 0;
     classic_native_underlay = api->setting_bool(self,"weapons_tinted_underlay_v2") != 0;
     read_weapon_style();
-    overhaul_root = api->setting_bool(self, "overhaul_root") != 0;
-    overhaul_options = api->setting_bool(self, "overhaul_options") != 0;
+    native_plus_menu_theme = api->setting_bool(self, "overhaul_root") != 0;
     extra_options = api->setting_bool(self,"extra_options") != 0;
     enhanced_hub = api->setting_bool(self, "enhanced_hub") != 0;
     alphabetical = api->setting_bool(self, "alphabetical") != 0;
@@ -1477,7 +1476,7 @@ void survey_submenu(const openrac_play_status& st,uint32_t source,uint32_t gui,u
 // on levels 18, 19 and 20, despite its misleading name. Validate the
 // live root object and callback shape in addition to the page identity.
 bool sync_root(const openrac_play_status& st,uint32_t source,uint32_t gui,const OptionsLinks& links){
-    if(!overhaul_root||!guest_range(source,0x130)||!guest_range(gui,0x39590u))return false;
+    if(!guest_range(source,0x130)||!guest_range(gui,0x39590u))return false;
     struct RootSignature{int level;uint32_t page,update,draw;};
     constexpr RootSignature signatures[]={{1,0x282f78u,0x33c920u,0x33ca58u},{18,0x28b5a8u,0x362850u,0x362988u},{19,0x284f88u,0x344578u,0x3446b0u},{20,0x28d088u,0x35c5c8u,0x35c700u}};
     const RootSignature* observed=nullptr;
@@ -1748,10 +1747,9 @@ void sync_options() {
     if(gadgets.source)restore_gadgets();
     if(sync_weapons(st,source,gui))return;
     if(weapons.source)restore_weapons();
-    if(native_font_test){restore_options();return;}
+    if(native_font_test||!native_plus_menu_theme){restore_options();return;}
     if(sync_root(st,source,gui,links))return;
     if(root_active)restore_options();
-    if(!overhaul_options){restore_options();return;}
     if(!source||(source!=native_options_page(st.level)&&source!=links.parent)){
         if(sync_camera(st,source,gui,table,count))return;
         if(sync_sound(st,source,gui,table,count))return;
@@ -1865,7 +1863,7 @@ void render() {
     }
     if(view==View::appearance) {
         read_weapon_style();
-        choice("Main menu style",Action::pause_style,overhaul_root);
+        choice("Pause menu theme",Action::pause_style,native_plus_menu_theme);
         choice("Equipment theme",Action::weapon_theme,false); rows.back().choice=static_cast<uint32_t>(weapon_theme_index);
         choice("Font style",Action::font,native_font_test);
         choice("Overlay typeface",Action::typeface,false); rows.back().choice=static_cast<uint32_t>(overlay_typeface);
@@ -1954,7 +1952,7 @@ void event(void*, int p, const openrac_ui_event* e) {
         const bool wants_config=config_pending&&config_age<=90; config_pending=false;
         restore_options();restore_panels();font_status.clear();font_faulted=false;owned_source=0;last_probe_source=0;page_visible=true; asking=false; view=View::list; list_page=0; read_prefs();
         openrac_play_status status{};hub_session=enhanced_hub&&custom_renderer&&overlay_registered&&!native_font_test&&status_now(status)&&status.phase==OPENRAC_PLAY_MENU;
-        direct_session=hub_session&&overhaul_options; if(direct_session)hub_session=false;
+        direct_session=hub_session&&native_plus_menu_theme; if(direct_session)hub_session=false;
         prefs_from_hub=false;hub_cursor=0;if(hub_session)view=View::hub;
         config_session=wants_config&&direct_session&&status.level>=0&&status.level==options_level&&status.loads==options_loads;
         separate_session=(from_expanded||config_session)&&direct_session;
@@ -2506,7 +2504,7 @@ extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
-    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.73 is for RAC2 NTSC"); return 1;}
+    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.74 is for RAC2 NTSC"); return 1;}
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();video_active=false;video_source=0;toggles_active=false;toggles_source=0;submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
@@ -2515,7 +2513,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     const int pause=a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
-    log(OPENRAC_LOG_INFO,"Native+ dev.73: title="+std::to_string(title)+" pause="+std::to_string(pause));
+    log(OPENRAC_LOG_INFO,"Native+ dev.74: title="+std::to_string(title)+" pause="+std::to_string(pause));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     resolve_video_bridge();
@@ -2576,7 +2574,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){refresh();render();},nullptr);
     if(a->on_settings){
         const int result=a->on_settings(m,[](void*){
-            overhaul_root=api->setting_bool(self,"overhaul_root")!=0;
+            native_plus_menu_theme=api->setting_bool(self,"overhaul_root")!=0;
             const int previous=weapon_theme_index,old_opacity=weapon_panel_opacity;
             read_weapon_style();
             log(OPENRAC_LOG_INFO,"Native+ external settings: Weapons theme "+std::to_string(previous)+" -> "+std::to_string(weapon_theme_index)+" opacity "+std::to_string(old_opacity)+" -> "+std::to_string(weapon_panel_opacity));
