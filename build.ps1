@@ -43,5 +43,5 @@ Get-ChildItem (Join-Path $PSScriptRoot "build\generated-fonts") -Filter "*-OFL.t
 Copy-Item -Path (Join-Path $PSScriptRoot 'LICENSE'), (Join-Path $PSScriptRoot 'NOTICE.md'), (Join-Path $PSScriptRoot 'build\xBRZ-LICENSE.txt') -Destination $package -Force
 if (Test-Path 'build\Potrace-COPYING.txt') { Copy-Item 'build\Potrace-COPYING.txt' -Destination $package -Force }
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -Path "$package\*" -DestinationPath 'dist\rac2-native-plus-0.1.0-dev.68-windows-x86_64.zip' -Force
+Compress-Archive -Path "$package\*" -DestinationPath 'dist\rac2-native-plus-0.1.0-dev.69-windows-x86_64.zip' -Force
 Write-Host 'Release ZIP created in dist.'

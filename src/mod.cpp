@@ -31,7 +31,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.68";
+constexpr char version[] = "0.1.0-dev.69";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -182,7 +182,7 @@ bool native_panel_active = false;
 int overlay_typeface=1;
 int font_images[2]={-1,-1};
 bool frame_registered = false;
-std::array<int,3> gadget_images{};
+std::array<int,4> gadget_images{};
 int frame_image = -1, row_image = -1, selected_image = -1;
 bool overlay_registered = false, under_registered = false, page_visible = false, asking = false;
 bool font_faulted=false;
@@ -1988,7 +1988,9 @@ void create_gadget_images(){
     for(const auto& cell:gadget_cells){
         const float x=cell.x*w,y=cell.y*h;
         // Leave the whole native slot visible, including its selected bevel.
-        polygon_on(mask,w,h,{{x-40,y-37},{x+40,y-37},{x+40,y+37},{x-40,y+37}},clear);
+        constexpr float rx=38,ry=36,cut=10;
+        polygon_on(mask,w,h,{{x-rx+cut,y-ry},{x+rx-cut,y-ry},{x+rx,y-ry+cut},
+            {x+rx,y+ry-cut},{x+rx-cut,y+ry},{x-rx+cut,y+ry},{x-rx,y+ry-cut},{x-rx,y-ry+cut}},clear);
     }
     for(unsigned i=0;i<gadget_images.size();++i){
         const auto pixels=rgba(mask,Ink(i+1));
@@ -2108,6 +2110,26 @@ struct Paint {
         if(!custom_font()){equipment_center(x,cy,h,c,s);return;}
         const float baseline_center=cy-h*.035f;
         draw_string(x-width(s,h)*.5f,baseline_center-ink_midpoint("H",h),h,c,s,cy-h*.5f);
+    }
+    void gadget_prompt(float x,float cy,float maxw,uint32_t color,bool exit) const {
+        const char* word=exit?"Exit":"Equip";
+        auto binding=input_label(exit?OPENRAC_PAD_TRIANGLE:OPENRAC_PAD_CROSS,exit?OPENRAC_UI_TRIANGLE:OPENRAC_UI_CROSS);
+        if(binding=="[BACKSPACE]"||binding=="[BACK SPACE]"||binding=="[Backspace]")binding="[Bksp]";
+        if(binding=="[ENTER]")binding="[Enter]";
+        const float action_height=18.f;
+        const float action_width=width(word,action_height);
+        const float gap=2.f;
+        const float available=maxw-action_width-gap-3.f;
+        if(available<=0)return;
+        float key_height=15.f;
+        const float key_width=width(binding,key_height);
+        if(key_width>available)key_height*=available/key_width;
+        for(int i=0;i<8&&width(binding,key_height)>available;++i)key_height*=.95f;
+        const float fitted=width(binding,key_height);
+        if(fitted>available)return;
+        const float left=x-(fitted+gap+action_width)*.5f;
+        equipment_center(left+fitted*.5f,cy,key_height,color,binding);
+        equipment_label(left+fitted+gap+action_width*.5f,cy,action_height,color,word);
     }
     void equipment_prompt(float x,float cy,float h,float maxw,uint32_t c,const char* token,const char* word) const {
         // Resolve keyboard and lettered controller tokens BEFORE measuring.
@@ -2265,7 +2287,8 @@ void draw(void*,const openrac_overlay* o) {
             constexpr float uv[]={0,0,1,0,0,1,1,1};
             const auto& palette=weapon_palettes[s.weapon_theme];
             const uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
-                                     (palette.classic_edge<<8)|255u,(palette.light<<8)|255u};
+                                     (palette.classic_edge<<8)|255u,(palette.light<<8)|255u,
+                                     (palette.classic_fill<<8)|((s.weapon_fill&255u)/3)};
             for(unsigned i=0;i<gadget_images.size();++i)o->image_quad(o->context,gadget_images[i],xy,uv,colors[i]);
         }
         p.equipment_label(nx(136),35.5f,20,white,s.title);
@@ -2281,10 +2304,12 @@ void draw(void*,const openrac_overlay* o) {
                 // draw. Keep the capture for repeated presentation frames;
                 // restore the original on page exit, disable or unload.
             }
-            constexpr float centers[]={274.f,377.f};
-            const char* tokens[]={OPENRAC_UI_TRIANGLE,OPENRAC_UI_CROSS};
-            const char* words[]={"Exit","Equip"};
-            for(unsigned i=0;i<2;++i){const auto& l=gadgets.prompts[i];if(l.field&&read_word(l.field)==0&&label_shown(l.field-0x40))p.equipment_prompt(nx(centers[i]),288.f,18,(i==0?54.f:68.f)*native_scale,white,tokens[i],words[i]);}
+            constexpr float centers[]={279.f,377.f};
+            for(unsigned i=0;i<2;++i){
+                const auto& label=gadgets.prompts[i];
+                if(label.field&&read_word(label.field)==0&&label_shown(label.field-0x40))
+                    p.gadget_prompt(nx(centers[i]),288.f,80.f*native_scale,white,i==0);
+            }
         }
         return;
     }
@@ -2405,7 +2430,7 @@ extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
-    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.68 is for RAC2 NTSC"); return 1;}
+    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.69 is for RAC2 NTSC"); return 1;}
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();video_active=false;video_source=0;toggles_active=false;toggles_source=0;submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
@@ -2414,7 +2439,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     const int pause=a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
-    log(OPENRAC_LOG_INFO,"Native+ dev.68: title="+std::to_string(title)+" pause="+std::to_string(pause));
+    log(OPENRAC_LOG_INFO,"Native+ dev.69: title="+std::to_string(title)+" pause="+std::to_string(pause));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     resolve_video_bridge();

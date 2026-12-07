@@ -30,7 +30,7 @@ static ItemColors item_colors_cb=nullptr;
 static uint32_t fake_icon_color=0x80F0F0B0u, fake_xp1=0x55F0C070u, fake_xp2=0x55F0C070u;
 static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
 static uint32_t drawn_shadow=0;
-static std::array<uint32_t,3> drawn_gadget_colors{};
+static std::array<uint32_t,4> drawn_gadget_colors{};
 static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
 static int32_t fake_lookup(int32_t text_id){if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;default:return 0;}}
 
@@ -253,6 +253,15 @@ int main(){
      for(int scheme:{OPENRAC_BUTTONS_KEYS,OPENRAC_BUTTONS_LETTERS,OPENRAC_BUTTONS_PLAYSTATION}){
          button_scheme=scheme;p.resolve_buttons();
          for(int binding_case:{0,1,2}){remapped=binding_case==1;long_binding=binding_case==2;
+             for(bool exit:{true,false}){
+                 const float center=256.f+((exit?279.f:377.f)-256.f)*ns;
+                 prompt_left=center-40.f*ns;prompt_right=center+40.f*ns;
+                 drawn_text.clear();const int before=image_calls;check_prompt_bounds=true;
+                 p.gadget_prompt(center,288.f,80.f*ns,0xffffffff,exit);
+                 check_prompt_bounds=false;
+                 if(p.custom_font())assert(image_calls>before);
+                 else assert(drawn_text.size()==2&&drawn_text.back()==(exit?"Exit":"Equip"));
+             }
              for(int slot:{0,1,2}){
                  const float center=256.f+((slot==0?394.f:slot==1?274.f:377.f)-256.f)*ns;
                  const float maxw=(slot==0?52.f:slot==1?54.f:68.f)*ns;
@@ -855,6 +864,7 @@ int main(){
      const auto& palette=weapon_palettes[theme];
      assert(drawn_gadget_colors[0]==((palette.classic_fill<<8)|102u));
      assert(drawn_gadget_colors[1]==((palette.classic_edge<<8)|255u));
+     assert(drawn_gadget_colors[3]==((palette.classic_fill<<8)|34u));
      assert(drawn_gadget_colors[2]==((palette.light<<8)|255u));
  }
  weapon_theme_pref=old_theme;weapon_opacity_pref=old_opacity;frame_cb(nullptr);
@@ -864,10 +874,10 @@ int main(){
  put(go+0x250,uint32_t(lookup_cb(0x3010)));assert(get(go+0x250)==fake_blank);
  frame_cb(nullptr);
  drawn_rects=0;drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_rects==0);for(auto t:gt)assert(std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end());
- for(auto t:{"Swingshot","[Backspace] Exit","[Enter] Equip"})assert(std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end());assert(get(go+0x250)==fake_blank);
+ for(auto t:{"Swingshot","[Bksp]","Exit","[Enter]","Equip"})assert(std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end());assert(get(go+0x250)==fake_blank);
  // Switch item and hide the Equip label through the native gate.
  put(go+0x494,18);put(go+0x250,uint32_t(lookup_cb(0x3011)));put(0x00516410,0);drawn_text.clear();overlay_callback(nullptr,&o);
- assert(std::find(drawn_text.begin(),drawn_text.end(),"Gravity Boots")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"[Enter] Equip")==drawn_text.end());assert(get(go+0x250)==fake_blank);
+ assert(std::find(drawn_text.begin(),drawn_text.end(),"Gravity Boots")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Equip")==drawn_text.end());assert(get(go+0x250)==fake_blank);
  put(0x00516410,float_bits(1.f));
  // An unknown/alternate localization is not suppressed or overdrawn.
  put(go+0x494,99);assert(lookup_cb(0x3010)==int32_t(fake_swing));

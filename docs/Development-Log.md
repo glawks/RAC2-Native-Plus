@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.69 Gadgets test build
+
+Retraced the Gadgets frame from the maintainer’s native widescreen capture. The outer silhouette and continuous bevels follow the hand, backpack and foot groups. The intervening fields use one third of the configured panel alpha. Chamfered openings preserve the native slot art and selection rims. The model, name and prompt windows remain transparent so native fallback text stays legible. Exit and Equip share an action-text height and fit the active binding separately.
+
+UBSan menu integration passed with the release font atlases, including footer bounds for keyboard, remapped keys and both controller schemes at 4:3, 16:9 and 21:9. The linked Linux icon test passed. Windows x64 was cross-built with the pinned SDK. The new silhouette, preview surround and keyboard prompt spacing still need an in-game comparison against the native capture.
+
 ## 2026-12-07 — 0.1.0-dev.68 Gadgets test build
 
 Added a layered overlay frame for the validated Gadgets page. The three category headers, preview surround and outer panel share the equipment palette and panel opacity. Transparent windows leave the native item slots, selection rims and live model visible. The shape was estimated from a reference screenshot.
