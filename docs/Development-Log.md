@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.75 beta pause theme
+
+Added a named Default / Beta / Native+ choice in the launcher and Appearance. Beta uses procedurally drawn notched rows with cyan end caps, diagonal links and a bright selection. The six-row reference was adapted to the retail seven-entry menu. The Options list and supported submenus share the row design. Upgrading from the old two-way setting starts on Default.
+
+The Windows x64 package built with SDK 1.42.0. UBSan menu integration passed with the generated font atlases, covering theme selection, Options, seven root mouse targets and rejection of the gaps. In-game appearance and input checks are pending.
+
 ## 2026-12-07 — 0.1.0-dev.74 shared pause menu theme
 
 The existing main-menu preference now controls Options and its supported submenus too. Removed the independent launcher Options switch. Profiles with conflicting choices follow their main-menu preference. Original restores the game's widgets. Equipment screens retain their separate appearance settings.

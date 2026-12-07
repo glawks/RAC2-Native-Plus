@@ -52,6 +52,7 @@ struct openrac_overlay_image {uint32_t size; int32_t width,height; const uint8_t
 struct openrac_overlay {uint32_t size;void* context;void(*rect)(void*,float,float,float,float,uint32_t);void(*text)(void*,float,float,float,uint32_t,const char*);float(*text_width)(void*,float,const char*);uint32_t phase; void(*image_quad)(void*,int,const float*,const float*,uint32_t); float aspect;uint32_t layer;};
 using openrac_overlay_fn=void(*)(void*,const openrac_overlay*);
 struct openrac_api {uint16_t api_minor; const char* game; const char* version; uint8_t* memory; uint32_t(*relocate_data)(uint32_t); void*(*function_at)(uint32_t); int(*on_frame)(openrac_mod*,void(*)(void*),void*);
+const char*(*setting_string)(openrac_mod*,const char*); int(*setting_set_string)(openrac_mod*,const char*,const char*);
 void(*log)(openrac_mod*,int,const char*); void(*fail)(openrac_mod*,const char*); int64_t(*setting_int)(openrac_mod*,const char*); int(*setting_set_int)(openrac_mod*,const char*,int64_t); int(*setting_bool)(openrac_mod*,const char*); int(*setting_set_bool)(openrac_mod*,const char*,int);
 int(*mod_count)(); int(*mod_entry)(int,openrac_mod_entry*); int(*mod_setting)(int,int,openrac_mod_setting*);
 int(*ui_page)(openrac_mod*,uint32_t,openrac_ui_fn,void*); int(*ui_main_item)(openrac_mod*,const char*,const char*,int); int(*ui_pause_item)(openrac_mod*,const char*,int); int(*ui_set)(openrac_mod*,int,const openrac_ui_content*); int(*ui_cursor)(openrac_mod*,int,int); int(*ui_open)(openrac_mod*,int); int(*ui_confirm)(openrac_mod*,int,const char*,uint32_t);

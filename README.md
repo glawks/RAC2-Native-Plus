@@ -1,4 +1,4 @@
-# RAC2 Native+ 0.1.0-dev.74
+# RAC2 Native+ 0.1.0-dev.75
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
@@ -8,7 +8,7 @@ The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod 
 
 ## Pause menu theme
 
-Open **Native+ Options → Appearance → Pause menu theme**. **Original** uses the game's blue pause menu, Options list and submenus. **Native+** uses the framed pause menu and two-column Options layout, including enhanced submenus where supported. The launcher exposes the same preference as **Appearance → Native+ pause menu theme**. New profiles start on Original. Existing profiles use their saved main-menu choice for both screens.
+Choose **Default**, **Beta** or **Native+** under **Native+ Options → Appearance → Pause menu theme** or in the launcher’s Appearance section. Default uses the game's menus. Beta recreates the preview's linked blue rows, pointed cyan ends and bright selected face, with room for Special. Options and its supported submenus use the same row treatment. Native+ keeps its framed layout. The new three-way preference starts on Default, including when upgrading from dev.74.
 
 ## Quick Select editor test
 
