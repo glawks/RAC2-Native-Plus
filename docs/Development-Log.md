@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.70 combined Items and Gadgets test
+
+Added an independent Enhanced Items frame switch and a procedural overlay traced from the native Items capture. It follows the equipment theme and opacity. Windows in the artwork preserve the native title, equipment and collectible icons, selection, model, coloured descriptions, counter text and Exit prompt. Navigation stays with the game. Dev.69 Gadgets is included in the same package.
+
+NTSC grid_menu_construct initializes the resident grid at GUI + 0x39f38 and points three labels into the object's own counter buffers. The page check also matches the input and draw wrappers relative to the linked root. The Items path reads this state without changing it. The menu integration fixture checks all five themes, intact object bytes, mismatched callbacks and buffers, transition fallback and disabling. The UBSan menu test and linked Linux icon test passed. The Windows x64 package was cross-built with SDK 1.42.0. Page activation on real saves and frame alignment across selections still require in-game testing.
+
 ## 2026-12-07 — 0.1.0-dev.69 Gadgets test build
 
 Retraced the Gadgets frame from the maintainer’s native widescreen capture. The outer silhouette and continuous bevels follow the hand, backpack and foot groups. The intervening fields use one third of the configured panel alpha. Chamfered openings preserve the native slot art and selection rims. The model, name and prompt windows remain transparent so native fallback text stays legible. Exit and Equip share an action-text height and fit the active binding separately.

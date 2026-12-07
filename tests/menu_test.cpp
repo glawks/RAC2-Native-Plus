@@ -921,6 +921,30 @@ int main(){
  // Invalid label must cause an all-or-nothing fallback, with previous headings restored.
  put(go+gl[1]+0x40,0x00515500);std::strcpy(reinterpret_cast<char*>(ram+0x00515500),"Unexpected");frame_cb(nullptr);assert(!gadgets.source&&!snapshot.visible);assert(get(go+gl[0]+0x40)==0x00514000&&get(go+gl[1]+0x40)==0x00515500&&get(go+gl[2]+0x40)==0x00514080);
  put(go+gl[1]+0x40,0x00514040);frame_cb(nullptr);assert(gadgets.source==gp19);overhaul_gadgets=false;frame_cb(nullptr);assert(!gadgets.source);for(unsigned i=0;i<4;++i)assert(get(go+gl[i]+0x40)==0x00514000u+i*64);
+ // Items uses the linked grid callback and three live counter buffers.
+ // Opening, drawing and leaving the page must preserve the entire object.
+ constexpr uint32_t ip=0x00540000,iw=0x00541000,io=gui+0x39f38;
+ const auto root_update=read_word(read_word(wr+0xec));
+ put(ip+0xe0,wr);put(ip+0xec+5*4,iw);put(iw,root_update+0x638);put(iw+4,root_update+0x7d8);
+ put(io+0x438,1);put(io+0x368,io+0x400);put(io+0x3b0,io+0x410);put(io+0x3f8,io+0x420);
+ put(state_addr+0x14,ip);overhaul_items=true;
+ std::vector<uint8_t> original_items(ram+io,ram+io+0x450);
+ for(int theme=0;theme<5;++theme){
+     weapon_theme_pref=theme;frame_cb(nullptr);
+     assert(snapshot.view==View::items&&snapshot.weapon_theme==theme&&snapshot.equipment_source==ip);
+     const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls==before+3);
+ }
+ assert(std::equal(original_items.begin(),original_items.end(),ram+io));
+ put(state_addr+0x18,wr);const int before_exit=image_calls;overlay_callback(nullptr,&o);
+ assert(image_calls==before_exit);frame_cb(nullptr);assert(!items_source&&!snapshot.visible);
+ put(state_addr+0x18,0);put(io+0x368,0);frame_cb(nullptr);assert(!items_source);
+ put(io+0x368,io+0x400);put(iw+4,root_update+0x7dc);frame_cb(nullptr);assert(!items_source);
+ put(iw+4,root_update+0x7d8);frame_cb(nullptr);assert(items_source==ip);
+ overhaul_items=false;frame_cb(nullptr);assert(!items_source&&!snapshot.visible);
+ const auto items_art=items_shell::artwork();
+ for(auto pt:std::initializer_list<classic_weapons::Point>{{64,125},{525,205},{185,460},{620,500},{420,451},{440,588}}){
+     assert(items_art[int(pt.y)*gadget_shell::w+int(pt.x)]==classic_weapons::clear);
+ }
  openrac_mod_unload();
  munmap(ram,0x100000000ULL);
  std::cout<<"Mock menu integration tests passed\n";

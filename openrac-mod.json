@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.69",
+  "version": "0.1.0-dev.70",
   "author": "glawks",
   "description": "Experimental enhanced pause root, Options and settings overlays and mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -91,6 +91,13 @@
       "description": "Keeps native weapon icons, preview and layout. Restyles labels and Exit on validated English NTSC pages."
     },
     {
+      "key": "overhaul_items",
+      "name": "Enhanced Items frame (experimental)",
+      "type": "bool",
+      "default": true,
+      "description": "Themes the Items frame around the inventory, model preview, description and collectible counters."
+    },
+    {
       "key": "overhaul_gadgets",
       "name": "Enhanced Gadgets theme, typography and mouse (experimental)",
       "type": "bool",
@@ -139,7 +146,7 @@
       "default": 2,
       "min": 0,
       "max": 4,
-      "description": "Violet is the dev.58 test default. Theme 0 retains the original-style Classic palette. Change in game through Native+ hub > Appearance > Equipment theme. Applies to Weapons and Gadgets. Launcher live updates depend on the running port receiving settings changes."
+      "description": "Violet is the dev.58 test default. Theme 0 retains the original-style Classic palette. Change in game through Native+ hub > Appearance > Equipment theme. Applies to Weapons, Gadgets and Items. Launcher live updates depend on the running port receiving settings changes."
     },
     {
       "key": "weapon_panel_opacity",
