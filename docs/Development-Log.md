@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.72 settings cleanup
+
+Grouped launcher settings using the SDK section field and renamed the player-facing controls. Advanced layout contains the alternate frames, underlay, grid offset and pause-panel options. All 24 original keys, types, ranges and defaults were compared against dev.71. In-game font settings now live in Appearance, accessible both from the hub and Native+ Options. Back returns to the originating page. The browser reset label describes the existing reset scope.
+
+Windows x64 build, UBSan menu integration and linked Linux icon test passed. Launcher presentation and in-game navigation still need a live check.
+
 ## 2026-12-07 — 0.1.0-dev.71 Quick Select editor
 
 Added an independently enabled equipment-theme frame for Pause > Quick Select based on the native 16:9 capture. Openings preserve all 24 inventory slots and their progress strips, the entire wheel and shoulder prompts, the gadget group and the three footer labels. Recognition follows the editor's input and draw wrappers (0x002CD660 and 0x002CD6F0 at boot) and checks the enabled resident radial menu and its owner. The overlay reads editor state. The game handles selection, wheel assignments and persistence.

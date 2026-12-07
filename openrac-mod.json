@@ -2,9 +2,9 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.71",
+  "version": "0.1.0-dev.72",
   "author": "glawks",
-  "description": "Experimental enhanced pause root, Options and settings overlays and mod browser for Going Commando.",
+  "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
   "api": "1.42",
   "games": {
@@ -14,177 +14,204 @@
   },
   "settings": [
     {
-      "key": "alphabetical",
-      "name": "Alphabetical mod list",
-      "type": "bool",
-      "default": false
-    },
-    {
-      "key": "mark_defaults",
-      "name": "Mark default settings",
-      "type": "bool",
-      "default": true
-    },
-    {
       "key": "custom_renderer",
-      "name": "Custom pause UI",
+      "name": "Enable Native+ overlay",
       "type": "bool",
       "default": true,
-      "description": "Experimental Native+ layout over the native pause page."
-    },
-    {
-      "key": "native_panel_suppression",
-      "name": "Native panel suppression",
-      "type": "bool",
-      "default": true,
-      "description": "Hides the inherited Camera page; uses opaque fallback when validation fails."
-    },
-    {
-      "key": "native_font_experiment",
-      "name": "Use native font",
-      "type": "bool",
-      "default": false,
-      "description": "Off: Overlay (default). On: All-native title, rows and prompts on validated level 1. Other levels fall back to Overlay."
-    },
-    {
-      "key": "overlay_typeface",
-      "name": "Overlay typeface (0 Pixel, 1 Oxanium, 2 Rajdhani)",
-      "type": "int",
-      "default": 1,
-      "min": 0,
-      "max": 2,
-      "description": "Custom fonts are prepared at build time. Pixel fallback if unavailable. Native mode is unchanged."
-    },
-    {
-      "key": "enhanced_hub",
-      "name": "Enhanced overlay hub",
-      "type": "bool",
-      "default": true,
-      "description": "Opens the new Native+ hub from pause Options in Overlay mode. Off: original Mods list. Title and Native mode retain the classic entry."
-    },
-    {
-      "key": "overhaul_options",
-      "name": "Enhanced Options screen",
-      "type": "bool",
-      "default": false,
-      "description": "Experimental NTSC-U Options and Camera overlays with native navigation. Relocated page validation and native fallback."
-    },
-    {
-      "key": "extra_options",
-      "name": "Experimental separate Native+ entry",
-      "type": "bool",
-      "default": false,
-      "description": "Adds a virtual row after Mods and scrolls the enhanced Options menu on validated planets. Disable if input conflicts."
+      "description": "Use Native+ to draw the mod browser and enabled pause screens.",
+      "section": "Pause screens"
     },
     {
       "key": "overhaul_root",
-      "name": "Enhanced main pause menu (experimental)",
+      "name": "Main pause menu",
       "type": "bool",
       "default": false,
-      "description": "Restyle the full seven-entry pause menu on validated NTSC-U layouts. Other layouts stay native."
+      "description": "Use the Native+ layout for the seven-entry pause menu.",
+      "section": "Pause screens"
     },
     {
       "key": "overhaul_weapons",
-      "name": "Enhanced Weapons typography and mouse (experimental)",
+      "name": "Weapons",
       "type": "bool",
       "default": true,
-      "description": "Keeps native weapon icons, preview and layout. Restyles labels and Exit on validated English NTSC pages."
-    },
-    {
-      "key": "overhaul_quick_select",
-      "name": "Enhanced Quick Select frame (experimental)",
-      "type": "bool",
-      "default": true,
-      "description": "Applies the equipment theme to the pause-menu editor around the inventory grid, assignment wheel, gadgets and footer."
-    },
-    {
-      "key": "overhaul_items",
-      "name": "Enhanced Items frame (experimental)",
-      "type": "bool",
-      "default": true,
-      "description": "Themes the Items frame around the inventory, model preview, description and collectible counters."
+      "description": "Use the enhanced weapon screen and mouse selection.",
+      "section": "Pause screens"
     },
     {
       "key": "overhaul_gadgets",
-      "name": "Enhanced Gadgets theme, typography and mouse (experimental)",
+      "name": "Gadgets",
       "type": "bool",
       "default": true,
-      "description": "Keeps native gadget icons, previews and equipment actions. Themes the category frames and panel around the live preview. Restyles headings, live name and validated prompts, with mouse selection/equip on validated NTSC layouts."
+      "description": "Theme the gadget screen, labels and prompts and enable mouse selection.",
+      "section": "Pause screens"
     },
     {
-      "key": "weapons_custom_layout_v2",
-      "name": "Weapons: experimental custom layout",
+      "key": "overhaul_quick_select",
+      "name": "Quick Select",
       "type": "bool",
       "default": true,
-      "description": "Requires Enhanced Weapons. Replaces four native static shell sprites. Reload after changing."
+      "description": "Theme the pause-menu assignment editor.",
+      "section": "Pause screens"
     },
     {
-      "key": "custom_weapon_classic",
-      "name": "Weapons: Classic recreation",
+      "key": "overhaul_items",
+      "name": "Items",
       "type": "bool",
       "default": true,
-      "description": "Custom layout only. Rebuilds the original chamfered shell. Off: rectangular prototype. Classic ignores grid shift and retains native slot backdrops."
+      "description": "Theme the inventory, preview and collectible frames.",
+      "section": "Pause screens"
     },
     {
-      "key": "weapons_tinted_underlay_v2",
-      "name": "Weapons: Classic tinted native underlay (test)",
-      "type": "bool",
-      "default": true,
-      "description": "Retains only the native background sprite beneath icons; applies the selected theme and opacity. Off: fully custom shell with transparent cut-outs. Falls back if the background colour cannot be validated."
-    },
-    {
-      "key": "custom_weapon_slots",
-      "name": "Weapons: custom slot frames",
-      "type": "bool",
-      "default": true,
-      "description": "Custom layout only. Classic replaces slot borders but retains native backgrounds and cursor; rectangle mode replaces both. Disable to retain native slot styling."
-    },
-    {
-      "key": "custom_weapon_shift",
-      "name": "Weapons: test grid shift",
+      "key": "overhaul_options",
+      "name": "Options",
       "type": "bool",
       "default": false,
-      "description": "Requires custom layout and slots. Moves native grid 12 units left and adjusts hover hitboxes. Experimental; disable if alignment differs."
+      "description": "Use the enhanced Options screen and supported submenus.",
+      "section": "Pause screens"
     },
     {
       "key": "weapon_theme_v2",
-      "name": "Equipment: theme (0 Default, 1 Blue, 2 Violet, 3 Amber, 4 Grey)",
+      "name": "Equipment theme",
       "type": "int",
       "default": 2,
       "min": 0,
       "max": 4,
-      "description": "Violet is the dev.58 test default. Theme 0 retains the original-style Classic palette. Change in game through Native+ hub > Appearance > Equipment theme. Applies to Weapons, Gadgets, Items and Quick Select. Launcher live updates depend on the running port receiving settings changes."
+      "description": "0 Classic, 1 Blue, 2 Violet, 3 Amber, 4 Grey. Also selectable by name in Appearance.",
+      "section": "Appearance"
     },
     {
       "key": "weapon_panel_opacity",
-      "name": "Equipment: panel opacity (%)",
+      "name": "Equipment panel opacity (%)",
       "type": "int",
       "default": 91,
       "min": 0,
-      "max": 100
+      "max": 100,
+      "section": "Appearance",
+      "description": "Applies to the fill on themed equipment screens."
+    },
+    {
+      "key": "native_font_experiment",
+      "name": "Use native menu text",
+      "type": "bool",
+      "default": false,
+      "description": "Use the game\u2019s text on supported mod-browser layouts.",
+      "section": "Appearance"
+    },
+    {
+      "key": "overlay_typeface",
+      "name": "Overlay typeface",
+      "type": "int",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "description": "0 Pixel, 1 Oxanium, 2 Rajdhani.",
+      "section": "Appearance"
     },
     {
       "key": "weapons_hd_icons",
-      "name": "Weapons: runtime icons (test)",
+      "name": "Generate higher-resolution icons",
       "type": "bool",
       "default": true,
-      "description": "Generate transparent weapon silhouettes locally from the player\u2019s RAC2 HUD textures. Experimental; missing or rejected icons stay native. Turn off to use native icons."
+      "description": "Build weapon silhouettes from your game textures and cache them locally.",
+      "section": "Weapon icons"
     },
     {
       "key": "weapons_icon_outline",
-      "name": "Weapons: outline runtime icons",
+      "name": "Outline generated icons",
       "type": "bool",
       "default": false,
-      "description": "Hollow contour for generated weapon icons. Turn off for filled silhouettes. Takes effect after returning to gameplay; cached styles are stored separately."
+      "description": "Use hollow outlines instead of filled silhouettes. Return to gameplay to apply.",
+      "section": "Weapon icons"
     },
     {
       "key": "weapons_icon_upscaler",
-      "name": "Weapons: upscaler (3 Glawks Adaptive)",
+      "name": "Icon generation profile",
       "type": "int",
       "default": 3,
       "min": 0,
       "max": 7,
-      "description": "0 Bicubic, 1 xBRZ, 2 Hybrid, 3 Glawks Adaptive, 4 Standard, 5 Detail, 6 Thin, 7 Precision. Glawks uses CPU-only xBRZ, pre-trace filters and Potrace. Return to gameplay after changing settings."
+      "description": "0 Bicubic, 1 xBRZ, 2 Hybrid, 3 Glawks Adaptive, 4 Standard, 5 Detail, 6 Thin, 7 Precision. Return to gameplay to apply.",
+      "section": "Weapon icons"
+    },
+    {
+      "key": "alphabetical",
+      "name": "Sort mods alphabetically",
+      "type": "bool",
+      "default": false,
+      "section": "Mod browser",
+      "description": "Show installed mods in name order."
+    },
+    {
+      "key": "mark_defaults",
+      "name": "Mark default values",
+      "type": "bool",
+      "default": true,
+      "section": "Mod browser",
+      "description": "Mark settings that match their defaults in the mod browser."
+    },
+    {
+      "key": "enhanced_hub",
+      "name": "Enable Native+ hub",
+      "type": "bool",
+      "default": true,
+      "description": "Make the hub available in overlay mode. Disable for the classic mod list.",
+      "section": "Mod browser"
+    },
+    {
+      "key": "native_panel_suppression",
+      "name": "Replace native pause panels",
+      "type": "bool",
+      "default": true,
+      "description": "Allows the overlay to take over supported pause screens. Leave enabled for equipment themes.",
+      "section": "Advanced layout"
+    },
+    {
+      "key": "extra_options",
+      "name": "Separate Native+ shortcut",
+      "type": "bool",
+      "default": false,
+      "description": "Add a Native+ settings row after Mods in the enhanced Options screen.",
+      "section": "Advanced layout"
+    },
+    {
+      "key": "weapons_custom_layout_v2",
+      "name": "Custom weapon frame",
+      "type": "bool",
+      "default": true,
+      "description": "Replace the weapon screen frame when Weapons is enabled. Reload after changing.",
+      "section": "Advanced layout"
+    },
+    {
+      "key": "custom_weapon_classic",
+      "name": "Classic weapon frame",
+      "type": "bool",
+      "default": true,
+      "description": "Use the chamfered RAC2 frame. Disable for the rectangular layout.",
+      "section": "Advanced layout"
+    },
+    {
+      "key": "weapons_tinted_underlay_v2",
+      "name": "Tint native weapon background",
+      "type": "bool",
+      "default": true,
+      "description": "Apply the equipment theme and opacity to the native background in Classic layout.",
+      "section": "Advanced layout"
+    },
+    {
+      "key": "custom_weapon_slots",
+      "name": "Custom weapon slot borders",
+      "type": "bool",
+      "default": true,
+      "description": "Draw slot borders as part of the custom weapon frame.",
+      "section": "Advanced layout"
+    },
+    {
+      "key": "custom_weapon_shift",
+      "name": "Offset rectangular weapon grid",
+      "type": "bool",
+      "default": false,
+      "description": "Move the grid and its mouse targets 12 game units left. Requires the rectangular layout and custom slots.",
+      "section": "Advanced layout"
     }
   ]
 }

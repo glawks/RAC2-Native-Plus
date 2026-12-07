@@ -78,8 +78,8 @@ int main(){
  fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[1]=="* Setting 8: On");
  fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[1]=="* Setting 16: On");
  fire(OPENRAC_UI_BACK);assert(title_now=="Mods");assert(labels[0]=="Mod 9");
- fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));assert(title_now=="Native+ Options");fire(OPENRAC_UI_CHANGE,0,1);assert(sort_pref);fire(OPENRAC_UI_CHANGE,1,0);assert(!default_pref);fire(OPENRAC_UI_CHANGE,3,1);assert(transparency_pref&&native_hidden);assert(last_probe_status.find("active: source=")==0);assert(get(widget_a+0x10)==5&&get(widget_b+0x10)==6);assert(labels[0]=="Alphabetical list");assert(find_row("Font style")==4&&find_row("Overlay typeface")==5&&find_row("Restore defaults")==6&&labels.size()==8);overlay_callback(nullptr,&o);assert(saw_alpha);fire(OPENRAC_UI_CHANGE,3,0);assert(!transparency_pref&&!native_hidden);assert(get(widget_a+0x10)==1&&get(widget_b+0x10)==2);assert(labels[0]=="Alphabetical list");fire(OPENRAC_UI_CHANGE,2,0);assert(!renderer_pref);drawn_rects=0;overlay_callback(nullptr,&o);assert(drawn_rects==0);
- fire(OPENRAC_UI_CHOOSE,find_row("Restore defaults"));assert(confirms==1);fire(OPENRAC_UI_ANSWER,-1,0,1);assert(sort_pref);fire(OPENRAC_UI_ANSWER,-1,1,1);assert(!sort_pref&&default_pref&&renderer_pref&&transparency_pref&&!font_pref&&typeface_pref==1);typeface_pref=0;read_prefs();render();
+ fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));assert(title_now=="Native+ Options");fire(OPENRAC_UI_CHANGE,0,1);assert(sort_pref);fire(OPENRAC_UI_CHANGE,1,0);assert(!default_pref);fire(OPENRAC_UI_CHANGE,3,1);assert(transparency_pref&&native_hidden);assert(last_probe_status.find("active: source=")==0);assert(get(widget_a+0x10)==5&&get(widget_b+0x10)==6);assert(labels[0]=="Alphabetical list");assert(find_row("Appearance")==4&&find_row("Reset browser preferences")==5&&labels.size()==7);overlay_callback(nullptr,&o);assert(saw_alpha);fire(OPENRAC_UI_CHANGE,3,0);assert(!transparency_pref&&!native_hidden);assert(get(widget_a+0x10)==1&&get(widget_b+0x10)==2);assert(labels[0]=="Alphabetical list");fire(OPENRAC_UI_CHANGE,2,0);assert(!renderer_pref);drawn_rects=0;overlay_callback(nullptr,&o);assert(drawn_rects==0);
+ fire(OPENRAC_UI_CHOOSE,find_row("Reset browser preferences"));assert(confirms==1);fire(OPENRAC_UI_ANSWER,-1,0,1);assert(sort_pref);fire(OPENRAC_UI_ANSWER,-1,1,1);assert(!sort_pref&&default_pref&&renderer_pref&&transparency_pref&&!font_pref&&typeface_pref==1);typeface_pref=0;read_prefs();render();
  fire(OPENRAC_UI_BACK);fire(OPENRAC_UI_BACK);assert(back_count==1);drawn_rects=0;overlay_callback(nullptr,&o);assert(drawn_rects==0);fire(OPENRAC_UI_SHOW);fire(OPENRAC_UI_HIDE);overlay_callback(nullptr,&o);assert(drawn_rects==0);
  mod_total=1;fire(OPENRAC_UI_SHOW);assert(labels[0]=="No other mods loaded");
  fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));fire(OPENRAC_UI_CHANGE,3,1);assert(native_hidden);put(widget_a+0x10,0x15);fire(OPENRAC_UI_HIDE);assert(!native_hidden&&get(widget_a+0x10)==0x11&&get(widget_b+0x10)==2);put(widget_a+0x10,1);transparency_pref=false;
@@ -129,18 +129,18 @@ int main(){
  // Native preferences and confirmation must not mix in any overlay labels.
  fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));assert(native_font_active&&title_now=="Native+ Options"&&footer_now[0]==OPENRAC_UI_CROSS " Change");
  drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_text.empty());
- fire(OPENRAC_UI_CHOOSE,find_row("Restore defaults"));assert(asking&&native_font_active);overlay_callback(nullptr,&o);assert(drawn_text.empty());
+ fire(OPENRAC_UI_CHOOSE,find_row("Reset browser preferences"));assert(asking&&native_font_active);overlay_callback(nullptr,&o);assert(drawn_text.empty());
  fire(OPENRAC_UI_ANSWER,-1,0,1);assert(!asking&&native_font_active);
  fire(OPENRAC_UI_BACK);assert(title_now=="Mods"&&native_font_active);
  mod_total=2;fire(OPENRAC_UI_HIDE);fire(OPENRAC_UI_SHOW);fire(OPENRAC_UI_CHOOSE,0);
  assert(native_font_active&&title_now=="Mod 1"&&labels[0]=="Version: 1.2.3");
  drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_text.empty());
  fire(OPENRAC_UI_BACK);fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));
- fire(OPENRAC_UI_CHANGE,find_row("Font style"),0);assert(!native_font_active&&native_hidden&&get(bar+0x290)==1);
+ fire(OPENRAC_UI_CHOOSE,find_row("Appearance"));fire(OPENRAC_UI_CHANGE,find_row("Font style"),0);assert(!native_font_active&&native_hidden&&get(bar+0x290)==1);
  drawn_text.clear();overlay_callback(nullptr,&o);assert(!drawn_text.empty()&&footer_now.size()==1&&footer_now[0]==" ");
  fire(OPENRAC_UI_CHANGE,find_row("Font style"),1);assert(native_font_active&&!native_hidden);
  drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_text.empty());
- fire(OPENRAC_UI_BACK);mod_total=1;
+ fire(OPENRAC_UI_BACK);assert(view==View::preferences&&current_cursor==find_row("Appearance"));mod_total=1;
  // Restore after exiting with the native body sprite still enabled.
  fire(OPENRAC_UI_HIDE);assert(!native_font_active&&!native_panel_active&&get(bar+0x290)==1&&get(observed_widget+0x10)==1);
  for(unsigned i=0;i<5;++i)assert(read_half(bar+0x188+2*i)==actual_slots[i]);
@@ -285,7 +285,7 @@ int main(){
  aspect=16.f/9.f;o.aspect=aspect;button_scheme=OPENRAC_BUTTONS_KEYS;remapped=long_binding=false;
  // Exercise both atlas paths with a generated local fixture, or fallback if absent.
  fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));
- const int face_row=find_row("Overlay typeface");
+ fire(OPENRAC_UI_CHOOSE,find_row("Appearance"));const int face_row=find_row("Overlay typeface");
  for(int face:{1,2,0}){
      fire(OPENRAC_UI_CHANGE,face_row,face);fire(OPENRAC_UI_FRAME);assert(typeface_pref==face&&snapshot.typeface==face);
      drawn_text.clear();int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls>before);

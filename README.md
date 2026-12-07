@@ -1,18 +1,22 @@
-# RAC2 Native+ 0.1.0-dev.71
+# RAC2 Native+ 0.1.0-dev.72
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
-## dev.71 Quick Select editor test
+## Settings
 
-Enable **Enhanced Quick Select frame** and choose Violet under Appearance > Equipment theme. Open Pause > Quick Select. Move through the weapon grid and gadgets, assign an item to a wheel slot, then reopen the editor to check the assignment. Check the selected rim, progress strips, wheel prompts and footer. With Expanded Quick Select installed, check both pages. Toggle the frame off for a native comparison.
+The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod browser and Advanced layout. The last section holds the alternate weapon layouts, grid offset and native-panel controls. Existing profiles keep their saved values. In game, open Native+ Options > Appearance to change the equipment theme, font style or typeface.
+
+## Quick Select editor test
+
+Enable **Pause screens → Quick Select** and choose Violet under Appearance > Equipment theme. Open Pause > Quick Select. Move through the weapon grid and gadgets, assign an item to a wheel slot, then reopen the editor to check the assignment. Check the selected rim, progress strips, wheel prompts and footer. With Expanded Quick Select installed, check both pages. Toggle the frame off for a native comparison.
 
 ## Items and Gadgets test
 
-Enable **Enhanced Items frame** and **Enhanced Gadgets** in the launcher. Select Violet under Native+ hub > Appearance > Equipment theme. In Pause > Items, move between an inventory item and Platinum Bolt. Check the model, description, Found / Used / Remain counters and Exit prompt against the native screen. Toggle Enhanced Items frame off for comparison. The game supplies the input and text on this first Items pass.
+Enable **Items** and **Gadgets** under **Pause screens** in the launcher. Select Violet under Native+ hub > Appearance > Equipment theme. In Pause > Items, move between an inventory item and Platinum Bolt. Check the model, description, Found / Used / Remain counters and Exit prompt against the native screen. Toggle Items off for comparison. The game supplies the input and text on this first Items pass.
 
 ## Gadgets test
 
-Enable Enhanced Gadgets and open Pause > Gadgets. Change Equipment theme in Native+ hub > Appearance, then reopen Gadgets. The frame around Hand Items, Back Packs, Foot Items and the preview should take the same palette as Weapons. Compare the stepped borders beneath the Swingshot and around the two backpacks with the native page. Equipment panel opacity controls the fill, with lighter shading between categories. Exit and Equip use the same text size, with the current binding fitted beside each action. Switch between Swingshot, a backpack and a foot item. Check that the selected icon rim and model stay visible, that the name and Equip prompt follow the selection, and that equip and exit work with your usual input. Compare at 4:3 and widescreen. Disable Enhanced Gadgets to compare with the native screen.
+Enable Gadgets under Pause screens and open Pause > Gadgets. Change Equipment theme in Native+ hub > Appearance, then reopen Gadgets. The frame around Hand Items, Back Packs, Foot Items and the preview should take the same palette as Weapons. Compare the stepped borders beneath the Swingshot and around the two backpacks with the native page. Equipment panel opacity controls the fill, with lighter shading between categories. Exit and Equip use the same text size, with the current binding fitted beside each action. Switch between Swingshot, a backpack and a foot item. Check that the selected icon rim and model stay visible, that the name and Equip prompt follow the selection, and that equip and exit work with your usual input. Compare at 4:3 and widescreen. Disable Gadgets in the launcher to compare with the native screen.
 
 ## dev.67 testing
 

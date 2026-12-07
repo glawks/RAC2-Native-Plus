@@ -32,7 +32,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.71";
+constexpr char version[] = "0.1.0-dev.72";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -46,6 +46,8 @@ std::vector<Entry> entries;
 std::vector<Row> rows;
 View view = View::list;
 int list_page = 0, detail_page = 0, return_cursor = 0, hub_cursor = 0;
+bool appearance_from_prefs=false;
+int appearance_return_cursor=0;
 bool enhanced_hub = true, hub_session = false, prefs_from_hub = false;
 bool overhaul_root=false, overhaul_weapons=false, overhaul_gadgets=false, overhaul_items=false, overhaul_quick_select=false;
 bool custom_weapons_shell=true, custom_weapon_slots=true, custom_weapon_shift=false, custom_weapon_classic=true, classic_native_underlay=true;
@@ -1865,9 +1867,7 @@ void render() {
         choice("Equipment theme",Action::weapon_theme,false); rows.back().choice=static_cast<uint32_t>(weapon_theme_index);
         choice("Font style",Action::font,native_font_test);
         choice("Overlay typeface",Action::typeface,false); rows.back().choice=static_cast<uint32_t>(overlay_typeface);
-        choice("Custom pause UI",Action::renderer,custom_renderer);
-        choice("Native panel suppression",Action::transparency,transparency_test);
-        button("Back to Native+",Action::back);
+        button(appearance_from_prefs?"Back to settings":"Back to Native+",Action::back);
         show("Appearance","Visual settings for Native+",OPENRAC_UI_CROSS " Change   " OPENRAC_UI_TRIANGLE " Back");return;
     }
     if(view==View::diagnostics) {
@@ -1894,11 +1894,10 @@ void render() {
     if(view==View::preferences) {
         choice("Alphabetical list",Action::sort,alphabetical);
         choice("Mark default values",Action::defaults,mark_defaults);
-        choice("Custom pause UI",Action::renderer,custom_renderer);
-        choice("Native panel suppression",Action::transparency,transparency_test);
-        choice("Font style",Action::font,native_font_test);
-        choice("Overlay typeface",Action::typeface,false); rows.back().choice=static_cast<uint32_t>(overlay_typeface);
-        button("Restore defaults",Action::reset);
+        choice("Enable Native+ overlay",Action::renderer,custom_renderer);
+        choice("Replace native pause panels",Action::transparency,transparency_test);
+        button("Appearance",Action::appearance);
+        button("Reset browser preferences",Action::reset);
         if(config_session&&!prefs_from_hub)button("Native+ hub",Action::hub);
         button(config_session&&!prefs_from_hub?"Back to Options":prefs_from_hub?"Back to Native+":"Back to mods",Action::back);
         show("Native+ Options","Changes apply to Native+ only",OPENRAC_UI_CROSS " Change   " OPENRAC_UI_TRIANGLE " Back"); return;
@@ -1930,6 +1929,10 @@ void render() {
     show("Mods",std::to_string(entries.size())+" loaded mods  |  Page "+std::to_string(list_page+1)+"/"+std::to_string(total),OPENRAC_UI_CROSS " Select   " OPENRAC_UI_TRIANGLE " Back");
 }
 void back() {
+    if(view==View::appearance&&appearance_from_prefs){
+        appearance_from_prefs=false;view=View::preferences;render();
+        api->ui_cursor(self,page,appearance_return_cursor);return;
+    }
     if(config_session&&view==View::hub){hub_session=false;prefs_from_hub=false;view=View::preferences;render();api->ui_cursor(self,page,0);return;}
     if(config_session&&view==View::preferences&&!prefs_from_hub){restore_panels();if(api->ui_open(self,OPENRAC_UI_GO_BACK)==OPENRAC_HOOK_OK){page_visible=false;config_session=false;}return;}
     if(direct_session&&view==View::hub){hub_session=false;view=View::list;refresh();render();api->ui_cursor(self,page,0);return;}
@@ -1984,12 +1987,17 @@ void event(void*, int p, const openrac_ui_event* e) {
     case Action::prefs: prefs_from_hub=view==View::hub;if(prefs_from_hub)hub_cursor=e->item;return_cursor=e->item; view=View::preferences; read_prefs(); render(); api->ui_cursor(self,page,0); break;
     case Action::hub: hub_session=true;hub_cursor=0;view=View::hub;render();api->ui_cursor(self,page,0);break;
     case Action::browse: if(direct_session&&!config_session)hub_session=false;hub_cursor=e->item;view=View::list;list_page=0;refresh();render();api->ui_cursor(self,page,0);break;
-    case Action::appearance: case Action::diagnostics: case Action::help:
-        hub_cursor=e->item;view=r.action==Action::appearance?View::appearance:r.action==Action::diagnostics?View::diagnostics:View::help;
+    case Action::appearance:
+        appearance_from_prefs=view==View::preferences;
+        if(appearance_from_prefs)appearance_return_cursor=e->item;
+        else hub_cursor=e->item;
+        view=View::appearance;render();api->ui_cursor(self,page,0);break;
+    case Action::diagnostics: case Action::help:
+        hub_cursor=e->item;view=r.action==Action::diagnostics?View::diagnostics:View::help;
         render();api->ui_cursor(self,page,(view==View::diagnostics||view==View::help)?static_cast<int>(rows.size())-1:0);break;
     case Action::prev: case Action::next: {int d=r.action==Action::prev?-1:1; if(view==View::detail) detail_page+=d; else list_page+=d; refresh(); render(); api->ui_cursor(self,page,0); break;}
     case Action::back: back(); break;
-    case Action::reset: asking=api->ui_confirm(self,page,"Restore Native+ defaults?",reset_tag)==OPENRAC_HOOK_OK; break;
+    case Action::reset: asking=api->ui_confirm(self,page,"Reset mod browser and font preferences?",reset_tag)==OPENRAC_HOOK_OK; break;
     default: break;
     }
 }
@@ -2462,7 +2470,7 @@ void draw(void*,const openrac_overlay* o) {
     p.text(left+6,109,12,white,s.view==View::list?"Installed mods":s.view==View::detail?"Mod settings":s.title,inner-12);
     p.text(left+6,125,10,pale,s.hint,inner-12);
     if(s.asking){
-        p.center(256,192,14,white,"Restore Native+ defaults?");
+        p.center(256,192,14,white,"Reset mod browser and font preferences?");
         p.center(256,218,11,pale,OPENRAC_UI_CROSS " Yes   " OPENRAC_UI_TRIANGLE " No");
     }else{
         const float step=std::min(24.f,151.f/std::max<size_t>(1,s.rows.size()));
@@ -2495,7 +2503,7 @@ extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
-    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.71 is for RAC2 NTSC"); return 1;}
+    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.72 is for RAC2 NTSC"); return 1;}
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();video_active=false;video_source=0;toggles_active=false;toggles_source=0;submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
@@ -2504,7 +2512,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     const int pause=a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
-    log(OPENRAC_LOG_INFO,"Native+ dev.71: title="+std::to_string(title)+" pause="+std::to_string(pause));
+    log(OPENRAC_LOG_INFO,"Native+ dev.72: title="+std::to_string(title)+" pause="+std::to_string(pause));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     resolve_video_bridge();
