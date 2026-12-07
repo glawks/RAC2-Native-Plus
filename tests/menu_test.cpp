@@ -30,6 +30,7 @@ static ItemColors item_colors_cb=nullptr;
 static uint32_t fake_icon_color=0x80F0F0B0u, fake_xp1=0x55F0C070u, fake_xp2=0x55F0C070u;
 static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
 static uint32_t drawn_shadow=0;
+static std::array<uint32_t,3> drawn_gadget_colors{};
 static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
 static int32_t fake_lookup(int32_t text_id){if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;default:return 0;}}
 
@@ -68,7 +69,7 @@ int main(){
  a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){assert(phases==OPENRAC_OVERLAY_MENU);overlay_callback=f;return 0;};
  openrac_overlay o{};o.size=sizeof o;o.phase=OPENRAC_OVERLAY_MENU;
  o.rect=[](void*,float x,float y,float w,float h,uint32_t){assert(x>=0&&y>=0&&x+w<=512&&y+h<=448);if(checking_native_body){assert(!(x<390&&x+w>122&&y<280&&y+h>108));}if(checking_gaps) { assert(!(y<94&&y+h>94)); assert(!(y<304&&y+h>304)); assert(!(y<43||y+h>403)); } ++drawn_rects;};
- o.image_quad=[](void*,int id,const float* xy,const float* uv,uint32_t c){assert(id>0);if(id==classic_images[3])drawn_shadow=c;if(checking_slot_margins&&id==classic_images[5]){++margin_calls;const int col=int(std::lround((uv[0]*1649.f-269.f)/129.8f)),row=int(std::lround((uv[1]*928.f-124.f)/104.9f));assert(col>=0&&col<4&&row>=0&&row<6&&row*4+col!=snapshot.cursor);}if(capture_ink){if(first_ink_top==448)first_ink_top=xy[1];ink_top=std::min(ink_top,xy[1]);ink_bottom=std::max(ink_bottom,xy[5]);}if(check_prompt_bounds){assert(xy[0]>=prompt_left-.01f&&xy[2]<=prompt_right+.01f);}for(int j=0;j<8;j+=2){assert(xy[j]>=0&&xy[j]<=512&&xy[j+1]>=0&&xy[j+1]<=448);assert(uv[j]>=0&&uv[j]<=1&&uv[j+1]>=0&&uv[j+1]<=1);} if(checking_native_body){assert(!(xy[0]<390&&xy[2]>122&&xy[1]<280&&xy[5]>108));}if(checking_gaps){assert(!(xy[1]<94&&xy[5]>94));assert(!(xy[1]<304&&xy[5]>304));}if((c&255)<255)saw_alpha=true;++image_calls;};
+ o.image_quad=[](void*,int id,const float* xy,const float* uv,uint32_t c){assert(id>0);for(size_t i=0;i<gadget_images.size();++i)if(id==gadget_images[i])drawn_gadget_colors[i]=c;if(id==classic_images[3])drawn_shadow=c;if(checking_slot_margins&&id==classic_images[5]){++margin_calls;const int col=int(std::lround((uv[0]*1649.f-269.f)/129.8f)),row=int(std::lround((uv[1]*928.f-124.f)/104.9f));assert(col>=0&&col<4&&row>=0&&row<6&&row*4+col!=snapshot.cursor);}if(capture_ink){if(first_ink_top==448)first_ink_top=xy[1];ink_top=std::min(ink_top,xy[1]);ink_bottom=std::max(ink_bottom,xy[5]);}if(check_prompt_bounds){assert(xy[0]>=prompt_left-.01f&&xy[2]<=prompt_right+.01f);}for(int j=0;j<8;j+=2){assert(xy[j]>=0&&xy[j]<=512&&xy[j+1]>=0&&xy[j+1]<=448);assert(uv[j]>=0&&uv[j]<=1&&uv[j+1]>=0&&uv[j+1]<=1);} if(checking_native_body){assert(!(xy[0]<390&&xy[2]>122&&xy[1]<280&&xy[5]>108));}if(checking_gaps){assert(!(xy[1]<94&&xy[5]>94));assert(!(xy[1]<304&&xy[5]>304));}if((c&255)<255)saw_alpha=true;++image_calls;};
  o.text=[](void*,float x,float y,float h,uint32_t,const char*t){if(capture_ink){if(first_ink_top==448)first_ink_top=y;ink_top=std::min(ink_top,y);ink_bottom=std::max(ink_bottom,y+h);}if(check_prompt_bounds){assert(x>=prompt_left-.01f&&x+h*.75f*512.f/448.f/aspect*strlen(t)<=prompt_right+.01f);}drawn_text.emplace_back(t);};
  o.text_width=[](void*,float h,const char*t){return h*.75f*512.f/448.f/aspect*strlen(t);};
  assert(openrac_mod_load(&a,&m)==0);fire(OPENRAC_UI_SHOW);assert(title_now=="Mods");assert(last_probe_status.find("setting=0")!=std::string::npos);assert(labels[0]=="Mod 1");overlay_callback(nullptr,&o);assert(drawn_rects>0&&image_calls>0); checking_gaps=true; for(float a:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=a;o.aspect=a;overlay_callback(nullptr,&o);} aspect=16.f/9.f;o.aspect=aspect; checking_gaps=false; assert(std::find(drawn_text.begin(),drawn_text.end(),"MODS")!=drawn_text.end());
@@ -177,7 +178,7 @@ int main(){
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[0]=="Mod 9");
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::detail);fire(OPENRAC_UI_BACK);assert(view==View::list);fire(OPENRAC_UI_BACK);assert(view==View::hub&&current_cursor==0);
  fire(OPENRAC_UI_CHOOSE,1);assert(view==View::appearance);
- const int theme_row=find_row("Weapons theme");assert(rows[theme_row].choice==0);
+ const int theme_row=find_row("Equipment theme");assert(rows[theme_row].choice==0);
  fire(OPENRAC_UI_CHANGE,theme_row,3);assert(weapon_theme_pref==3&&weapon_theme_index==3&&rows[theme_row].choice==3);
  fire(OPENRAC_UI_CHANGE,theme_row,9);assert(weapon_theme_pref==3);
  weapon_theme_pref=2;assert(settings_cb);settings_cb(nullptr);assert(weapon_theme_index==2&&rows[theme_row].choice==2);
@@ -847,6 +848,16 @@ int main(){
  ram[item_map+17]=3;ram[item_map+18]=4;put(weapon_records+3*0xE0+8,0x3010);put(weapon_records+4*0xE0+8,0x3011);put(go+0x494,17);
  put(state_addr+0x14,gp);frame_cb(nullptr);assert(gadgets.source==gp&&snapshot.view==View::gadgets&&snapshot.title=="Gadgets"&&snapshot.rows.size()==3);
  for(auto off:gl)assert(get(go+off+0x40)==0);assert(get(go+0x250)==fake_swing&&get(go+0x2d8)==0&&get(go+0x320)==0&&get(gw+0x10)==1&&get(gv+0x10)==13);
+ const auto old_theme=weapon_theme_pref,old_opacity=weapon_opacity_pref;
+ for(int theme=0;theme<5;++theme){
+     weapon_theme_pref=theme;weapon_opacity_pref=40;frame_cb(nullptr);
+     drawn_gadget_colors={};overlay_callback(nullptr,&o);
+     const auto& palette=weapon_palettes[theme];
+     assert(drawn_gadget_colors[0]==((palette.classic_fill<<8)|102u));
+     assert(drawn_gadget_colors[1]==((palette.classic_edge<<8)|255u));
+     assert(drawn_gadget_colors[2]==((palette.light<<8)|255u));
+ }
+ weapon_theme_pref=old_theme;weapon_opacity_pref=old_opacity;frame_cb(nullptr);
  // Only the selected record's text may be substituted. Model DrawItemGrid's
  // assignment and then render the actual name captured in the same draw.
  assert(lookup_cb(0x3011)==int32_t(fake_boot)&&lookup_cb(0x2d4f)==int32_t(fake_exit));

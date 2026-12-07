@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.67",
+  "version": "0.1.0-dev.68",
   "author": "glawks",
   "description": "Experimental enhanced pause root, Options and settings overlays and mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -92,10 +92,10 @@
     },
     {
       "key": "overhaul_gadgets",
-      "name": "Enhanced Gadgets typography and mouse (experimental)",
+      "name": "Enhanced Gadgets theme, typography and mouse (experimental)",
       "type": "bool",
       "default": true,
-      "description": "Keeps native gadget icons, previews and equipment actions. Restyles headings, live name and validated prompts, with mouse selection/equip on validated NTSC layouts."
+      "description": "Keeps native gadget icons, previews and equipment actions. Themes the category frames and panel around the live preview. Restyles headings, live name and validated prompts, with mouse selection/equip on validated NTSC layouts."
     },
     {
       "key": "weapons_custom_layout_v2",
@@ -134,16 +134,16 @@
     },
     {
       "key": "weapon_theme_v2",
-      "name": "Weapons: theme (0 Default, 1 Blue, 2 Violet, 3 Amber, 4 Grey)",
+      "name": "Equipment: theme (0 Default, 1 Blue, 2 Violet, 3 Amber, 4 Grey)",
       "type": "int",
       "default": 2,
       "min": 0,
       "max": 4,
-      "description": "Violet is the dev.58 test default. Theme 0 retains the original-style Classic palette. Change in game through Native+ hub > Appearance > Weapons theme. Launcher live updates depend on the running port receiving settings changes."
+      "description": "Violet is the dev.58 test default. Theme 0 retains the original-style Classic palette. Change in game through Native+ hub > Appearance > Equipment theme. Applies to Weapons and Gadgets. Launcher live updates depend on the running port receiving settings changes."
     },
     {
       "key": "weapon_panel_opacity",
-      "name": "Weapons: panel opacity (%)",
+      "name": "Equipment: panel opacity (%)",
       "type": "int",
       "default": 91,
       "min": 0,

@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.68 Gadgets test build
+
+Added a layered overlay frame for the validated Gadgets page. The three category headers, preview surround and outer panel share the equipment palette and panel opacity. Transparent windows leave the native item slots, selection rims and live model visible. The shape was estimated from a reference screenshot.
+
+The UBSan menu integration test passed, including all five palette tints, opacity, item changes, prompt visibility, pointer selection and fallback. The linked Linux icon test passed. Linux and Windows x64 builds used SDK 1.42.0 with both font atlases. Inspected the Windows DLL exports. In-game frame alignment at 4:3 and widescreen, equipped rims and input still need testing on Windows.
+
 ## 2026-12-06 — 0.1.0-dev.67 test build
 
 OpenRAC #1042 moved registered pause rows below Controller. Dev66 assumed Camera, Video and the mod entries occupied consecutive fixed positions. Dev67 resolves rows by text ID and native action, follows validated destinations and Camera clone parent/widget links, and renders the live table order. Unrecognised layouts use the game's screen.

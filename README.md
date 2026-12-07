@@ -1,6 +1,10 @@
-# RAC2 Native+ 0.1.0-dev.67
+# RAC2 Native+ 0.1.0-dev.68
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
+
+## dev.68 Gadgets test
+
+Enable Enhanced Gadgets and open Pause > Gadgets. Change Equipment theme in Native+ hub > Appearance, then reopen Gadgets. The frame around Hand Items, Back Packs, Foot Items and the preview should take the same palette as Weapons. Equipment panel opacity controls the fill. Switch between Swingshot, a backpack and a foot item. Check that the selected icon rim and model stay visible, that the name and Equip prompt follow the selection, and that equip and exit work with your usual input. Compare at 4:3 and widescreen. Disable Enhanced Gadgets to compare with the native screen.
 
 ## dev.67 testing
 

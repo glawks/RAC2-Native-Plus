@@ -10,18 +10,19 @@ struct Point { float x,y; };
 using Poly=std::initializer_list<Point>;
 using Mask=std::vector<uint8_t>;
 enum Ink : uint8_t { clear=0, panel=1, trim=2, light=3, shadow=4 };
-inline void polygon(Mask& mask,Poly pts,Ink ink){
+inline void polygon_on(Mask& mask,int w,int h,Poly pts,Ink ink){
     // Scanline rasterisation at reference resolution. The host smooths
     // the texture on display. All layers are mutually exclusive.
-    for(int y=0;y<height;++y){
-        const float sy=(y+.5f)*928.f/height;
+    for(int y=0;y<h;++y){
+        const float sy=y+.5f;
         float hits[32];int n=0;
         auto a=*(pts.end()-1);
         for(auto b:pts){if((a.y>sy)!=(b.y>sy)&&n<32)hits[n++]=a.x+(sy-a.y)*(b.x-a.x)/(b.y-a.y);a=b;}
         std::sort(hits,hits+n);
-        for(int i=0;i+1<n;i+=2){int l=std::clamp(int(std::ceil(hits[i]*width/1649.f-.5f)),0,width),r=std::clamp(int(std::ceil(hits[i+1]*width/1649.f-.5f)),0,width);std::fill(mask.begin()+y*width+l,mask.begin()+y*width+r,ink);}
+        for(int i=0;i+1<n;i+=2){int l=std::clamp(int(std::ceil(hits[i]-.5f)),0,w),r=std::clamp(int(std::ceil(hits[i+1]-.5f)),0,w);std::fill(mask.begin()+y*w+l,mask.begin()+y*w+r,ink);}
     }
 }
+inline void polygon(Mask& mask,Poly pts,Ink ink){polygon_on(mask,width,height,pts,ink);}
 inline void octagon(Mask& m,float l,float t,float r,float b,float cut,Ink ink){polygon(m,{{l+cut,t},{r-cut,t},{r,t+cut},{r,b-cut},{r-cut,b},{l+cut,b},{l,b-cut},{l,t+cut}},ink);}
 // Classic cells have a distinct lower XP tab, not a simple octagon.
 inline void cell_outline(Mask& m,float x,float y,Ink ink){
