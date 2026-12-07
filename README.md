@@ -1,10 +1,14 @@
-# RAC2 Native+ 0.1.0-dev.72
+# RAC2 Native+ 0.1.0-dev.73
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
 ## Settings
 
 The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod browser and Advanced layout. The last section holds the alternate weapon layouts, grid offset and native-panel controls. Existing profiles keep their saved values. In game, open Native+ Options > Appearance to change the equipment theme, font style or typeface.
+
+## Main pause menu style
+
+Open **Native+ Options → Appearance → Main menu style**. **Original** uses the game’s blue pause menu with its native lettering and selection highlight. **Native+** uses the PAUSED header, framed rows and control prompts. The launcher exposes the same preference as **Appearance → Native+ main menu style**. New profiles start on Original. Your equipment theme is set separately.
 
 ## Quick Select editor test
 

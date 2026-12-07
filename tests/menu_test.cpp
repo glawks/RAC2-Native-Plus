@@ -15,6 +15,7 @@ static bool hd_pref=false; static bool custom_shell_pref=false; static bool extr
 static uint16_t press(uint16_t held){uint16_t raw=~held;uint8_t bytes[2]={uint8_t(raw),uint8_t(raw>>8)};pad_cb(nullptr,0,bytes,2);return uint16_t(~(uint16_t(bytes[0])|(uint16_t(bytes[1])<<8)));}
 static uint16_t stick(uint8_t y,uint16_t held=0){uint16_t raw=~held;uint8_t bytes[6]={uint8_t(raw),uint8_t(raw>>8),128,128,128,y};pad_cb(nullptr,0,bytes,6);assert(bytes[5]==128);return uint16_t(~(uint16_t(bytes[0])|(uint16_t(bytes[1])<<8)));}
 static bool options_pref=false; static bool hub_pref=false; static bool font_pref=false; static int level_now=1; static uint32_t loads_now=0;
+static bool root_pref=false;
 static void(*settings_cb)(void*); static int64_t weapon_theme_pref=0, weapon_opacity_pref=91; static int64_t typeface_pref=0,upscaler_pref=0; static int next_image=1, image_calls=0, hide_on=0, hide_off=0; static void(*frame_cb)(void*); // Sparse 4 GB reservation mirrors OpenRAC's guest address offsets; only touched pages consume RAM.
 static uint8_t* ram=static_cast<uint8_t*>(mmap(nullptr,0x100000000ULL,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0)); static constexpr uint32_t state_addr=0x001F2840, game_addr=0x001A8BB0, source_addr=0x002856e0, widget_a=0x00290000, widget_b=0x00291000; static void put(uint32_t a,uint32_t v){std::memcpy(ram+a,&v,4);} static uint32_t get(uint32_t a){uint32_t v;std::memcpy(&v,ram+a,4);return v;} static bool saw_alpha=false;
 static int current_cursor=0,phase=OPENRAC_PLAY_MENU,drawn_rects=0;
@@ -49,8 +50,8 @@ int main(){
  a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE);const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
  a.setting_int=[](openrac_mod*,const char*k){return !strcmp(k,"weapons_icon_upscaler")?upscaler_pref:!strcmp(k,"weapon_theme_v2")?weapon_theme_pref:!strcmp(k,"weapon_panel_opacity")?weapon_opacity_pref:typeface_pref;};a.setting_set_int=[](openrac_mod*,const char*k,int64_t v){if(!strcmp(k,"weapon_theme_v2"))weapon_theme_pref=v;else typeface_pref=v;return 0;};
  a.on_settings=[](openrac_mod*,void(*fn)(void*),void*){settings_cb=fn;return 0;};
- a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"overhaul_options")?options_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
- a.setting_set_bool=[](openrac_mod*,const char*k,int v){(!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref)=v;return 0;};
+ a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"overhaul_root")?root_pref:!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"overhaul_options")?options_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
+ a.setting_set_bool=[](openrac_mod*,const char*k,int v){(!strcmp(k,"overhaul_root")?root_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref)=v;return 0;};
  a.mod_count=[](){return mod_total;};
  a.mod_entry=[](int i,openrac_mod_entry*e){static std::string name;name="Mod "+std::to_string(i);e->id=i==0?"rac2-native-plus":name.c_str();e->name=name.c_str();e->version="1.2.3";e->settings=19;return 0;};
  a.mod_setting=[](int,int n,openrac_mod_setting*s){static std::string name;name="Setting "+std::to_string(n);s->name=name.c_str();s->shown="On";s->is_default=1;return 0;};
@@ -178,6 +179,11 @@ int main(){
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[0]=="Mod 9");
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::detail);fire(OPENRAC_UI_BACK);assert(view==View::list);fire(OPENRAC_UI_BACK);assert(view==View::hub&&current_cursor==0);
  fire(OPENRAC_UI_CHOOSE,1);assert(view==View::appearance);
+ const int style_row=find_row("Main menu style");
+ assert(rows[style_row].choice==0);
+ fire(OPENRAC_UI_CHANGE,style_row,1);assert(root_pref&&overhaul_root&&rows[style_row].choice==1);
+ fire(OPENRAC_UI_CHANGE,style_row,-1);assert(root_pref);
+ fire(OPENRAC_UI_CHANGE,style_row,0);assert(!root_pref&&!overhaul_root);
  const int theme_row=find_row("Equipment theme");assert(rows[theme_row].choice==0);
  fire(OPENRAC_UI_CHANGE,theme_row,3);assert(weapon_theme_pref==3&&weapon_theme_index==3&&rows[theme_row].choice==3);
  fire(OPENRAC_UI_CHANGE,theme_row,9);assert(weapon_theme_pref==3);
@@ -579,7 +585,9 @@ int main(){
  put(root_list+0x43c,3);frame_cb(nullptr);assert(root_active);
  put(state_addr+0x14,other_page);frame_cb(nullptr);assert(!root_active&&get(rw+0x10)==1&&options_active);
  level_now=1;put(root1+0xec,rw);put(rw,0x33c920);put(rw+4,0x33ca58);put(state_addr+0x14,root1);frame_cb(nullptr);assert(root_active&&snapshot.cursor==3);
- overhaul_root=false;frame_cb(nullptr);assert(!root_active&&get(rw+0x10)==1);
+ root_pref=false;settings_cb(nullptr);frame_cb(nullptr);assert(!root_active&&!snapshot.visible&&get(rw+0x10)==1);
+ root_pref=true;settings_cb(nullptr);frame_cb(nullptr);assert(root_active&&snapshot.visible&&get(rw+0x10)==5);
+ root_pref=false;settings_cb(nullptr);frame_cb(nullptr);assert(!root_active&&get(rw+0x10)==1);
  overhaul_root=true;level_now=3;put(state_addr+0x14,root19);put(other_page+0xe0,root19);put(rw,0x354578);put(rw+4,0x3546b0);put(cam_widget,0x35a178);put(cam_widget+4,0x35a2b8);
  frame_cb(nullptr);assert(root_active&&snapshot.cursor==3); // relocated callbacks with verified parent link
  put(other_page+0xe0,0);frame_cb(nullptr);assert(!root_active&&get(rw+0x10)==1);

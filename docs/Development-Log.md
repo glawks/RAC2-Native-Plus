@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.73 pause menu style
+
+Appearance now offers Original and Native+ for the main pause menu. The selector uses the existing overhaul_root preference, so existing profiles retain their choice. Original lets the game draw the seven blue rows, selection highlight and native text. A launcher change takes effect on the next menu frame.
+
+Windows x64 build, linked Linux icon test and UBSan menu integration passed. The mock checks the Appearance selector, invalid choice handling, and restoration and reactivation of the level-1 pause widget. A live visual and input check on both styles is still pending.
+
 ## 2026-12-07 — 0.1.0-dev.72 settings cleanup
 
 Grouped launcher settings using the SDK section field and renamed the player-facing controls. Advanced layout contains the alternate frames, underlay, grid offset and pause-panel options. All 24 original keys, types, ranges and defaults were compared against dev.71. In-game font settings now live in Appearance, accessible both from the hub and Native+ Options. Back returns to the originating page. The browser reset label describes the existing reset scope.

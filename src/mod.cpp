@@ -32,14 +32,14 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.72";
+constexpr char version[] = "0.1.0-dev.73";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
 constexpr int chunk = 8;
 constexpr uint32_t reset_tag = 1;
 enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, video, toggles, pause_root, weapons, gadgets, items, quick_select };
-enum class Action { none, mod, prev, next, back, prefs, sort, defaults, reset, renderer, transparency, font, typeface, weapon_theme, browse, appearance, diagnostics, help, hub };
+enum class Action { none, mod, prev, next, back, prefs, sort, defaults, reset, renderer, transparency, font, typeface, pause_style, weapon_theme, browse, appearance, diagnostics, help, hub };
 struct Row { std::string label; uint32_t kind; Action action; int arg; uint32_t choice; std::string value; std::string full_label; };
 struct Entry { int index; std::string id, name, version; int count; };
 std::vector<Entry> entries;
@@ -200,6 +200,7 @@ Snapshot snapshot;
 const char* const switches[] = {"Off", "On"};
 const char* const font_styles[] = {"Overlay", "Native"};
 const char* const typefaces[] = {"Pixel", "Oxanium", "Rajdhani"};
+const char* const pause_styles[] = {"Original", "Native+"};
 const char* const weapon_theme_names[] = {"Classic", "Blue", "Violet", "Amber", "Grey"};
 std::string safe(const char* s) { return s ? s : ""; }
 // The SDK copies at most 47 bytes. Use ASCII and keep labels short for RAC2's font.
@@ -1833,7 +1834,7 @@ void show(const std::string& title, const std::string& foot1, const std::string&
     std::vector<openrac_ui_item> items; items.reserve(rows.size());
     for (auto& r : rows) {
         openrac_ui_item item{}; item.kind=r.kind; item.label=r.label.c_str();
-        if(r.kind==OPENRAC_UI_CHOICE) { item.choices=r.action==Action::font?font_styles:r.action==Action::typeface?typefaces:r.action==Action::weapon_theme?weapon_theme_names:switches; item.choice_count=r.action==Action::typeface?3:r.action==Action::weapon_theme?5:2; item.choice=r.choice; }
+        if(r.kind==OPENRAC_UI_CHOICE) { item.choices=r.action==Action::font?font_styles:r.action==Action::typeface?typefaces:r.action==Action::weapon_theme?weapon_theme_names:r.action==Action::pause_style?pause_styles:switches; item.choice_count=r.action==Action::typeface?3:r.action==Action::weapon_theme?5:2; item.choice=r.choice; }
         items.push_back(item);
     }
     const std::string t=fit(title), f1=foot1.substr(0,47), f2=foot2.substr(0,47);
@@ -1864,6 +1865,7 @@ void render() {
     }
     if(view==View::appearance) {
         read_weapon_style();
+        choice("Main menu style",Action::pause_style,overhaul_root);
         choice("Equipment theme",Action::weapon_theme,false); rows.back().choice=static_cast<uint32_t>(weapon_theme_index);
         choice("Font style",Action::font,native_font_test);
         choice("Overlay typeface",Action::typeface,false); rows.back().choice=static_cast<uint32_t>(overlay_typeface);
@@ -1976,7 +1978,8 @@ void event(void*, int p, const openrac_ui_event* e) {
             render();return;
         }
         if(r.action==Action::typeface){if(api->setting_set_int && e->value>=0 && e->value<=2){const int result=api->setting_set_int(self,"overlay_typeface",e->value);if(result!=OPENRAC_HOOK_OK)log(OPENRAC_LOG_WARN,"typeface change refused");}read_prefs();render();return;}
-        const char* key=r.action==Action::sort?"alphabetical":r.action==Action::defaults?"mark_defaults":r.action==Action::renderer?"custom_renderer":r.action==Action::transparency?"native_panel_suppression":r.action==Action::font?"native_font_experiment":nullptr;
+        if(r.action==Action::pause_style && (e->value<0 || e->value>1))return;
+        const char* key=r.action==Action::pause_style?"overhaul_root":r.action==Action::sort?"alphabetical":r.action==Action::defaults?"mark_defaults":r.action==Action::renderer?"custom_renderer":r.action==Action::transparency?"native_panel_suppression":r.action==Action::font?"native_font_experiment":nullptr;
         if(key) { if(r.action==Action::font){font_faulted=false;font_status.clear();} const int result=api->setting_set_bool(self,key,e->value!=0); if(result!=OPENRAC_HOOK_OK) log(OPENRAC_LOG_WARN,"setting change refused"); read_prefs();
             log(OPENRAC_LOG_INFO,std::string("Native+ setting: ")+key+" requested="+std::to_string(e->value)+" actual="+std::to_string(api->setting_bool(self,key))+" result="+std::to_string(result));render(); }
         return;
@@ -2483,7 +2486,7 @@ void draw(void*,const openrac_overlay* o) {
                 p.chamfer(left+1,y+1,inner-2,step-4,2,selected?0x245B76FF:0x0A3349FF);
             }
             std::string val=r.value;
-            if(r.kind==OPENRAC_UI_CHOICE)val=r.action==Action::font?font_styles[r.choice!=0]:r.action==Action::typeface?typefaces[std::min(r.choice,2u)]:r.action==Action::weapon_theme?weapon_theme_names[std::min(r.choice,4u)]:switches[r.choice!=0];
+            if(r.kind==OPENRAC_UI_CHOICE)val=r.action==Action::font?font_styles[r.choice!=0]:r.action==Action::typeface?typefaces[std::min(r.choice,2u)]:r.action==Action::weapon_theme?weapon_theme_names[std::min(r.choice,4u)]:r.action==Action::pause_style?pause_styles[r.choice!=0]:switches[r.choice!=0];
             std::string label=r.full_label.empty()?r.label:r.full_label;
             const float labelSpace=val.empty()?inner-14:inner*0.60f-10;
             const float valueSpace=inner*0.40f-10;
@@ -2503,7 +2506,7 @@ extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
-    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.72 is for RAC2 NTSC"); return 1;}
+    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.73 is for RAC2 NTSC"); return 1;}
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();video_active=false;video_source=0;toggles_active=false;toggles_source=0;submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
@@ -2512,7 +2515,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     const int pause=a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
-    log(OPENRAC_LOG_INFO,"Native+ dev.72: title="+std::to_string(title)+" pause="+std::to_string(pause));
+    log(OPENRAC_LOG_INFO,"Native+ dev.73: title="+std::to_string(title)+" pause="+std::to_string(pause));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     resolve_video_bridge();
@@ -2573,6 +2576,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){refresh();render();},nullptr);
     if(a->on_settings){
         const int result=a->on_settings(m,[](void*){
+            overhaul_root=api->setting_bool(self,"overhaul_root")!=0;
             const int previous=weapon_theme_index,old_opacity=weapon_panel_opacity;
             read_weapon_style();
             log(OPENRAC_LOG_INFO,"Native+ external settings: Weapons theme "+std::to_string(previous)+" -> "+std::to_string(weapon_theme_index)+" opacity "+std::to_string(old_opacity)+" -> "+std::to_string(weapon_panel_opacity));

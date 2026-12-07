@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.72",
+  "version": "0.1.0-dev.73",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -19,14 +19,6 @@
       "type": "bool",
       "default": true,
       "description": "Use Native+ to draw the mod browser and enabled pause screens.",
-      "section": "Pause screens"
-    },
-    {
-      "key": "overhaul_root",
-      "name": "Main pause menu",
-      "type": "bool",
-      "default": false,
-      "description": "Use the Native+ layout for the seven-entry pause menu.",
       "section": "Pause screens"
     },
     {
@@ -68,6 +60,14 @@
       "default": false,
       "description": "Use the enhanced Options screen and supported submenus.",
       "section": "Pause screens"
+    },
+    {
+      "key": "overhaul_root",
+      "name": "Native+ main menu style",
+      "type": "bool",
+      "default": false,
+      "description": "Off uses the original game menu. On uses the Native+ layout.",
+      "section": "Appearance"
     },
     {
       "key": "weapon_theme_v2",
