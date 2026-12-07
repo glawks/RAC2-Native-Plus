@@ -4,7 +4,7 @@
 namespace beta_menu {
 // A row occupies the first 136 pixels. The remaining 50 join the next row.
 constexpr int width=620, row=136, height=186;
-inline std::vector<uint8_t> artwork(bool selected) {
+template<class Colour> inline std::vector<uint8_t> artwork(bool selected,Colour colour) {
     using namespace classic_weapons;
     Mask mask(width*height);
     const auto paint=[&](Poly points, Ink ink){polygon_on(mask,width,height,points,ink);};
@@ -23,7 +23,8 @@ inline std::vector<uint8_t> artwork(bool selected) {
         const uint32_t color=mask[i]==panel?(selected?0x91E1F9FF:0x072D40EF):
             mask[i]==light?0x92E1F8FF:mask[i]==trim?0x659BB2FF:
             mask[i]==shadow?0x153B50FF:0u;
-        for(int c=0;c<4;++c)pixels[4*i+c]=uint8_t(color>>(24-8*c));
+        const uint32_t rgba=colour(color);
+        for(int c=0;c<4;++c)pixels[4*i+c]=uint8_t(rgba>>(24-8*c));
     }
     return pixels;
 }

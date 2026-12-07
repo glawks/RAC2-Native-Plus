@@ -1,5 +1,11 @@
 # Native+ development log
 
+## 2026-12-07 — 0.1.0-dev.76 shared menu colourway
+
+Appearance uses the existing equipment palette preference across pause layouts, Options, supported submenus and the mod browser. Default + Classic uses the original widgets. Other Default colours use a native-style row outline and two-column Options overlay. Beta retains its connectors and bright selection. Unsupported pages fall back to the game.
+
+Windows x64 and Linux builds, the linked icon test and UBSan mock menu integration passed. The mock exercised each non-Classic colour in all three root layouts, Violet Options and Camera, and switching back to Classic. Live colour contrast and layout alignment still need an in-game check.
+
 ## 2026-12-07 — 0.1.0-dev.75 beta pause theme
 
 Added a named Default / Beta / Native+ choice in the launcher and Appearance. Beta uses procedurally drawn notched rows with cyan end caps, diagonal links and a bright selection. The six-row reference was adapted to the retail seven-entry menu. The Options list and supported submenus share the row design. Upgrading from the old two-way setting starts on Default.

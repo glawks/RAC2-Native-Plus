@@ -1,26 +1,28 @@
-# RAC2 Native+ 0.1.0-dev.75
+# RAC2 Native+ 0.1.0-dev.76
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
 ## Settings
 
-The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod browser and Advanced layout. The last section holds the alternate weapon layouts, grid offset and native-panel controls. Existing profiles keep their saved values. In game, open Native+ Options > Appearance to change the equipment theme, font style or typeface.
+The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod browser and Advanced layout. The last section holds the alternate weapon layouts, grid offset and native-panel controls. Existing profiles keep their saved values. In game, open Native+ Options > Appearance to change the menu colourway, font style or typeface.
 
 ## Pause menu theme
 
 Choose **Default**, **Beta** or **Native+** under **Native+ Options → Appearance → Pause menu theme** or in the launcher’s Appearance section. Default uses the game's menus. Beta recreates the preview's linked blue rows, pointed cyan ends and bright selected face, with room for Special. Options and its supported submenus use the same row treatment. Native+ keeps its framed layout. The new three-way preference starts on Default, including when upgrading from dev.74.
 
+**Menu colourway** applies the existing Classic, Blue, Violet, Amber or Grey palette across equipment, the pause menu, supported Options pages and the Native+ browser. The saved equipment colour is reused. Default + Classic uses the original game widgets. Other colours on Default use native-style overlay panels, with the game's selection and actions. Pages without a supported overlay use the game artwork.
+
 ## Quick Select editor test
 
-Enable **Pause screens → Quick Select** and choose Violet under Appearance > Equipment theme. Open Pause > Quick Select. Move through the weapon grid and gadgets, assign an item to a wheel slot, then reopen the editor to check the assignment. Check the selected rim, progress strips, wheel prompts and footer. With Expanded Quick Select installed, check both pages. Toggle the frame off for a native comparison.
+Enable **Pause screens → Quick Select** and choose Violet under Appearance > Menu colourway. Open Pause > Quick Select. Move through the weapon grid and gadgets, assign an item to a wheel slot, then reopen the editor to check the assignment. Check the selected rim, progress strips, wheel prompts and footer. With Expanded Quick Select installed, check both pages. Toggle the frame off for a native comparison.
 
 ## Items and Gadgets test
 
-Enable **Items** and **Gadgets** under **Pause screens** in the launcher. Select Violet under Native+ hub > Appearance > Equipment theme. In Pause > Items, move between an inventory item and Platinum Bolt. Check the model, description, Found / Used / Remain counters and Exit prompt against the native screen. Toggle Items off for comparison. The game supplies the input and text on this first Items pass.
+Enable **Items** and **Gadgets** under **Pause screens** in the launcher. Select Violet under Native+ hub > Appearance > Menu colourway. In Pause > Items, move between an inventory item and Platinum Bolt. Check the model, description, Found / Used / Remain counters and Exit prompt against the native screen. Toggle Items off for comparison. The game supplies the input and text on this first Items pass.
 
 ## Gadgets test
 
-Enable Gadgets under Pause screens and open Pause > Gadgets. Change Equipment theme in Native+ hub > Appearance, then reopen Gadgets. The frame around Hand Items, Back Packs, Foot Items and the preview should take the same palette as Weapons. Compare the stepped borders beneath the Swingshot and around the two backpacks with the native page. Equipment panel opacity controls the fill, with lighter shading between categories. Exit and Equip use the same text size, with the current binding fitted beside each action. Switch between Swingshot, a backpack and a foot item. Check that the selected icon rim and model stay visible, that the name and Equip prompt follow the selection, and that equip and exit work with your usual input. Compare at 4:3 and widescreen. Disable Gadgets in the launcher to compare with the native screen.
+Enable Gadgets under Pause screens and open Pause > Gadgets. Change Menu colourway in Native+ hub > Appearance, then reopen Gadgets. The frame around Hand Items, Back Packs, Foot Items and the preview should take the same palette as Weapons. Compare the stepped borders beneath the Swingshot and around the two backpacks with the native page. Equipment panel opacity controls the fill, with lighter shading between categories. Exit and Equip use the same text size, with the current binding fitted beside each action. Switch between Swingshot, a backpack and a foot item. Check that the selected icon rim and model stay visible, that the name and Equip prompt follow the selection, and that equip and exit work with your usual input. Compare at 4:3 and widescreen. Disable Gadgets in the launcher to compare with the native screen.
 
 ## dev.67 testing
 

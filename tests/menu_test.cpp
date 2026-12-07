@@ -187,7 +187,7 @@ int main(){
  fire(OPENRAC_UI_CHANGE,style_row,-1);assert(theme_pref=="beta");
  fire(OPENRAC_UI_CHANGE,style_row,2);assert(theme_pref=="native_plus"&&rows[style_row].choice==2);
  fire(OPENRAC_UI_CHANGE,style_row,0);assert(theme_pref=="default"&&pause_theme==PauseTheme::original);
- const int theme_row=find_row("Equipment theme");assert(rows[theme_row].choice==0);
+ const int theme_row=find_row("Menu colourway");assert(rows[theme_row].choice==0);
  fire(OPENRAC_UI_CHANGE,theme_row,3);assert(weapon_theme_pref==3&&weapon_theme_index==3&&rows[theme_row].choice==3);
  fire(OPENRAC_UI_CHANGE,theme_row,9);assert(weapon_theme_pref==3);
  weapon_theme_pref=2;assert(settings_cb);settings_cb(nullptr);assert(weapon_theme_index==2&&rows[theme_row].choice==2);
@@ -416,6 +416,14 @@ int main(){
  std::memcpy(ram+opt_table,legacy_rows.data(),legacy_rows.size());
  frame_cb(nullptr);assert(options_active);
  theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(options_active&&snapshot.beta);overlay_callback(nullptr,&o);
+ // Changing colourway on Default restores Classic and keeps the native Options row order.
+ theme_pref="default";weapon_theme_pref=2;settings_cb(nullptr);frame_cb(nullptr);
+ assert(options_active&&snapshot.native_layout&&snapshot.weapon_theme==2&&snapshot.rows.size()==options_count);
+ drawn_text.clear();overlay_callback(nullptr,&o);
+ assert(std::find(drawn_text.begin(),drawn_text.end(),"Options")!=drawn_text.end());
+ put(state_addr+0x14,cam_page);frame_cb(nullptr);assert(camera_active&&snapshot.weapon_theme==2);
+ put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active);
+ weapon_theme_pref=0;
  // A live theme change restores the Options widgets and the current child.
  theme_pref="default";settings_cb(nullptr);frame_cb(nullptr);
  assert(!options_active&&!snapshot.visible&&get(other_a+0x10)==1&&get(other_b+0x10)==2);
@@ -590,6 +598,21 @@ int main(){
      input_state.pointer_y=(beta_top+beta_step*i+beta_height+2)/448.f;
      assert(pointer_row(input_state,View::pause_root,true,7,0)==-1);
  }
+ theme_pref="native_plus";settings_cb(nullptr);frame_cb(nullptr);
+ // Layout and colourway are independent, including a live return to stock.
+ for(const auto* layout:{"default","beta","native_plus"}){
+     theme_pref=layout;
+     for(int colour=1;colour<5;++colour){
+         weapon_theme_pref=colour;settings_cb(nullptr);frame_cb(nullptr);
+         assert(root_active&&snapshot.weapon_theme==colour);
+         assert(snapshot.native_layout==(theme_pref=="default")&&snapshot.beta==(theme_pref=="beta"));
+         drawn_text.clear();overlay_callback(nullptr,&o);
+         assert(std::find(drawn_text.begin(),drawn_text.end(),"Weapons")!=drawn_text.end());
+         assert(menu_colour(0x092D43FF,colour)==((weapon_palettes[colour].fill<<8)|255u));
+     }
+ }
+ theme_pref="default";weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);
+ assert(!root_active&&!snapshot.visible&&get(rw+0x10)==1);
  theme_pref="native_plus";settings_cb(nullptr);frame_cb(nullptr);
  // Root-specific mouse hitboxes: hover, confirm, gap rejection and wheel skip.
  input_state.pointer_inside=1;input_state.pointer_x=.5f;input_state.pointer_y=(root_top+root_step*2+root_height/2)/448.f;input_state.mouse_dy=1;
