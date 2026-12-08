@@ -1,10 +1,14 @@
-# RAC2 Native+ 0.1.0-dev.77
+# RAC2 Native+ 0.1.0-dev.78
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
 ## Settings
 
 The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod browser and Advanced layout. The last section holds the alternate weapon layouts, grid offset and native-panel controls. Existing profiles keep their saved values. In game, open Native+ Options > Appearance to change the menu colourway, font style or typeface.
+
+## Default theme Options screens (dev.78)
+
+With the Default pause theme and any colourway other than Classic, Native+ redraws the game's own Options layout in that colourway: the title banner with arrow caps, chevron rows with an icon box, the description panel and Exit, and the HelpDesk, Controller, Sound, Camera, Subtitles and Video (host bridge only) pages with their banner, body, link tabs and Toggle/Exit footer. All art is procedural (`src/native_menu.h`) and rendered at high resolution with smoothed edges, so it stays sharp at any output size. The game still owns navigation, values and sounds. Save, Load, Keyboard and mouse, and Video without the host bridge stay native, with only their blue shifted toward the colourway (off with **Tint native equipment art**). Default with Classic leaves every page untouched.
 
 ## Equipment colourways (dev.77)
 
