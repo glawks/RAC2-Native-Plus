@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.76",
+  "version": "0.1.0-dev.77",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -193,6 +193,14 @@
       "type": "bool",
       "default": true,
       "description": "Use the chamfered RAC2 frame. Disable for the rectangular layout.",
+      "section": "Advanced layout"
+    },
+    {
+      "key": "equipment_native_tint",
+      "name": "Tint native equipment art",
+      "type": "bool",
+      "default": true,
+      "description": "Shift the game's blue slots, preview backdrop and windows on Gadgets, Items and Quick Select toward the menu colourway. Classic is unchanged.",
       "section": "Advanced layout"
     },
     {

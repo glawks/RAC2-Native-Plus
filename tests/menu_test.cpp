@@ -18,6 +18,7 @@ static bool hub_pref=false; static bool font_pref=false; static int level_now=1;
 static std::string theme_pref="default";
 static void(*settings_cb)(void*); static int64_t weapon_theme_pref=0, weapon_opacity_pref=91; static int64_t typeface_pref=0,upscaler_pref=0; static int next_image=1, image_calls=0, hide_on=0, hide_off=0; static void(*frame_cb)(void*); // Sparse 4 GB reservation mirrors OpenRAC's guest address offsets; only touched pages consume RAM.
 static uint8_t* ram=static_cast<uint8_t*>(mmap(nullptr,0x100000000ULL,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0)); static constexpr uint32_t state_addr=0x001F2840, game_addr=0x001A8BB0, source_addr=0x002856e0, widget_a=0x00290000, widget_b=0x00291000; static void put(uint32_t a,uint32_t v){std::memcpy(ram+a,&v,4);} static uint32_t get(uint32_t a){uint32_t v;std::memcpy(&v,ram+a,4);return v;} static bool saw_alpha=false;
+static bool tint_pref=true; static uint32_t blend_now=0, wash_added=0, wash_taken=0; static int wash_draws=0;
 static int current_cursor=0,phase=OPENRAC_PLAY_MENU,drawn_rects=0;
 static std::vector<std::string> drawn_text;
 static bool check_prompt_bounds=false; static bool capture_ink=false; static float ink_top=448,ink_bottom=0; static float first_ink_top=448; static float prompt_left=0,prompt_right=512;
@@ -52,7 +53,7 @@ int main(){
  a.setting_string=[](openrac_mod*,const char* k){assert(!strcmp(k,"pause_theme"));return theme_pref.c_str();};
  a.setting_set_string=[](openrac_mod*,const char* k,const char* v){assert(!strcmp(k,"pause_theme"));theme_pref=v;return 0;};
  a.on_settings=[](openrac_mod*,void(*fn)(void*),void*){settings_cb=fn;return 0;};
- a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
+ a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"equipment_native_tint")?tint_pref:!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
  a.setting_set_bool=[](openrac_mod*,const char*k,int v){(!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref)=v;return 0;};
  a.mod_count=[](){return mod_total;};
  a.mod_entry=[](int i,openrac_mod_entry*e){static std::string name;name="Mod "+std::to_string(i);e->id=i==0?"rac2-native-plus":name.c_str();e->name=name.c_str();e->version="1.2.3";e->settings=19;return 0;};
@@ -72,7 +73,8 @@ int main(){
  a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){assert(phases==OPENRAC_OVERLAY_MENU);overlay_callback=f;return 0;};
  openrac_overlay o{};o.size=sizeof o;o.phase=OPENRAC_OVERLAY_MENU;
  o.rect=[](void*,float x,float y,float w,float h,uint32_t){assert(x>=0&&y>=0&&x+w<=512&&y+h<=448);if(checking_native_body){assert(!(x<390&&x+w>122&&y<280&&y+h>108));}if(checking_gaps) { assert(!(y<94&&y+h>94)); assert(!(y<304&&y+h>304)); assert(!(y<43||y+h>403)); } ++drawn_rects;};
- o.image_quad=[](void*,int id,const float* xy,const float* uv,uint32_t c){assert(id>0);for(size_t i=0;i<gadget_images.size();++i)if(id==gadget_images[i])drawn_gadget_colors[i]=c;if(id==classic_images[3])drawn_shadow=c;if(checking_slot_margins&&id==classic_images[5]){++margin_calls;const int col=int(std::lround((uv[0]*1649.f-269.f)/129.8f)),row=int(std::lround((uv[1]*928.f-124.f)/104.9f));assert(col>=0&&col<4&&row>=0&&row<6&&row*4+col!=snapshot.cursor);}if(capture_ink){if(first_ink_top==448)first_ink_top=xy[1];ink_top=std::min(ink_top,xy[1]);ink_bottom=std::max(ink_bottom,xy[5]);}if(check_prompt_bounds){assert(xy[0]>=prompt_left-.01f&&xy[2]<=prompt_right+.01f);}for(int j=0;j<8;j+=2){assert(xy[j]>=0&&xy[j]<=512&&xy[j+1]>=0&&xy[j+1]<=448);assert(uv[j]>=0&&uv[j]<=1&&uv[j+1]>=0&&uv[j+1]<=1);} if(checking_native_body){assert(!(xy[0]<390&&xy[2]>122&&xy[1]<280&&xy[5]>108));}if(checking_gaps){assert(!(xy[1]<94&&xy[5]>94));assert(!(xy[1]<304&&xy[5]>304));}if((c&255)<255)saw_alpha=true;++image_calls;};
+ o.set_blend=[](void*,uint32_t b){if(b>OPENRAC_OVERLAY_BLEND_SUBTRACT)return 0;blend_now=b;return 1;};
+ o.image_quad=[](void*,int id,const float* xy,const float* uv,uint32_t c){assert(id>0);if(std::find(equipment_washes.begin(),equipment_washes.end(),id)!=equipment_washes.end()){++wash_draws;assert(blend_now!=OPENRAC_OVERLAY_BLEND_ALPHA);(blend_now==OPENRAC_OVERLAY_BLEND_ADD?wash_added:wash_taken)=c;}else if(!(blend_now==OPENRAC_OVERLAY_BLEND_ALPHA))assert(!"overlay art drawn while a wash blend is active");for(size_t i=0;i<gadget_images.size();++i)if(id==gadget_images[i])drawn_gadget_colors[i]=c;if(id==classic_images[3])drawn_shadow=c;if(checking_slot_margins&&id==classic_images[5]){++margin_calls;const int col=int(std::lround((uv[0]*1649.f-269.f)/129.8f)),row=int(std::lround((uv[1]*928.f-124.f)/104.9f));assert(col>=0&&col<4&&row>=0&&row<6&&row*4+col!=snapshot.cursor);}if(capture_ink){if(first_ink_top==448)first_ink_top=xy[1];ink_top=std::min(ink_top,xy[1]);ink_bottom=std::max(ink_bottom,xy[5]);}if(check_prompt_bounds){assert(xy[0]>=prompt_left-.01f&&xy[2]<=prompt_right+.01f);}for(int j=0;j<8;j+=2){assert(xy[j]>=0&&xy[j]<=512&&xy[j+1]>=0&&xy[j+1]<=448);assert(uv[j]>=0&&uv[j]<=1&&uv[j+1]>=0&&uv[j+1]<=1);} if(checking_native_body){assert(!(xy[0]<390&&xy[2]>122&&xy[1]<280&&xy[5]>108));}if(checking_gaps){assert(!(xy[1]<94&&xy[5]>94));assert(!(xy[1]<304&&xy[5]>304));}if((c&255)<255)saw_alpha=true;++image_calls;};
  o.text=[](void*,float x,float y,float h,uint32_t,const char*t){if(capture_ink){if(first_ink_top==448)first_ink_top=y;ink_top=std::min(ink_top,y);ink_bottom=std::max(ink_bottom,y+h);}if(check_prompt_bounds){assert(x>=prompt_left-.01f&&x+h*.75f*512.f/448.f/aspect*strlen(t)<=prompt_right+.01f);}drawn_text.emplace_back(t);};
  o.text_width=[](void*,float h,const char*t){return h*.75f*512.f/448.f/aspect*strlen(t);};
  assert(openrac_mod_load(&a,&m)==0);fire(OPENRAC_UI_SHOW);assert(title_now=="Mods");assert(last_probe_status.find("setting=0")!=std::string::npos);assert(labels[0]=="Mod 1");overlay_callback(nullptr,&o);assert(drawn_rects>0&&image_calls>0); checking_gaps=true; for(float a:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=a;o.aspect=a;overlay_callback(nullptr,&o);} aspect=16.f/9.f;o.aspect=aspect; checking_gaps=false; assert(std::find(drawn_text.begin(),drawn_text.end(),"MODS")!=drawn_text.end());
@@ -915,8 +917,16 @@ int main(){
  const auto old_theme=weapon_theme_pref,old_opacity=weapon_opacity_pref;
  for(int theme=0;theme<5;++theme){
      weapon_theme_pref=theme;weapon_opacity_pref=40;frame_cb(nullptr);
-     drawn_gadget_colors={};overlay_callback(nullptr,&o);
+     drawn_gadget_colors={};wash_draws=0;wash_added=wash_taken=0;blend_now=0;overlay_callback(nullptr,&o);
      const auto& palette=weapon_palettes[theme];
+     // The game's own blue is shifted toward the colourway under the frame;
+     // Classic keeps it, and the blend is back to alpha for everything else.
+     const auto& shift=native_washes[theme];
+     assert(blend_now==OPENRAC_OVERLAY_BLEND_ALPHA);
+     assert(wash_draws==int(shift.add!=0)+int(shift.subtract!=0));
+     assert(wash_added==(shift.add?((shift.add<<8)|255u):0u)&&wash_taken==(shift.subtract?((shift.subtract<<8)|255u):0u));
+     if(theme==2){tint_pref=false;frame_cb(nullptr);wash_draws=0;overlay_callback(nullptr,&o);assert(wash_draws==0);
+         auto blend=o.set_blend;o.set_blend=nullptr;overlay_callback(nullptr,&o);assert(wash_draws==0);o.set_blend=blend;tint_pref=true;frame_cb(nullptr);}
      assert(drawn_gadget_colors[0]==((palette.classic_fill<<8)|102u));
      assert(drawn_gadget_colors[1]==((palette.classic_edge<<8)|255u));
      assert(drawn_gadget_colors[3]==((palette.classic_fill<<8)|34u));
@@ -987,7 +997,7 @@ int main(){
  for(int theme=0;theme<5;++theme){
      weapon_theme_pref=theme;frame_cb(nullptr);
      assert(snapshot.view==View::items&&snapshot.weapon_theme==theme&&snapshot.equipment_source==ip);
-     const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls==before+3);
+     const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls==before+3+int(native_washes[theme].add!=0)+int(native_washes[theme].subtract!=0));
  }
  assert(std::equal(original_items.begin(),original_items.end(),ram+io));
  put(state_addr+0x18,wr);const int before_exit=image_calls;overlay_callback(nullptr,&o);
@@ -1007,7 +1017,7 @@ int main(){
  put(state_addr+0x14,qp);std::vector<uint8_t> original_editor(ram+qo,ram+qo+0xa5c);
  for(int theme=0;theme<5;++theme){
      weapon_theme_pref=theme;frame_cb(nullptr);assert(snapshot.view==View::quick_select&&snapshot.weapon_theme==theme);
-     const int draws=image_calls;overlay_callback(nullptr,&o);assert(image_calls==draws+3);
+     const int draws=image_calls;overlay_callback(nullptr,&o);assert(image_calls==draws+3+int(native_washes[theme].add!=0)+int(native_washes[theme].subtract!=0));assert(theme==0||wash_draws>0);
  }
  assert(std::equal(original_editor.begin(),original_editor.end(),ram+qo));
  put(qo+0x810,0);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);

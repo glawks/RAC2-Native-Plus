@@ -1,5 +1,13 @@
 # Native+ development log
 
+## 2026-12-08 — 0.1.0-dev.77 equipment colour wash and Beta frames
+
+Tom's dev.76 screenshots (Violet) showed Gadgets, Quick Select and Items still blue inside the frame: the native slots, icons, rims, preview backdrop and windows are drawn by the game and the overlay only framed them. Before the frame, each page now draws a white mask of everything the frame encloses (flood fill from the canvas edge through clear pixels) once with OPENRAC_OVERLAY_BLEND_ADD and once with _SUBTRACT, then restores alpha. Per colourway amounts are in `native_washes` (Classic none). OpenRAC's overlay list applies the current blend to image_quad. New launcher bool `equipment_native_tint` (default on, Advanced layout) turns it off. It is read with the colourway, so launcher changes apply on the next page frame. The 3D model and native text inside the frame are shifted too.
+
+Options under the Beta theme drew Native+ panel frames around Beta rows. Paint::panel now uses a Beta frame skin (`beta_menu::frame`: thick trim, dark inset, long diagonal cuts top-left and bottom-right with a light stripe) whenever the Beta theme is active. This covers the Options title, both columns and the footer, the hub and the supported submenus. The Options description header uses Beta trim and fill.
+
+The UBSan mock menu test passed. New checks cover the wash tints per colourway, the blend returning to alpha, no overlay art drawn under a wash blend, the setting off and a port without set_blend. The wash amounts and frame were previewed offline by applying them to Tom's screenshots. No Windows build was run in this session. In-game checks: each colourway on Gadgets, Items and Quick Select (contrast of icons, model and orange/white native text), the setting off, and Beta Options, Camera and the hub at 16:9 and 4:3.
+
 ## 2026-12-07 — 0.1.0-dev.76 shared menu colourway
 
 Appearance uses the existing equipment palette preference across pause layouts, Options, supported submenus and the mod browser. Default + Classic uses the original widgets. Other Default colours use a native-style row outline and two-column Options overlay. Beta retains its connectors and bright selection. Unsupported pages fall back to the game.

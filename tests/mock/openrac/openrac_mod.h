@@ -29,6 +29,9 @@
 #define OPENRAC_OVERLAY_UNDER_HUD 8u
 #define OPENRAC_OVERLAY_LAYER_TOP 0u
 #define OPENRAC_OVERLAY_LAYER_UNDER_HUD 1u
+#define OPENRAC_OVERLAY_BLEND_ALPHA 0u
+#define OPENRAC_OVERLAY_BLEND_ADD 1u
+#define OPENRAC_OVERLAY_BLEND_SUBTRACT 2u
 #define OPENRAC_PLAY_FRONT_END 1
 #define OPENRAC_PLAY_PLAYING 3
 #define OPENRAC_PLAY_MENU 5
@@ -49,7 +52,7 @@ using openrac_ui_fn = void(*)(void*,int,const openrac_ui_event*);
 struct openrac_play_status {uint32_t size; int32_t phase,level,levels;uint32_t loads;};
 #define OPENRAC_OVERLAY_IMAGE_SMOOTH 1u
 struct openrac_overlay_image {uint32_t size; int32_t width,height; const uint8_t* rgba; uint32_t flags;};
-struct openrac_overlay {uint32_t size;void* context;void(*rect)(void*,float,float,float,float,uint32_t);void(*text)(void*,float,float,float,uint32_t,const char*);float(*text_width)(void*,float,const char*);uint32_t phase; void(*image_quad)(void*,int,const float*,const float*,uint32_t); float aspect;uint32_t layer;};
+struct openrac_overlay {uint32_t size;void* context;void(*rect)(void*,float,float,float,float,uint32_t);void(*text)(void*,float,float,float,uint32_t,const char*);float(*text_width)(void*,float,const char*);uint32_t phase; int(*set_blend)(void*,uint32_t); void(*image_quad)(void*,int,const float*,const float*,uint32_t); float aspect;uint32_t layer;};
 using openrac_overlay_fn=void(*)(void*,const openrac_overlay*);
 struct openrac_api {uint16_t api_minor; const char* game; const char* version; uint8_t* memory; uint32_t(*relocate_data)(uint32_t); void*(*function_at)(uint32_t); int(*on_frame)(openrac_mod*,void(*)(void*),void*);
 const char*(*setting_string)(openrac_mod*,const char*); int(*setting_set_string)(openrac_mod*,const char*,const char*);
