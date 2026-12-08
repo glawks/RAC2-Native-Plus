@@ -32,9 +32,11 @@ template<class Colour> inline std::vector<uint8_t> artwork(bool selected,Colour 
 // corner). Thick trim, a dark inset and long diagonal cuts on the top-left and
 // bottom-right corners, with a light stripe echoing the row end caps.
 constexpr int frame_side=128;
+// Namespace scope, so MSVC needs no lambda capture for it.
+constexpr float frame_extent=float(frame_side);
 template<class Colour> inline std::vector<uint8_t> frame(bool selected,Colour colour) {
-    constexpr float side=frame_side;
     const auto ink=[selected](float x,float y)->uint32_t {
+        constexpr float side=frame_extent;
         const float l=x,r=side-x,t=y,b=side-y;
         const bool long_cut=(x<side/2)==(y<side/2);
         const float edge=std::min(std::min(l,r),std::min(t,b));
