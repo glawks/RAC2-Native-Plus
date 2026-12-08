@@ -1,5 +1,9 @@
 # Native+ development log
 
+## 2026-12-08 — 0.1.0-dev.79 softer equipment wash
+
+Tom's in-game dev.78 Violet test: Weapons looks right, while Gadgets, Quick Select and Items read as a purple tint overlay. The 3D models turned pink (Gravity Boots, Platinum Bolt), and the dark slots and windows were lifted to a flat purple. Weapons keeps its preview and model untouched, its dark slots dark and only re-hues the icons. The wash now excludes the Gadgets and Items preview windows (model and backdrop stay native). It is mostly subtractive (Violet: +0x10 red, -0x3C green; table `native_washes`), so dark backgrounds stay dark while cyan icons and rims move toward lavender. UBSan mock and clang syntax check against the real SDK passed. In-game: compare Gadgets/Items/Quick Select with Weapons in each colourway.
+
 ## 2026-12-08 — 0.1.0-dev.78 Default Options redrawn
 
 Tom asked for Default to be a themeable, upscaleable version of the native Options screens, with each option page redone. He supplied 16:9 captures of Options, HelpDesk, Save, Load, Controller, Keyboard and mouse, Sound, Camera, Video and Subtitles.
