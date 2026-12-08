@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.80",
+  "version": "0.1.0-dev.81",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -197,10 +197,10 @@
     },
     {
       "key": "equipment_native_tint",
-      "name": "Tint native equipment art",
+      "name": "Recolour native menu windows",
       "type": "bool",
       "default": true,
-      "description": "Shift the game's blue slots, preview backdrop and windows on Gadgets, Items and Quick Select toward the menu colourway. Classic is unchanged.",
+      "description": "Recolour the game's own window fills on Gadgets, Items and Quick Select (icons and text untouched), and shift the native Save, Load, Keyboard and mouse and Video pages toward the menu colourway. Classic is unchanged.",
       "section": "Advanced layout"
     },
     {
