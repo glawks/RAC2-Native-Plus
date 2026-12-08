@@ -1,5 +1,9 @@
 # Native+ development log
 
+## 2026-12-08 — 0.1.0-dev.80 slot rims only
+
+Tom's dev.79 test, second time raised: Weapons has no filter over icons or text, while the other pages still tint them. It should colour only the window elements. The overlay cannot pick out native pixels by content, so any area wash also shifts the icons and text inside that area. The wash is now drawn only as thin octagonal rim bands at the traced slot positions (`make_ring_wash`, outer 36x34 px, band 6 px): Gadgets from `gadget_cells`, Items and Quick Select from slot centres traced in Tom's 16:9 captures (`capture_slots`). Icons, text, slot interiors, the 3D preview and the game's dark window fills stay native and are covered only by the Native+ frame. Amounts in `native_washes` were raised for the narrow bands. Limits: the window fills behind text cannot be recoloured without also tinting the text; large icons may touch the band at their edges; the Quick Select wheel positions assume the wheel is not rotated. UBSan mock and clang syntax check against the real SDK passed. In-game: rim alignment on all three pages (especially the Quick Select wheel and Items), and that icons and text match Weapons.
+
 ## 2026-12-08 — 0.1.0-dev.79 softer equipment wash
 
 Tom's in-game dev.78 Violet test: Weapons looks right, while Gadgets, Quick Select and Items read as a purple tint overlay. The 3D models turned pink (Gravity Boots, Platinum Bolt), and the dark slots and windows were lifted to a flat purple. Weapons keeps its preview and model untouched, its dark slots dark and only re-hues the icons. The wash now excludes the Gadgets and Items preview windows (model and backdrop stay native). It is mostly subtractive (Violet: +0x10 red, -0x3C green; table `native_washes`), so dark backgrounds stay dark while cyan icons and rims move toward lavender. UBSan mock and clang syntax check against the real SDK passed. In-game: compare Gadgets/Items/Quick Select with Weapons in each colourway.
