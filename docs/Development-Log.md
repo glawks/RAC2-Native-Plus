@@ -1,5 +1,9 @@
 # Native+ development log
 
+## 2026-12-08 — 0.1.0-dev.82 no tint on the native Options pages
+
+Tom: the Options pages had the same whole-area tint. The only area tint left was `native_page_wash` (Default theme, Save, Load, Keyboard and mouse, and Video without the host bridge: add/subtract rects over the page). It is removed with `native_washes` and the View::native_page draw. Those pages are fully native again until they get a proper hide-and-redraw or colour-word recolour like the equipment pages. No `set_blend` call remains. The redrawn Default pages (root, Camera, Sound, Controller, HelpDesk, Subtitles, Video with the bridge) hide the native widgets and draw Native+ art, with no tint. Mock and real-SDK clang check passed.
+
 ## 2026-12-08 — 0.1.0-dev.81 equipment pages use the Weapons hybrid
 
 Tom's dev.80 test: the rim-only wash still sat as a misaligned tint across the icons, and the windows stayed native blue. His direction: drop tinting and keep the Weapons architecture (native icons, preview, XP, cursor and logic; Native+ hides shell sprites and draws panels, borders and text; the native fill is recoloured through its colour word). The tint (`make_ring_wash`, `equipment_washes`) is gone.

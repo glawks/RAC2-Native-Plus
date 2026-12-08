@@ -438,12 +438,11 @@ int main(){
  assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Up/Down movement: ",0)==0;}));
  for(int i=0;i<3;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.5f;in.pointer_y=default_submenu_row(View::camera,3,i)/448.f;
      assert(pointer_row(in,View::camera,true,3,0)==i);}
- // Video without the host bridge stays native; Default only shifts its blue.
+ // Video without the host bridge stays fully native: no overlay tint.
  put(state_addr+0x14,video_clone);frame_cb(nullptr);
- assert(!camera_active&&!options_active&&snapshot.visible&&snapshot.view==View::native_page&&snapshot.title=="Video");
+ assert(!camera_active&&!options_active&&!snapshot.visible&&snapshot.view!=View::native_page);
  wash_rects=0;drawn_text.clear();image_calls=0;blend_now=0;overlay_callback(nullptr,&o);
- assert(wash_rects==10&&blend_now==0&&drawn_text.empty()&&image_calls==0);
- tint_pref=false;frame_cb(nullptr);assert(snapshot.view!=View::native_page);tint_pref=true;frame_cb(nullptr);assert(snapshot.view==View::native_page);
+ assert(wash_rects==0&&blend_now==0&&drawn_text.empty()&&image_calls==0);
  put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active);
  weapon_theme_pref=0;
  // A live theme change restores the Options widgets and the current child.
