@@ -1,4 +1,4 @@
-# RAC2 Native+ 0.1.0-dev.88
+# RAC2 Native+ 0.1.0-dev.89
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
@@ -9,7 +9,7 @@ Ports Icon Lab 0.13's one new method, **PLKSR + Glawks Detail**. The neutral 8-b
 - **Adaptive (upscaler 3)** is now v3 (`tools/glawks-adaptive-v3.json`): PLKSR + Detail for 22 weapons; Blitz Gun (item 26) and Visibomb Gun (item 14) stay Glawks Standard. This replaces the v2 mapping and the four dev.66 per-weapon overrides, which are removed.
 - **Upscaler 8** forces PLKSR + Detail for every weapon. 4-7 are unchanged.
 - **Cache**: PLKSR masks use the new tag `g3_plksr_detail`, so no v2 mask is reused. Blitz Gun and Visibomb Gun keep their `g1_standard` masks. Nothing needs deleting.
-- **First run**: PLKSR runs on one worker thread, one icon at a time, about a second per icon (more on slower CPUs), then the masks are cached on disk. Weapons stays native until the preload completes, as before. The log has a `Native+ PLKSR:` line per icon with the load and run times.
+- **First run**: PLKSR runs on one low-priority background thread at about half of one core, one icon at a time, roughly a second per icon (dev.89 fixed a dev.88 bug that restarted it every frame and dropped the game to 10 fps), then the masks are cached on disk. Weapons stays native until the preload completes, as before. The log has a `Native+ PLKSR:` line per icon with the load and run times.
 - **Fallback**: if PLKSR is not built in, or the weights or one icon are rejected, that icon uses xBRZ Detail (its own `g1_detail` cache key), then the existing xBRZ and native fallbacks.
 - **Build**: CMake downloads `vipsl-plksr-rep.pth` (about 10 MB, MIT) from the NTIRE model zoo on Google Drive, checks its SHA-256, converts it with `tools/plksr_convert.py` (Python standard library) and embeds the result in the DLL. Offline: set `NATIVEPLUS_PLKSR_WEIGHTS` to a local copy (Icon Lab's `models\vipsl-plksr-rep.pth` works). If the weights cannot be had, the build continues without PLKSR and says so (`Native+ PLKSR + Detail: OFF`). `-DNATIVEPLUS_WITH_PLKSR=OFF` turns it off.
 - `ctest` runs `nativeplus_plksr_test`: the C++ network against the PyTorch reference on a tiny fixture network, Pillow bicubic parity, and, with the real weights built in, a timed 32 px run.

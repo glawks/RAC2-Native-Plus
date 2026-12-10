@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-10 — 0.1.0-dev.89 PLKSR frame-rate fix
+
+- glawks's dev.88 log: `plksr started` 4,929 times for one slot and one `Native+ PLKSR: ... ok` (182 ms, 4 threads). Preload restarted the running job on every poll (cancel + join on the game thread each frame), so the game fell to 10 fps and icons never finished. Now it restarts only if the slot's icon changed, and preload does not poll a running job.
+- The worker now runs one thread in Windows background mode and sleeps as long as each layer took (about half of one core; roughly 1 s per icon, about 25 s for the first run, cached afterwards). Log adds `idle=`.
+- Tested: PLKSR test, menu mock, real-SDK clang check. glawks to check: steady fps during the first-run preload, one `Native+ PLKSR:` line per weapon, then the icons.
+
 ## 2026-12-10 — 0.1.0-dev.88 Glawks Adaptive v3 (PLKSR + Detail)
 
 - Icon Lab 0.13 method in C++ (`src/plksr_rep.hpp`, `generate_plksr_detail`); weights fetched, SHA-checked, converted (`tools/plksr_convert.py`) and embedded by CMake; MIT notices in `licenses/PLKSR-LICENSE.txt` beside the DLL. Adaptive v3: PLKSR + Detail except Blitz Gun (26) and Visibomb Gun (14), Standard. Forced upscaler 8. Cache tag `g3_plksr_detail`. dev.66 overrides removed. Worker thread, one icon at a time; xBRZ Detail fallback.
@@ -23,7 +29,3 @@ glawks asked whether the Items description could use the Native+ font and still 
 New `apply_item_description` (Items only): finds that one panel by its update/draw pair (fixed boot addresses or the func_ symbols), sets its panel flag 4 so `menu_draw_pause_panels` skips the draw (updates still run), and passes the rect, flags, line height (`g_label_line_height` 001AB984), colour table and the raw text to the overlay. The overlay word-wraps the game bytes in the chosen typeface (`wrap_game_text`), keeps the colour codes, clips each glyph quad to the box (`game_line`), and loops it at the native speed after a 1.5 s hold. Panel x maps like the HUD (64 + 0.75x); y is used as is. If the panel does not validate, or the game hides it, it stays native. Restored on exit. Log line: `Native+ Items description:` (gives the rect and flags to correct placement).
 
 UBSan mock (hide, snapshot, colour, wrap width, game-hidden panel left alone, restore) and the real-SDK clang check passed. Not verified in game: the panel-to-overlay mapping and the text size (line height as the size).
-
-## 2026-12-10 — 0.1.0-dev.84 Items and Quick Select use the chosen typeface
-
-glawks's dev.83 test: the swapped labels used the overlay's default font, not the Oxanium typeface set in the launcher (`overlay_typeface`) that the other pages use. `sync_equipment_editor` never copied `overlay_typeface` into its snapshot; it does now. The Quick Select centre name follows the native label's visibility (the game shows no name for the gadget group, glawks confirmed). Mock and real-SDK check passed.

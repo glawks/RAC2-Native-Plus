@@ -48,5 +48,5 @@ if (Test-Path 'build\plksr\plksr-rep.bin') {
     Copy-Item 'licenses\PLKSR-LICENSE.txt' -Destination (Join-Path $package 'lib\windows-x86_64') -Force
 }
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -Path "$package\*" -DestinationPath 'dist\rac2-native-plus-0.1.0-dev.88-windows-x86_64.zip' -Force
+Compress-Archive -Path "$package\*" -DestinationPath 'dist\rac2-native-plus-0.1.0-dev.89-windows-x86_64.zip' -Force
 Write-Host 'Release ZIP created in dist.'

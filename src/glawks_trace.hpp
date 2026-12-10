@@ -165,22 +165,22 @@ inline std::vector<Byte> bicubic_pil(const std::vector<Byte>& a,int w,int h,int 
 // PLKSR-Rep 4x -> Pillow bicubic 2x (256px for a 32px icon, the size the
 // Glawks presets were tuned on) -> Potrace with the Detail preset. Returns
 // nothing on any failure; the caller falls back to xBRZ Detail.
-inline std::optional<std::vector<Byte>> plksr_source(const plksr::Network& net,const Image& src,int& w,int& h,int threads=1,const std::atomic<bool>* cancel=nullptr){
+inline std::optional<std::vector<Byte>> plksr_source(const plksr::Network& net,const Image& src,int& w,int& h,int threads=1,const std::atomic<bool>* cancel=nullptr,float idle=0){
     auto m=mask(src);if(!m||src.w>64||src.h>64)return {};
     std::vector<Byte> grey(m->size());for(std::size_t i=0;i<grey.size();++i)grey[i]=quantize((*m)[i]);
-    auto up=plksr::upscale_mask(net,grey,src.w,src.h,threads,cancel);if(!up)return {};
+    auto up=plksr::upscale_mask(net,grey,src.w,src.h,threads,cancel,idle);if(!up)return {};
     const int uw=src.w*net.scale,uh=src.h*net.scale;w=uw*2;h=uh*2;
     if(w>512||h>512)return {};
     return bicubic_pil(*up,uw,uh,w,h);
 }
-inline std::optional<Image> generate_plksr_detail(const plksr::Network& net,const Image& src,bool outline,int threads=1,const std::atomic<bool>* cancel=nullptr){
+inline std::optional<Image> generate_plksr_detail(const plksr::Network& net,const Image& src,bool outline,int threads=1,const std::atomic<bool>* cancel=nullptr,float idle=0){
 #ifdef NATIVEPLUS_WITH_POTRACE
-    int w=0,h=0;auto a=plksr_source(net,src,w,h,threads,cancel);if(!a)return {};
+    int w=0,h=0;auto a=plksr_source(net,src,w,h,threads,cancel,idle);if(!a)return {};
     Image im{w,h,std::vector<Byte>(std::size_t(w)*h*4,255)};
     for(std::size_t i=0;i<a->size();++i)im.rgba[4*i+3]=(*a)[i];
     return trace_mask(im,GlawksProfile::detail,outline);
 #else
-    (void)net;(void)src;(void)outline;(void)threads;(void)cancel;return {};
+    (void)net;(void)src;(void)outline;(void)threads;(void)cancel;(void)idle;return {};
 #endif
 }
 }

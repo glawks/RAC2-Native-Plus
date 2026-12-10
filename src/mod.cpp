@@ -45,7 +45,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.88";
+constexpr char version[] = "0.1.0-dev.89";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -98,7 +98,7 @@ struct PlksrJob {
     std::atomic<bool> done{false},cancel{false};
     nativeplus::icons::Image source;bool outline=false;int threads=1;
     std::shared_ptr<const nativeplus::plksr::Network> net;
-    std::optional<nativeplus::icons::Image> result;std::string error;double load_ms=0,run_ms=0;
+    std::optional<nativeplus::icons::Image> result;std::string error;double load_ms=0,run_ms=0;float idle=1.f;
 };
 std::shared_ptr<PlksrJob> plksr_job;
 std::thread plksr_thread;
@@ -119,6 +119,12 @@ void stop_plksr(){
 }
 void run_plksr(std::shared_ptr<PlksrJob> job){
     using clock=std::chrono::steady_clock;
+#ifdef _WIN32
+    // Background mode: lowest CPU, I/O and memory priority, so the game's
+    // own threads always win (dev.88 dropped the game to 10 fps).
+    const bool background=SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_BEGIN)!=0;
+    if(!background)SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_IDLE);
+#endif
     try{
         if(!job->net){
 #ifdef NATIVEPLUS_WITH_PLKSR
@@ -134,12 +140,15 @@ void run_plksr(std::shared_ptr<PlksrJob> job){
         }
         if(job->net){
             const auto t0=clock::now();
-            job->result=nativeplus::icons::generate_plksr_detail(*job->net,job->source,job->outline,job->threads,&job->cancel);
+            job->result=nativeplus::icons::generate_plksr_detail(*job->net,job->source,job->outline,job->threads,&job->cancel,job->idle);
             job->run_ms=std::chrono::duration<double,std::milli>(clock::now()-t0).count();
             if(!job->result&&job->error.empty())job->error=job->cancel?"cancelled":"mask or trace rejected";
         }
     }catch(const std::exception& e){job->result.reset();job->error=e.what();}
     catch(...){job->result.reset();job->error="unknown exception";}
+#ifdef _WIN32
+    if(background)SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_END);
+#endif
     job->done.store(true,std::memory_order_release);
 }
 
@@ -1013,7 +1022,7 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
                 if(plksr_thread.joinable())plksr_thread.join();
                 auto job=std::move(plksr_job);plksr_job.reset();plksr_slot=plksr_item=-1;plksr_icon=0;
                 if(job->net)plksr_net=job->net;else plksr_failed=true;
-                char timing[160];std::snprintf(timing,sizeof timing," plksr load=%.0fms run=%.0fms threads=%d",job->load_ms,job->run_ms,job->threads);why+=timing;
+                char timing[160];std::snprintf(timing,sizeof timing," plksr load=%.0fms run=%.0fms threads=%d idle=%.1f",job->load_ms,job->run_ms,job->threads,job->idle);why+=timing;
                 log(job->result?OPENRAC_LOG_INFO:OPENRAC_LOG_WARN,"Native+ PLKSR: item="+std::to_string(item)+" slot="+std::to_string(slot)+timing+(job->result?" ok":" failed: "+job->error));
                 generated=std::move(job->result);
                 if(!generated){
@@ -1025,11 +1034,14 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
             }else{
                 // Not this slot's finished job: start one when the worker is free, else wait.
                 hd_weapon_items[slot]=-1;hd_weapon_ids[slot]=0;
-                if(plksr_job&&plksr_slot==slot)stop_plksr(); // this slot's icon changed: restart
+                // Restart only when this slot's icon changed. dev.88 restarted a
+                // running job here on every poll: a cancel+join each frame (10 fps)
+                // and no icon ever finished.
+                if(plksr_job&&plksr_slot==slot&&(plksr_item!=item||plksr_icon!=icon_id))stop_plksr();
                 if(!plksr_job){
                     auto job=std::make_shared<PlksrJob>();
                     job->source=*original;job->outline=runtime_outline;job->net=plksr_net;
-                    job->threads=std::clamp(int(std::thread::hardware_concurrency())/2-1,1,4);
+                    job->threads=1; // one paced background thread: never compete with the game (dev.89)
                     plksr_job=job;plksr_slot=slot;plksr_item=item;plksr_icon=icon_id;
                     try{plksr_thread=std::thread(run_plksr,job);}
                     catch(const std::exception& e){plksr_job.reset();plksr_slot=plksr_item=-1;plksr_failed=true;why+=std::string(" plksr thread failed: ")+e.what();return false;}
@@ -1084,7 +1096,7 @@ void preload_runtime_icons(){
         if(hd_weapon_items[slot]==item&&hd_weapon_ids[slot]==icon_id)continue;
         // While PLKSR works, only poll its own slot: at most one PLKSR icon
         // per tick, and no other generation competing with the worker.
-        if(plksr_job&&plksr_slot!=slot){pending=true;continue;}
+        if(plksr_job&&(plksr_slot!=slot||!plksr_job->done.load(std::memory_order_acquire))){pending=true;continue;}
         if(processed==preload_batch){pending=true;continue;}
         std::string why;int deferred=0;
         ensure_runtime_icon(st,item,slot,icon_id,why,deferred);

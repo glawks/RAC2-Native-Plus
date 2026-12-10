@@ -8,6 +8,7 @@
 // folded into the 3x3 centre tap); every shape is checked before use.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -123,9 +124,17 @@ inline void conv2d(const Tensor& in,int first,const Conv& c,Tensor& out,int thre
 }
 
 // x: 3 x H x W in 0..1. Returns scale x larger, unclamped (as the network).
-inline std::optional<Tensor> forward(const Network& net,const Tensor& x,int threads=1,const std::atomic<bool>* cancel=nullptr){
+// idle > 0 paces the work for background use: after each convolution the
+// thread sleeps idle x the time it took (1 = at most half of one core).
+inline std::optional<Tensor> forward(const Network& net,const Tensor& x,int threads=1,const std::atomic<bool>* cancel=nullptr,float idle=0){
     if(x.c!=3||x.h<1||x.w<1||x.v.size()!=std::size_t(3)*x.h*x.w)return {};
     auto stop=[&]{return cancel&&cancel->load(std::memory_order_relaxed);};
+    auto conv2d=[&](const Tensor& in,int first,const Conv& c,Tensor& out,int n){
+        const auto t0=std::chrono::steady_clock::now();
+        plksr::conv2d(in,first,c,out,n);
+        if(idle>0){auto rest=std::chrono::duration_cast<std::chrono::microseconds>((std::chrono::steady_clock::now()-t0)*idle);
+            while(rest.count()>0&&!stop()){const auto step=std::min(rest,std::chrono::microseconds(10000));std::this_thread::sleep_for(step);rest-=step;}}
+    };
     Tensor f,t,u,a;conv2d(x,0,net.head,f,threads);
     for(const auto& b:net.blocks){
         if(stop())return {};
@@ -150,21 +159,21 @@ inline std::optional<Tensor> forward(const Network& net,const Tensor& x,int thre
 
 // Icon Lab plksr_rep.upscale + plksr_compare: grey mask (0..255) to R=G=B,
 // reflect-pad by up to 8 px, run, crop, clamp, average the three channels.
-inline std::optional<std::vector<float>> upscale_mean(const Network& net,const std::vector<std::uint8_t>& mask,int w,int h,int threads=1,const std::atomic<bool>* cancel=nullptr){
+inline std::optional<std::vector<float>> upscale_mean(const Network& net,const std::vector<std::uint8_t>& mask,int w,int h,int threads=1,const std::atomic<bool>* cancel=nullptr,float idle=0){
     if(w<2||h<2||w>256||h>256||mask.size()!=std::size_t(w)*h)return {};
     const int m=std::min({8,w-1,h-1}),pw=w+2*m,ph=h+2*m;
     auto reflect=[](int i,int n){if(i<0)i=-i;if(i>=n)i=2*(n-1)-i;return i;};
     Tensor x{3,ph,pw,std::vector<float>(std::size_t(3)*pw*ph)};
     for(int y=0;y<ph;++y)for(int xx=0;xx<pw;++xx){const float v=mask[std::size_t(reflect(y-m,h))*w+reflect(xx-m,w)]/255.f;for(int c=0;c<3;++c)x.plane(c)[std::size_t(y)*pw+xx]=v;}
-    auto y=forward(net,x,threads,cancel);if(!y)return {};
+    auto y=forward(net,x,threads,cancel,idle);if(!y)return {};
     const int s=net.scale,ow=w*s,oh=h*s,o=m*s;std::vector<float> out(std::size_t(ow)*oh);
     for(int yy=0;yy<oh;++yy)for(int xx=0;xx<ow;++xx){float sum=0;for(int c=0;c<3;++c)sum+=std::clamp(y->plane(c)[std::size_t(yy+o)*y->w+xx+o],0.f,1.f);
         if(!std::isfinite(sum))return {};out[std::size_t(yy)*ow+xx]=sum/3.f;}
     return out;
 }
 // (mean * 255 + 0.5) truncated to 8 bits, as plksr_compare.py saves it.
-inline std::optional<std::vector<std::uint8_t>> upscale_mask(const Network& net,const std::vector<std::uint8_t>& mask,int w,int h,int threads=1,const std::atomic<bool>* cancel=nullptr){
-    auto f=upscale_mean(net,mask,w,h,threads,cancel);if(!f)return {};
+inline std::optional<std::vector<std::uint8_t>> upscale_mask(const Network& net,const std::vector<std::uint8_t>& mask,int w,int h,int threads=1,const std::atomic<bool>* cancel=nullptr,float idle=0){
+    auto f=upscale_mean(net,mask,w,h,threads,cancel,idle);if(!f)return {};
     std::vector<std::uint8_t> out(f->size());
     for(std::size_t i=0;i<out.size();++i)out[i]=std::uint8_t(std::clamp(std::floor((*f)[i]*255.f+.5f),0.f,255.f));
     return out;
