@@ -1,5 +1,9 @@
 # Native+ development log
 
+## 2026-12-10 — 0.1.0-dev.84 Items and Quick Select use the chosen typeface
+
+Tom's dev.83 test: the swapped labels used the overlay's default font, not the Oxanium typeface set in the launcher (`overlay_typeface`) that the other pages use. `sync_equipment_editor` never copied `overlay_typeface` into its snapshot; it does now. Also the Quick Select centre name was missing: both grids clear label 0x870's visibility before drawing, so the flag is 0 when the selection is in the gadget group. The name now shows while the selected item (0x820) is the one the text hook captured it for. Mock (typeface, name with the flag cleared, name hidden after the selection changes) and real-SDK check passed.
+
 ## 2026-12-10 — 0.1.0-dev.83 Items and Quick Select mouse and font
 
 Tom's dev.82 test: Gadgets is right (borders aligned). On Items and Quick Select the mouse no longer worked, and their text was still the game's font.

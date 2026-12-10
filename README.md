@@ -1,4 +1,4 @@
-# RAC2 Native+ 0.1.0-dev.83
+# RAC2 Native+ 0.1.0-dev.84
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
@@ -10,7 +10,7 @@ The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod 
 
 With the Default pause theme and any colourway other than Classic, Native+ redraws the game's own Options layout in that colourway: the title banner with arrow caps, chevron rows with an icon box, the description panel and Exit, and the HelpDesk, Controller, Sound, Camera, Subtitles and Video (host bridge only) pages with their banner, body, link tabs and Toggle/Exit footer. All art is procedural (`src/native_menu.h`) and rendered at high resolution with smoothed edges, so it stays sharp at any output size. The game still owns navigation, values and sounds. Save, Load, Keyboard and mouse, and Video without the host bridge stay fully native (no tint). Default with Classic leaves every page untouched.
 
-## Equipment colourways (dev.83)
+## Equipment colourways (dev.84)
 
 Gadgets, Items and Quick Select use the same hybrid as Weapons. The game still draws the icons, cursor, 3D preview, bars and text. Native+ recolours the game's own window sprites through their colour words (as Weapons does with its background), hides the native slot frame, and draws a Native+ slot border in its place at the game's own cell positions (read from the RAC2 grid descriptors). Nothing is tinted with an overlay. The equipped item's border is white. Classic keeps the game's window colours. **Advanced layout → Recolour native menu windows** turns the window recolour off. Items and Quick Select draw their titles, names, prompts and Items counters in the Native+ font, and the mouse places the cursor from the game's grid layout (the Items description paragraph stays in the game's font). The log line `Native+ equipment chrome:` records the grid layout, the colours changed and whether the native frame is hidden.
 
