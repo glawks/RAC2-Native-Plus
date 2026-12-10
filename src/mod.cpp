@@ -14,6 +14,7 @@
 #include <windows.h>
 #endif
 #include <array>
+#include <chrono>
 #include <mutex>
 #include <cstddef>
 #include <cstdint>
@@ -38,7 +39,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.84";
+constexpr char version[] = "0.1.0-dev.85";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -266,7 +267,10 @@ int cursor = 0;
 std::string screen_title, screen_hint;
 struct SlotMark { float x=0,y=0; bool equipped=false; };
 struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; };
-struct Snapshot { std::vector<SlotMark> slot_marks; std::vector<EditorDraw> editor_texts; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
+// The Items description panel, in the game's 512 x 448 picture. `text` is the
+// game's own bytes: 0x01 breaks a line, 0x08..0x0F pick colour 0..7.
+struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=0,y=0,w=0,h=0,line=14; uint32_t id=0; std::array<uint32_t,8> colours{}; std::string text; };
+struct Snapshot { std::vector<SlotMark> slot_marks; std::vector<EditorDraw> editor_texts; DescriptionDraw description; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
 Snapshot menu_snapshot(){
     Snapshot s;
     s.weapon_theme=weapon_theme_index;
@@ -1244,10 +1248,100 @@ const std::vector<EditorLabelSpec>& editor_labels(View view){
     static const std::vector<EditorLabelSpec> none;
     return view==View::quick_select?quick:view==View::items?items:none;
 }
+// ---- Items description (dev.85) ----
+// The description box is a pause panel of the Items page, not part of the
+// Items object. render_configured_text_label (002CC6B0) draws it and
+// menu_set_object_panel_pointer (002CD878) puts the selected item's text id
+// at +0x34 on every update. Panel: +0 update, +4 draw, +0x10 panel flags
+// (4 = not drawn; menu_draw_pause_panels skips it, updates still run),
+// +0x18/+0x1c/+0x20/+0x24 x, y, w, h, +0x30 label flags (1 centre lines,
+// 2 centre the block, 4 text id at +0x34). Native wraps with
+// FontPrintWindow: 0x01 breaks a line, 0x08..0x0F pick g_text_color_table
+// (001A89B0) entry 0..7. When the text is taller than the box it loops
+// upward 3/16 px a frame with three blank lines between copies.
+constexpr uint32_t description_draw_fn=0x002CC6B0u,description_update_fn=0x002CD878u;
+struct ItemDescription{uint32_t widget=0,update=0,draw=0,loads=0;int level=-1;bool hid=false;};
+ItemDescription item_description;
+std::string item_description_sample;
+void description_log(const std::string& sample){
+    if(sample!=item_description_sample){item_description_sample=sample;log(OPENRAC_LOG_INFO,"Native+ Items description: "+sample);}
+}
+void restore_item_description(){
+    auto& d=item_description;
+    if(d.widget&&d.hid){
+        openrac_play_status st{};
+        if(status_now(st)&&st.level==d.level&&st.loads==d.loads&&guest_range(d.widget,0x48)&&
+           read_word(d.widget)==d.update&&read_word(d.widget+4)==d.draw)
+            write_word(d.widget+0x10,read_word(d.widget+0x10)&~hidden_bit);
+    }
+    d={};item_description_sample.clear();
+}
+// A boot function: fixed address, or the same function by its symbol.
+bool native_function(uint32_t address,uint32_t native,const char* name){
+    if(!api->function_at||!guest_range(address,4))return false;
+    const auto at=api->function_at(address);
+    if(!at)return false;
+    if(address==native)return true;
+    if(!api->function)return false;
+    const auto f=api->function(name);
+    return f&&at==f;
+}
+// The game's bytes as they are, control codes included.
+std::string raw_game_text(uint32_t a,size_t cap){
+    std::string out;if(!a)return out;
+    for(size_t i=0;i<cap;++i){
+        if(!page_range((a+uint32_t(i))&~3u,4))return {};
+        const unsigned char c=api->memory[a+i];if(!c)return out;out+=char(c);
+    }
+    return out;
+}
+uint32_t ps2_rgba(uint32_t w){
+    // PS2 0xAABBGGRR, alpha 0x80 full.
+    return ((w&255u)<<24)|(((w>>8)&255u)<<16)|(((w>>16)&255u)<<8)|255u;
+}
+void apply_item_description(uint32_t source,Snapshot& next){
+    openrac_play_status st{};
+    if(!status_now(st)||!original_text_lookup||!api->relocate_data){restore_item_description();return;}
+    auto& d=item_description;
+    uint32_t widget=0;int slot=-1;unsigned found=0;
+    for(unsigned i=0;i<14;++i){
+        const auto w=read_word(source+0xec+4*i);
+        if(!guest_range(w,0x48)||w==widget)continue;
+        if(native_function(read_word(w),description_update_fn,"func_002CD878")&&native_function(read_word(w+4),description_draw_fn,"func_002CC6B0")){widget=w;slot=int(i);++found;}
+    }
+    if(found!=1){restore_item_description();description_log("native (panels="+std::to_string(found)+")");return;}
+    if(d.widget&&(d.widget!=widget||d.level!=st.level||d.loads!=st.loads))restore_item_description();
+    const auto flags=read_word(widget+0x30);
+    const auto x=int32_t(read_word(widget+0x18)),y=int32_t(read_word(widget+0x1c)),w=int32_t(read_word(widget+0x20)),h=int32_t(read_word(widget+0x24));
+    if(!(flags&4u)||w<16||w>512||h<8||h>448||x<-64||x>512||y<-64||y>448){
+        restore_item_description();
+        description_log("native (flags="+std::to_string(flags)+" rect="+std::to_string(x)+","+std::to_string(y)+","+std::to_string(w)+","+std::to_string(h)+")");return;
+    }
+    const auto panel_flags=read_word(widget+0x10);
+    if((panel_flags&hidden_bit)&&!(d.widget==widget&&d.hid)){description_log("hidden by the game");return;}
+    if(!d.widget){d.widget=widget;d.update=read_word(widget);d.draw=read_word(widget+4);d.level=st.level;d.loads=st.loads;}
+    if(!(panel_flags&hidden_bit)){write_word(widget+0x10,panel_flags|hidden_bit);d.hid=true;}
+    const auto enabled=api->relocate_data(0x001AA450u)+4u*uint32_t(slot);
+    if(guest_range(enabled,4)&&!read_word(enabled)){description_log("panel off");return;}
+    const auto id=read_word(widget+0x34);
+    DescriptionDraw out;
+    out.id=id;out.x=float(x);out.y=float(y);out.w=float(w);out.h=float(h);
+    out.centre_x=(flags&1u)!=0;out.centre_y=(flags&2u)!=0;
+    const auto line_addr=api->relocate_data(0x001AB984u);
+    const auto line=guest_range(line_addr,4)?int32_t(read_word(line_addr)):0;
+    out.line=line>=8&&line<=32?float(line):14.f;
+    const auto table=api->relocate_data(0x001A89B0u);
+    for(unsigned i=0;i<8;++i){const auto c=guest_range(table+4*i,4)?read_word(table+4*i):0u;out.colours[i]=c?ps2_rgba(c):0u;}
+    if(id&&id!=0xFFFFu)out.text=raw_game_text(uint32_t(original_text_lookup(int32_t(id))),2048);
+    out.on=true;
+    description_log("Native+ text="+std::to_string(id)+" rect="+std::to_string(x)+","+std::to_string(y)+","+std::to_string(w)+","+std::to_string(h)+" flags="+std::to_string(flags)+" line="+std::to_string(line)+" slot="+std::to_string(slot));
+    next.description=std::move(out);
+}
 struct EditorText{uint32_t object=0,loads=0,name_item=0;int level=-1;View view=View::list;std::vector<WeaponText> labels;std::vector<std::pair<uint32_t,uint32_t>> gates;std::string name,panel;};
 EditorText editor_text;
 std::string editor_text_sample;
 void restore_editor_text(){
+    restore_item_description();
     auto& e=editor_text;
     if(e.object){
         openrac_play_status st{};
@@ -2148,6 +2242,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     next.weapon_fill=uint32_t((weapon_panel_opacity*255+50)/100);
     apply_native_chrome(editor,obj,next);
     apply_editor_text(editor,obj,next);
+    if(editor==View::items)apply_item_description(source,next);else restore_item_description();
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
 void sync_options() {
@@ -2608,6 +2703,9 @@ int make_native_row(const classic_weapons::Mask& mask,int theme,bool selected){
     img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
     return api->overlay_image_create(self,&img);
 }
+// Scroll clock of the Items description: restarts when the text changes.
+struct DescriptionScroll{uint32_t id=0;std::string text;std::chrono::steady_clock::time_point start{};};
+DescriptionScroll description_scroll;
 struct Paint {
     const openrac_overlay* o;
     int theme=0;
@@ -2731,6 +2829,58 @@ struct Paint {
     }
     void equipment_right(float x,float cy,float h,uint32_t c,const std::string& s) const {
         draw_string(x-width(s,h),cy-ink_midpoint(s,h),h,c,s,cy-h*.5f);
+    }
+    // ---- The game's own text bytes (Items description) ----
+    float game_char_width(unsigned char c,float h) const {
+        if(c<32||c>126)return 0.f;
+        if(custom_font())return glyph(c).advance*xscale(h);
+        const char t[]={static_cast<char>(c),0};return o->text_width(o->context,h,t);
+    }
+    float game_line_width(const std::string& s,float h) const {float w=0;for(unsigned char c:s)w+=game_char_width(c,h);return w;}
+    // Word wrap: spaces and 0x01 break; colour codes have no width and stay
+    // in the line so the colour carries on as it does natively.
+    std::vector<std::string> wrap_game_text(const std::string& s,float h,float maxw) const {
+        std::vector<std::string> lines;std::string line,word;float lw=0,ww=0;bool any=false;
+        const float space=game_char_width(' ',h);
+        const auto place=[&]{
+            if(word.empty())return;
+            if(ww>0&&any&&lw+space+ww>maxw){lines.push_back(line);line.clear();lw=0;any=false;}
+            if(ww>0&&any){line+=' ';lw+=space;}
+            line+=word;lw+=ww;if(ww>0)any=true;
+            word.clear();ww=0;
+        };
+        for(unsigned char c:s){
+            if(c==' '){place();continue;}
+            if(c==1){place();lines.push_back(line);line.clear();lw=0;any=false;continue;}
+            word+=static_cast<char>(c);ww+=game_char_width(c,h);
+        }
+        place();if(any||!line.empty())lines.push_back(line);
+        return lines;
+    }
+    // One line, each glyph cut to [top, bottom] so scrolling text stays
+    // inside its box. `colour` carries the current colour code.
+    void game_line(float x,float y,float h,const std::array<uint32_t,8>& colours,uint32_t base,int& colour,const std::string& s,float top,float bottom) const {
+        for(unsigned char c:s){
+            if(c>=8&&c<16){colour=c-8;continue;}
+            if(c<32||c>126)continue;
+            const uint32_t rgba=colour==0||!colours[colour]?base:colours[colour];
+            if(custom_font()){
+                const auto& g=glyph(c);
+                if(g.w&&g.h){
+                    const float sx=xscale(h),sy=glyph_scale(h);
+                    const float l=x+g.left*sx,r=l+g.w*sx,t=y+g.top*sy,b=t+g.h*sy;
+                    const float ct=std::max(t,top),cb=std::min(b,bottom);
+                    if(cb>ct&&l>=0&&r<=512&&ct>=0&&cb<=448){
+                        const float u=static_cast<float>(g.x)/atlas->w,u2=static_cast<float>(g.x+g.w)/atlas->w;
+                        const float v=(g.y+(ct-t)/sy)/atlas->h,v2=(g.y+(cb-t)/sy)/atlas->h;
+                        const float xy[]={l,ct,r,ct,l,cb,r,cb};
+                        const float uv[]={u,v,u2,v,u,v2,u2,v2};
+                        o->image_quad(o->context,font_image,xy,uv,rgba);
+                    }
+                }
+            }else if(y>=top&&y+h<=bottom){const char t[]={static_cast<char>(c),0};o->text(o->context,x,y,h,rgba,t);}
+            x+=game_char_width(c,h);
+        }
     }
     bool has_images() const {return o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad;}
     // A whole image over (l,t)-(r,b); `flip` turns it upside down.
@@ -2953,6 +3103,35 @@ void draw(void*,const openrac_overlay* o) {
                 else if(t.kind==3)p.equipment_label(nx(t.x)+p.width(t.text,t.size)*.5f,t.y,t.size,white,t.text);
                 else if(t.kind==4)p.equipment_label(nx(t.x)-p.width(t.text,t.size)*.5f,t.y,t.size,white,t.text);
                 else p.equipment_label(nx(t.x),t.y,t.size,white,t.text);
+            }
+            const auto& d=s.description;
+            if(s.view==View::items&&d.on&&!d.text.empty()&&equipment_page_current(s.equipment_source)){
+                // Panel units are the game's 512 x 448 picture; across, the
+                // 4:3 picture sits at 64 + 0.75x as the HUD does.
+                const auto X=[&](float px){return nx(64.f+.75f*px);};
+                const float l=X(d.x+3.f),r=X(d.x+d.w-3.f),top=d.y+2.f,bottom=d.y+d.h-2.f;
+                const float size=d.line,pitch=d.line;
+                const auto lines=p.wrap_game_text(d.text,size,r-l);
+                const float total=pitch*static_cast<float>(lines.size()),cycle=total+3.f*pitch;
+                const auto now=std::chrono::steady_clock::now();
+                if(description_scroll.id!=d.id||description_scroll.text!=d.text)description_scroll={d.id,d.text,now};
+                float y0=d.centre_y?d.y+(d.h-total)*.5f:top;
+                const bool scroll=total+4.f>=d.h;
+                if(scroll){
+                    // Native speed: 3/16 px a frame at 60 frames a second,
+                    // after a short hold so the first line can be read.
+                    const float secs=std::chrono::duration<float>(now-description_scroll.start).count();
+                    y0=top-std::fmod(std::max(0.f,secs-1.5f)*60.f*3.f/16.f,cycle);
+                }
+                const uint32_t base=menu_colour(white,p.theme);
+                for(int copy=0;copy<(scroll?2:1);++copy){
+                    int colour=0;float y=y0+copy*cycle;
+                    for(const auto& line:lines){
+                        const float lx=d.centre_x?(l+r)*.5f-p.game_line_width(line,size)*.5f:l;
+                        p.game_line(lx,y,size,d.colours,base,colour,line,top,bottom);
+                        y+=pitch;
+                    }
+                }
             }
             return;
         }

@@ -1,5 +1,13 @@
 # Native+ development log
 
+## 2026-12-10 — 0.1.0-dev.85 Items description in the Native+ typeface
+
+Tom asked whether the Items description could use the Native+ font and still scroll like the game. From rac2-decomp: the description is a pause panel of the Items page, not part of the Items object. `render_configured_text_label` (002CC6B0) draws it; `menu_set_object_panel_pointer` (002CD878) puts the selected item's text id at panel +0x34 on every update. Panel +0x18/+0x1c/+0x20/+0x24 are x, y, w, h in the 512x448 picture, +0x30 label flags (1 centre lines, 2 centre the block, 4 text id). The game wraps with FontPrintWindow: 0x01 breaks a line, 0x08..0x0F pick `g_text_color_table` (001A89B0) entries 0..7 (the orange names). When the text is taller than the box it loops upward at 3/16 px a frame with three blank lines between copies, clipped by a scissor.
+
+New `apply_item_description` (Items only): finds that one panel by its update/draw pair (fixed boot addresses or the func_ symbols), sets its panel flag 4 so `menu_draw_pause_panels` skips the draw (updates still run), and passes the rect, flags, line height (`g_label_line_height` 001AB984), colour table and the raw text to the overlay. The overlay word-wraps the game bytes in the chosen typeface (`wrap_game_text`), keeps the colour codes, clips each glyph quad to the box (`game_line`), and loops it at the native speed after a 1.5 s hold. Panel x maps like the HUD (64 + 0.75x); y is used as is. If the panel does not validate, or the game hides it, it stays native. Restored on exit. Log line: `Native+ Items description:` (gives the rect and flags to correct placement).
+
+UBSan mock (hide, snapshot, colour, wrap width, game-hidden panel left alone, restore) and the real-SDK clang check passed. Not verified in game: the panel-to-overlay mapping and the text size (line height as the size).
+
 ## 2026-12-10 — 0.1.0-dev.84 Items and Quick Select use the chosen typeface
 
 Tom's dev.83 test: the swapped labels used the overlay's default font, not the Oxanium typeface set in the launcher (`overlay_typeface`) that the other pages use. `sync_equipment_editor` never copied `overlay_typeface` into its snapshot; it does now. The Quick Select centre name follows the native label's visibility (the game shows no name for the gadget group, Tom confirmed). Mock and real-SDK check passed.

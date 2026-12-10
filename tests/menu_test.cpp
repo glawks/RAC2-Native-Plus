@@ -35,7 +35,7 @@ static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){put(a,fak
 static uint32_t drawn_shadow=0;
 static std::array<uint32_t,4> drawn_gadget_colors{};
 static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
-static int32_t fake_lookup(int32_t text_id){if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;default:return 0;}}
+static int32_t fake_lookup(int32_t text_id){if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;case 0x3200:return 0x00611000;default:return 0;}}
 
 static std::string title_now;
 static std::vector<std::string> labels, footer_now;
@@ -46,7 +46,7 @@ int main(){
  assert(ram!=MAP_FAILED);
  runtime_fixture::Fixture fixture;icon_test_root=fixture.root.string();icon_cache_root=(fixture.root/"moddata").string();
  openrac_api a{}; openrac_mod m; a.api_minor=42;a.game="rac2";a.version="ntsc";
- a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return addr>=0x00300000&&addr<0x00400000?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
+ a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
  put(game_addr,3);put(state_addr+4,1);put(state_addr+0x14,source_addr);put(source_addr+0xec,widget_a);put(source_addr+0xf0,widget_b);put(widget_a,0x33c590);put(widget_a+4,0x33c738);put(widget_a+0x10,1);put(widget_b,0x33c590);put(widget_b+4,0x33c738);put(widget_b+0x10,2);
  a.log=[](openrac_mod*,int,const char* msg){logs.emplace_back(msg);};a.fail=[](openrac_mod*,const char*){};
  a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE);const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
@@ -1063,6 +1063,35 @@ int main(){
      assert(get(io+0x1c8+0x40)==it+0x100);for(unsigned i=0;i<3;++i)assert(get(it+0x200+4*i)==float_bits(1.f));
      put(state_addr+0x18,0);put(io+0x1c8+0x40,0);put(io+0x1c8,0);for(unsigned i=0;i<3;++i)put(io+items_counter_labels[i]+0x10,0);
      std::memset(ram+io+0x400,0,0x30);
+ }
+ {
+     // Items description: the game's text panel on the Items page is hidden
+     // and its text (colour codes kept) goes to the Native+ overlay.
+     constexpr uint32_t dw=0x00579000;
+     put(ip+0xec+6*4,dw);put(ip+0xec+7*4,dw);put(dw,0x002CD878u);put(dw+4,0x002CC6B0u);put(dw+0x10,0);
+     put(dw+0x18,340);put(dw+0x1c,250);put(dw+0x20,120);put(dw+0x24,40);put(dw+0x30,4|1);put(dw+0x34,0x3200);
+     put(0x001AA450u+6*4,1);put(0x001AB984u,14);put(0x001A89B0u+4,0x8020A0F0u);
+     const char desc[]="Lets you \x09Hover\x08 over gaps.\x01Second line of the text that runs on and on past the box.";
+     std::memcpy(ram+0x00611000,desc,sizeof desc);
+     frame_cb(nullptr);
+     assert(get(dw+0x10)==4u);
+     assert(snapshot.description.on&&snapshot.description.text==desc&&snapshot.description.id==0x3200&&snapshot.description.centre_x&&!snapshot.description.centre_y);
+     assert(snapshot.description.x==340.f&&snapshot.description.h==40.f&&snapshot.description.line==14.f);
+     assert(snapshot.description.colours[1]==0xF0A020FFu);
+     drawn_text.clear();overlay_callback(nullptr,&o);
+     assert(std::find(drawn_text.begin(),drawn_text.end(),"H")!=drawn_text.end());
+     {
+         Paint p{&o};p.aspect=aspect;
+         const auto lines=p.wrap_game_text(desc,14,60);
+         assert(lines.size()>=3&&std::any_of(lines.begin(),lines.end(),[](const std::string& l){return l.find('\x09')!=std::string::npos;}));
+         for(const auto& line:lines)assert(p.game_line_width(line,14)<=60.f||line.find(' ')==std::string::npos);
+     }
+     // The game hiding the panel itself is left alone; leaving restores ours.
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&get(dw+0x10)==0u);
+     put(state_addr+0x18,0);put(dw+0x10,4);frame_cb(nullptr);assert(!snapshot.description.on);
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(get(dw+0x10)==4u);
+     put(state_addr+0x18,0);put(dw+0x10,0);
+     put(ip+0xec+6*4,0);put(ip+0xec+7*4,0);std::memset(ram+dw,0,0x48);put(0x001AA450u+6*4,0);
  }
  put(state_addr+0x18,wr);const int before_exit=image_calls;overlay_callback(nullptr,&o);
  assert(image_calls==before_exit);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
