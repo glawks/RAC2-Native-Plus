@@ -2,7 +2,7 @@
 
 ## 2026-12-10 — 0.1.0-dev.88 Glawks Adaptive v3 (PLKSR + Detail)
 
-Tom's Icon Lab 0.13 handoff: one new method, PLKSR + Glawks Detail, which Tom found better than Adaptive v2 on Clank Zapper and equal or slightly better on Spiderbot Glove and Zodiac. Adaptive v3 uses it for 22 of 24 weapons; Blitz Gun (26) and Visibomb Gun (14) stay Standard (ids from the dev.60 preload order and the handover table).
+glawks's Icon Lab 0.13 handoff: one new method, PLKSR + Glawks Detail, which glawks found better than Adaptive v2 on Clank Zapper and equal or slightly better on Spiderbot Glove and Zodiac. Adaptive v3 uses it for 22 of 24 weapons; Blitz Gun (26) and Visibomb Gun (14) stay Standard (ids from the dev.60 preload order and the handover table).
 
 - `src/plksr_rep.hpp`: C++ CPU inference of `PLKSRRep.forward` (head conv, per block RepVGG 3x3, exact-erf GELU, 3x3, large kernel on the first n channels, sigmoid 3x3 attention, 1x1 refine + input, tail to 48, pixel shuffle x4 + nearest 4x of the input; zero "same" padding). Shapes are read from the weight file and checked; anything unexpected is refused. Convolutions use zero-bordered planes, four output channels at a time with explicit SSE, split over a few threads; cancellable between layers. `upscale_mask` follows `plksr_rep.upscale` and plksr_compare (R=G=B, reflect pad up to 8, crop, clamp, mean, `*255+0.5` truncated).
 - `tools/plksr_convert.py` (stdlib only, restricted unpickler that only rebuilds tensors) folds the 1x1 branches and writes the flat float32 file. CMake fetches the .pth from the URL in Icon Lab's `plksr_rep.py`, checks SHA-256 2990afbf..., honours `NATIVEPLUS_PLKSR_WEIGHTS`, converts it, and embeds it as an RCDATA resource (`src/plksr_weights.cpp` reads it). Missing Python, Potrace or weights: warning, build without PLKSR.
@@ -11,9 +11,9 @@ Tom's Icon Lab 0.13 handoff: one new method, PLKSR + Glawks Detail, which Tom fo
 
 Tested here (Linux, g++/clang, no game): `nativeplus_plksr_test` against the PyTorch reference on a tiny random network in PLKSR-Rep's key layout, saved with torch.save and converted by the stdlib converter: max difference 1.8e-7 with 1 and 3 threads, 8-bit output within 1, Pillow bicubic within 1, malformed weight files and cancellation refused. Speed, on a synthetic network of the expected size (12 blocks, dim 64, 12.7 MB; the real file was not reachable from this sandbox): 0.66 s for a 32 px icon on one thread, 0.41 s on two (g++ -O2, SSE). `runtime_icon_test` (v3 mapping, 22 new and 2 retained cache keys, Detail values) and the UBSan menu mock passed; real-SDK clang syntax check of mod.cpp passed with and without PLKSR. CMake configure checked for both the weights-missing and the converted-and-embedded paths. Not run here: Potrace (not reachable), the real weights, MSVC.
 
-Licence (Tom's wording): NOTICE now names team VIPSL (JiaHao Deng et al.), Copyright (c) 2026 Jiatong Li, and PLKSR, Copyright (c) 2024 Dongheon Lee, both MIT. `licenses/PLKSR-LICENSE.txt` holds both full MIT texts and is copied beside the DLL (`lib/windows-x86_64/`) and to the package root whenever the weights are built in.
+Licence (glawks's wording): NOTICE now names team VIPSL (JiaHao Deng et al.), Copyright (c) 2026 Jiatong Li, and PLKSR, Copyright (c) 2024 Dongheon Lee, both MIT. `licenses/PLKSR-LICENSE.txt` holds both full MIT texts and is copied beside the DLL (`lib/windows-x86_64/`) and to the package root whenever the weights are built in.
 
-Still needed from Tom: the build log should say `Native+ PLKSR + Detail: ON` and ctest should print the real-weights timing. In game, compare Clank Zapper, Spiderbot Glove, Zodiac, Blitz Gun and Visibomb Gun at 64 px, and note the first-run delay (`Native+ PLKSR:` lines) and any hitch while it runs.
+Still needed from glawks: the build log should say `Native+ PLKSR + Detail: ON` and ctest should print the real-weights timing. In game, compare Clank Zapper, Spiderbot Glove, Zodiac, Blitz Gun and Visibomb Gun at 64 px, and note the first-run delay (`Native+ PLKSR:` lines) and any hitch while it runs.
 
 ## 2026-12-10 — 0.1.0-dev.87 Items description placement
 
