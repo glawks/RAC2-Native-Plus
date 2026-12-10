@@ -87,13 +87,13 @@ inline Art banner(){
         {rect(74,19,746,85),panel},
     };
 }
-// An Options row with its left chevron; 570 x 66. The icon box joins on the right.
+// An Options row with chevrons at both ends; 570 x 66. The icon box sits just past the right point.
 constexpr float row_w=570,row_h=66;
 inline Art row(){
     return {
-        {{{0,33},{33,0},{570,0},{570,66},{33,66}},trim},
-        {{{9,33},{36,6},{570,6},{570,60},{36,60}},shadow},
-        {{{15,33},{39,9},{570,9},{570,57},{39,57}},panel},
+        {{{0,33},{33,0},{537,0},{570,33},{537,66},{33,66}},trim},
+        {{{9,33},{36,6},{534,6},{561,33},{534,60},{36,60}},shadow},
+        {{{15,33},{39,9},{531,9},{555,33},{531,57},{39,57}},panel},
     };
 }
 // Icon box at the end of each Options row; 136 x 76.

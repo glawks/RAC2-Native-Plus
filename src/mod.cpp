@@ -45,7 +45,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.91";
+constexpr char version[] = "0.1.0-dev.92";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -282,7 +282,7 @@ constexpr float beta_width=156,beta_left=256-beta_width/2;
 constexpr float root_top=72.f,root_step=44.f,root_height=36.f,root_left=143.f,root_width=226.f;
 // Default Options layout, in the 16:9 reference units used by px()/pw(),
 // traced from the native capture.
-constexpr float default_rows_top=77.7f,default_rows_bottom=380.f,default_row_left=87.f,default_row_split=229.f,default_row_right=263.f;
+constexpr float default_rows_top=77.7f,default_rows_bottom=380.f,default_row_left=87.f,default_row_split=227.f,default_box_left=231.f,default_row_right=263.f;
 // Row centres of the redrawn Default submenus, matching the native spacing.
 float default_submenu_row(View v,int n,int i){
     if(v==View::sound){constexpr float sound[]={164.5f,213.f,250.f};return i<3?sound[i]:250.f+37.f*(i-2);}
@@ -3546,11 +3546,11 @@ void draw(void*,const openrac_overlay* o) {
             const bool chosen=i==s.cursor;const float y=default_rows_top+step*i;
             if(!p.quad(art.row[chosen],px(default_row_left),y,px(default_row_split),y+h))
                 p.chamfer(px(default_row_left),y,pw(default_row_split-default_row_left),h,3,chosen?0x245B76FF:0x0A3349FF);
-            p.quad(art.box[chosen],px(default_row_split),y,px(default_row_right),y+h);
+            p.quad(art.box[chosen],px(default_box_left),y,px(default_row_right),y+h);
             const int icon=default_icons[size_t(native_menu::icon_for(s.rows[i].label))];
-            const float ih=h*.9f,iw=ih*512.f/(448.f*aspect),cx=px((default_row_split+default_row_right)*.5f);
+            const float ih=h*.9f,iw=ih*512.f/(448.f*aspect),cx=px((default_box_left+default_row_right)*.5f);
             p.quad(icon,cx-iw*.5f,y+(h-ih)*.5f,cx+iw*.5f,y+(h+ih)*.5f,chosen?0xFFFFFFFFu:(palette.icon<<8)|0xFFu);
-            p.equipment_label(px((default_row_left+default_row_split)*.5f+4),y+h*.5f,std::min(15.f,h*.62f),chosen?white:pale,s.rows[i].label);
+            p.equipment_label(px((default_row_left+default_row_split)*.5f),y+h*.5f,std::min(15.f,h*.62f),chosen?white:pale,s.rows[i].label);
         }
         const auto& chosen=s.rows[std::clamp(s.cursor,0,n-1)];
         const float rx=px(279),rw=pw(135);

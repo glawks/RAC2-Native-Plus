@@ -2,6 +2,11 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-10 — 0.1.0-dev.92 Options rows end cleanly
+
+- glawks's dev.91 captures (Default theme, Options root): each row banner was cut flat where the icon box began, and the box sat over the row's end. The row art now has a right-hand chevron matching the left one, ends at 227 instead of running under the box, and the icon box starts at 231 with a small gap. Labels are centred on the row.
+- Tested: art render preview, UBSan mock, real-SDK clang check. glawks to check: rows point into their icon boxes with a visible gap, no overlap, on both selected and unselected rows.
+
 ## 2026-12-10 — 0.1.0-dev.91 Page icons aligned; Quick Select wheel icons
 
 - glawks's dev.90 captures: every grid icon was upscaled but sat half an icon up and left of its cell. The icon sprite's position is its top-left corner, so icons are now centred at position + half size (32x32 icons: +16 HUD px each way).
@@ -24,7 +29,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - Icon Lab 0.13 method in C++ (`src/plksr_rep.hpp`, `generate_plksr_detail`); weights fetched, SHA-checked, converted (`tools/plksr_convert.py`) and embedded by CMake; MIT notices in `licenses/PLKSR-LICENSE.txt` beside the DLL. Adaptive v3: PLKSR + Detail except Blitz Gun (26) and Visibomb Gun (14), Standard. Forced upscaler 8. Cache tag `g3_plksr_detail`. dev.66 overrides removed. Worker thread, one icon at a time; xBRZ Detail fallback.
 - Tested (Linux, no game): C++ vs PyTorch reference within 2e-7 on a tiny fixture network; Pillow bicubic parity; icon, menu mock and real-SDK checks. Same-size synthetic net: 0.66 s/icon (1 thread). Not run: real weights, Potrace, MSVC.
 - glawks to check: build log `Native+ PLKSR + Detail: ON`, ctest timing, `PLKSR-LICENSE.txt` beside the DLL; in game Clank Zapper, Spiderbot Glove, Zodiac, Blitz Gun, Visibomb Gun at 64 px and the first-run delay (`Native+ PLKSR:` log lines).
-
-## 2026-12-10 — 0.1.0-dev.87 Items description placement
-
-glawks's dev.86 log: the description is panel slot 3 (label flags 0x114: text id, medium font), rect -68,156,200,150. It matched but failed the rect check. On the pause pages render_configured_text_label puts its window at the panel centre (originX = centre x + 1, originY = centre y), so the box is 33..229 x 231..381 in HUD units, which fits glawks's screenshot with the HUD mapping (x 64 + 0.75x, y * 448/416). The overlay now uses that window, the line pitch in the same units (size 1.1x pitch), and the check validates the window instead of the raw rect. The repeated fallback log line is fixed. Mock and real-SDK check passed.
