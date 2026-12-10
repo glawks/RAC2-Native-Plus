@@ -2,6 +2,11 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-10 — 0.1.0-dev.90 Upscaled icons on Gadgets, Items and Quick Select grids
+
+- Those grids are drawn by DrawItemGrid (rac2-decomp 00337210.c) with one shared icon sprite (+0x258; Quick Select +0x7D0) and no Item_Colors call, so the Weapons approach does not apply. Preload now also generates the icons those grids show (`collect_page_icons`, the game's own cell tables and ownership rules), in icon slots 24-71 keyed by HUD icon and frame; weapon icons are reused. On the page, if every shown cell has its icon, the shared sprite is hidden by zeroing its scale (restored on exit) and Native+ draws each icon at iconStep*col + iconOrigin + origin, tinted as the game would (0x60F0F0B0, grey when disabled, Item_Colors colour on Quick Select's weapon grid). Otherwise the page stays native. Not covered: the eight Quick Select wheel icons.
+- Tested: UBSan mock (key collection, native until ready, hide + position/size/tint, all-or-nothing, restore, setting off), real-SDK clang check. glawks to check: the `Native+ equipment chrome:` line shows `icons=Native+ N scale=...`; native icons really disappear (if they double up, the scale hide does not work); icon size and position on each page; `Native+ Runtime page icon:` lines during the first run.
+
 ## 2026-12-10 — 0.1.0-dev.89 PLKSR frame-rate fix
 
 - glawks's dev.88 log: `plksr started` 4,929 times for one slot and one `Native+ PLKSR: ... ok` (182 ms, 4 threads). Preload restarted the running job on every poll (cancel + join on the game thread each frame), so the game fell to 10 fps and icons never finished. Now it restarts only if the slot's icon changed, and preload does not poll a running job.
@@ -21,11 +26,3 @@ glawks's dev.86 log: the description is panel slot 3 (label flags 0x114: text id
 ## 2026-12-10 — 0.1.0-dev.86 Items description match, with a panel survey
 
 glawks's dev.85 test: the description was still the game's font, so the panel match fell back to native. The match no longer needs `function_at` for the fixed boot addresses (002CC6B0 draw, 002CD878 update). Every text label shares that draw function, so the description is the one fed by 002CD878, else the only text-id label (+0x30 & 4). Once per page the log now lists every panel slot (`Native+ Items panel slot=`: callbacks, flags, rect, label flags, data) and the result (`Native+ Items description:`), so a second miss gives the exact values. Mock and real-SDK check passed.
-
-## 2026-12-10 — 0.1.0-dev.85 Items description in the Native+ typeface
-
-glawks asked whether the Items description could use the Native+ font and still scroll like the game. From rac2-decomp: the description is a pause panel of the Items page, not part of the Items object. `render_configured_text_label` (002CC6B0) draws it; `menu_set_object_panel_pointer` (002CD878) puts the selected item's text id at panel +0x34 on every update. Panel +0x18/+0x1c/+0x20/+0x24 are x, y, w, h in the 512x448 picture, +0x30 label flags (1 centre lines, 2 centre the block, 4 text id). The game wraps with FontPrintWindow: 0x01 breaks a line, 0x08..0x0F pick `g_text_color_table` (001A89B0) entries 0..7 (the orange names). When the text is taller than the box it loops upward at 3/16 px a frame with three blank lines between copies, clipped by a scissor.
-
-New `apply_item_description` (Items only): finds that one panel by its update/draw pair (fixed boot addresses or the func_ symbols), sets its panel flag 4 so `menu_draw_pause_panels` skips the draw (updates still run), and passes the rect, flags, line height (`g_label_line_height` 001AB984), colour table and the raw text to the overlay. The overlay word-wraps the game bytes in the chosen typeface (`wrap_game_text`), keeps the colour codes, clips each glyph quad to the box (`game_line`), and loops it at the native speed after a 1.5 s hold. Panel x maps like the HUD (64 + 0.75x); y is used as is. If the panel does not validate, or the game hides it, it stays native. Restored on exit. Log line: `Native+ Items description:` (gives the rect and flags to correct placement).
-
-UBSan mock (hide, snapshot, colour, wrap width, game-hidden panel left alone, restore) and the real-SDK clang check passed. Not verified in game: the panel-to-overlay mapping and the text size (line height as the size).

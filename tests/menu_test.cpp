@@ -965,6 +965,27 @@ int main(){
      // An implausible layout keeps the native frame.
      put(0x1AE440,40);frame_cb(nullptr);assert(get(go+0x130+0x40)==chrome+0x100&&snapshot.slot_marks.empty());put(0x1AE440,3);frame_cb(nullptr);assert(get(go+0x130+0x40)==0);
      weapon_theme_pref=saved;frame_cb(nullptr);
+     // dev.90 page icons: the owned item in the hand grid (item 17, record 3,
+     // HUD icon 0xEA20) stays native until its upscaled icon exists, then the
+     // shared icon sprite is hidden through its scale and Native+ draws it.
+     put(0x1AE448,float_bits(54.f));put(0x1AE44C,float_bits(45.f));put(0x1AE450,float_bits(-158.f));put(0x1AE454,float_bits(-98.f));
+     put(0x1AE4A8,float_bits(54.f));put(0x1AE4AC,float_bits(45.f));put(0x1AE4B0,float_bits(-104.f));put(0x1AE4B4,float_bits(58.f));
+     put(0x1AE478,float_bits(54.f));put(0x1AE47C,float_bits(45.f));put(0x1AE480,float_bits(-158.f));put(0x1AE484,float_bits(148.f));
+     const uint32_t scale=chrome+0x300;put(go+0x258+4,scale);put(scale,float_bits(1.f));put(scale+4,float_bits(1.f));
+     ram[0x001A7AF8+17]=1;ram[weapon_records+3*0xE0+0x3c]=0x20;ram[weapon_records+3*0xE0+0x3d]=0xEA;
+     hd_pref=true;std::vector<PageIcon> keys;collect_page_icons(keys);assert(keys.size()==1&&keys[0].icon==0xEA20&&keys[0].item==17);
+     frame_cb(nullptr);assert(get(scale)==float_bits(1.f)&&snapshot.icon_draws.empty());
+     hd_weapon_images[30]=777;hd_weapon_ids[30]=0xEA20;hd_icon_frames[30]=0;
+     frame_cb(nullptr);assert(get(scale)==0&&get(scale+4)==0&&snapshot.icon_draws.size()==1);
+     const auto& d=snapshot.icon_draws.front();
+     assert(d.slot==30&&std::abs(d.x-(64.f+(54.f-158.f+250.f)*.75f))<.01f&&std::abs(d.y-(-98.f+207.f)*448.f/416.f)<.01f&&std::abs(d.hw-12.f)<.01f&&d.tint==guest_to_overlay(0x60F0F0B0u));
+     // A second owned item without an icon puts every icon back to native.
+     ram[0x001A7AF8+18]=1;ram[0x259CE0+20+6]=18;ram[weapon_records+4*0xE0+0x3c]=0x21;ram[weapon_records+4*0xE0+0x3d]=0xEA;
+     frame_cb(nullptr);assert(get(scale)==float_bits(1.f)&&snapshot.icon_draws.empty());
+     ram[0x001A7AF8+18]=0;frame_cb(nullptr);assert(get(scale)==0);
+     restore_native_chrome();assert(get(scale)==float_bits(1.f)&&get(scale+4)==float_bits(1.f));
+     hd_pref=false;frame_cb(nullptr);assert(get(scale)==float_bits(1.f)&&snapshot.icon_draws.empty()); // setting off: native
+     hd_weapon_images[30]=-1;hd_weapon_ids[30]=0;ram[0x001A7AF8+17]=0;frame_cb(nullptr);assert(get(scale)==float_bits(1.f));
  }
  for(auto off:gl)assert(get(go+off+0x40)==0);assert(get(go+0x250)==fake_swing&&get(go+0x2d8)==0&&get(go+0x320)==0&&get(gw+0x10)==1&&get(gv+0x10)==13);
  const auto old_theme=weapon_theme_pref,old_opacity=weapon_opacity_pref;

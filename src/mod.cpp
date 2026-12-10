@@ -45,7 +45,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.89";
+constexpr char version[] = "0.1.0-dev.90";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -74,10 +74,23 @@ bool overhaul_weapons=false, overhaul_gadgets=false, overhaul_items=false, overh
 bool custom_weapons_shell=true, custom_weapon_slots=true, custom_weapon_shift=false, custom_weapon_classic=true, classic_native_underlay=true;
 std::atomic<bool> hd_weapon_icons{false};
 std::atomic<uint32_t> hd_weapon_seen{0};
-std::array<int,24> hd_weapon_images{};
-std::array<int,24> hd_weapon_items{};
-std::array<unsigned,24> hd_weapon_ids{};
-std::array<uint32_t,24> hd_weapon_tints{};
+// Slots 0..23: the Weapons grid (preload_items order). Slots 24..: other
+// icons the Gadgets, Items and Quick Select grids show, keyed by HUD icon
+// and frame (dev.90). Same generator, cache and PLKSR worker.
+constexpr int weapon_icon_slots=24,icon_slots=72;
+std::array<int,icon_slots> hd_weapon_images{};
+std::array<int,icon_slots> hd_weapon_items{};
+std::array<unsigned,icon_slots> hd_weapon_ids{};
+std::array<unsigned,icon_slots> hd_icon_frames{};
+std::array<uint32_t,icon_slots> hd_weapon_tints{};
+// Wanted page icons (slot 24+i), from the grids' own cell tables.
+struct PageIcon { unsigned icon=0,frame=0;int item=0; bool operator==(const PageIcon& o)const{return icon==o.icon&&frame==o.frame;} };
+std::array<PageIcon,icon_slots-weapon_icon_slots> page_icon_keys{};
+// Colour Item_Colors last gave each item (Quick Select's weapon grid has
+// XP bars, so the game colours those icons by upgrade, as on Weapons).
+std::array<uint32_t,128> item_icon_colour{};
+bool page_icons_complete=false;
+std::string page_icons_sample;
 std::mutex runtime_icons_mutex;
 nativeplus::icons::LocalHud runtime_hud;
 int runtime_level=-1;
@@ -334,11 +347,14 @@ bool font_faulted=false;
 int cursor = 0;
 std::string screen_title, screen_hint;
 struct SlotMark { float x=0,y=0; bool equipped=false; };
+// A page grid icon Native+ draws in place of the native one (dev.90):
+// overlay units, the icon slot to draw and the colour the game would use.
+struct IconDraw { float x=0,y=0,hw=0,hh=0; int slot=-1; unsigned icon=0,frame=0; uint32_t tint=0xffffffffu; };
 struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; };
 // The Items description panel, in the game's 512 x 448 picture. `text` is the
 // game's own bytes: 0x01 breaks a line, 0x08..0x0F pick colour 0..7.
 struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=0,y=0,w=0,h=0,line=14; uint32_t id=0; std::array<uint32_t,8> colours{}; std::string text; };
-struct Snapshot { std::vector<SlotMark> slot_marks; std::vector<EditorDraw> editor_texts; DescriptionDraw description; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
+struct Snapshot { std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
 Snapshot menu_snapshot(){
     Snapshot s;
     s.weapon_theme=weapon_theme_index;
@@ -973,7 +989,8 @@ int hd_item_slot(int32_t item,std::string* observed=nullptr,unsigned* hud_id=nul
 void clear_runtime_icons(){
     stop_plksr();
     if(api&&api->overlay_image_destroy)for(int image:hd_weapon_images)if(image>0)api->overlay_image_destroy(self,image);
-    hd_weapon_images.fill(-1);hd_weapon_items.fill(-1);hd_weapon_ids.fill(0);hd_weapon_tints.fill(0xffffffffu);
+    hd_weapon_images.fill(-1);hd_weapon_items.fill(-1);hd_weapon_ids.fill(0);hd_icon_frames.fill(0);hd_weapon_tints.fill(0xffffffffu);
+    page_icon_keys.fill({});page_icons_complete=false;page_icons_sample.clear();
     hd_weapon_seen.store(0);runtime_hud.clear();runtime_ready=false;runtime_attempted=false;runtime_preload_complete=false;runtime_level=-1;runtime_loads=0;
 }
 // A new level may have a different HUD bank. Do not reuse textures across loads.
@@ -981,14 +998,15 @@ void runtime_icon_level(const openrac_play_status& st){
     if(runtime_level!=st.level||runtime_loads!=st.loads){clear_runtime_icons();runtime_level=st.level;runtime_loads=st.loads;}
 }
 // deferred: 0 finished (success or not), 1 PLKSR job started, 2 PLKSR job still running.
-bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigned icon_id,std::string& why,int& deferred){
+bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigned icon_id,std::string& why,int& deferred,unsigned frame=0){
     deferred=0;
     runtime_icon_level(st);
-    const std::string identity="record HUD id="+std::to_string(icon_id)+" frame=0";
-    if(hd_weapon_items[slot]==item&&hd_weapon_ids[slot]==icon_id){why=identity+(hd_weapon_images[slot]>0?" cached":" cached rejection");return hd_weapon_images[slot]>0;}
+    const std::string identity="record HUD id="+std::to_string(icon_id)+" frame="+std::to_string(frame);
+    if(hd_weapon_items[slot]==item&&hd_weapon_ids[slot]==icon_id&&hd_icon_frames[slot]==frame){why=identity+(hd_weapon_images[slot]>0?" cached":" cached rejection");return hd_weapon_images[slot]>0;}
     if(hd_weapon_images[slot]>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,hd_weapon_images[slot]);
-    hd_weapon_images[slot]=-1;hd_weapon_items[slot]=item;hd_weapon_ids[slot]=icon_id;
-    if(!icon_id||icon_id==0xffff||icon_id==0xea7e||icon_id==0xea85){why=identity+" invalid or special native icon";return false;}
+    hd_weapon_images[slot]=-1;hd_weapon_items[slot]=item;hd_weapon_ids[slot]=icon_id;hd_icon_frames[slot]=frame;
+    // Weapons keep their dev.60 exclusions; page icons (slot 24+) may be any HUD icon.
+    if(!icon_id||icon_id==0xffff||frame>15||(slot<weapon_icon_slots&&(icon_id==0xea7e||icon_id==0xea85))){why=identity+" invalid or special native icon";return false;}
     if(!runtime_attempted){
         runtime_attempted=true;
         char root[4096]{};std::string detail;
@@ -1002,7 +1020,8 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
     // The native weapon-grid draw uses frame 0 of the record icon.
     why=identity;
     try{
-        auto original=runtime_hud.icon(icon_id,0);if(!original){why+=" missing";return false;}
+        auto original=runtime_hud.icon(icon_id,int(frame));if(!original){why+=" missing";return false;}
+        const unsigned cache_id=icon_id|(frame<<16); // frame 0: the dev.88 key
         why+=" source="+std::to_string(original->w)+"x"+std::to_string(original->h);
         using namespace nativeplus::icons;
         std::filesystem::path path;
@@ -1013,12 +1032,12 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
         std::string variant=is_glawks(runtime_upscaler)?profile_cache_tag(profile):"";
         std::filesystem::path cache_root;
         if(api->data_dir){const char* dir=api->data_dir(self);if(dir&&*dir)cache_root=std::filesystem::u8path(dir)/"runtime-icons"/"rac2-ntsc";}
-        if(!cache_root.empty())path=mask_path(cache_root,icon_id,*original,runtime_outline,runtime_upscaler,variant);
+        if(!cache_root.empty())path=mask_path(cache_root,cache_id,*original,runtime_outline,runtime_upscaler,variant);
         std::optional<Image> generated;
         try{generated=read_mask(path);}catch(const std::exception&){why+=" cache read failed";}
         const bool disk_hit=bool(generated);
         if(!generated&&profile==GlawksProfile::plksr_detail){
-            if(plksr_job&&plksr_job->done.load(std::memory_order_acquire)&&plksr_slot==slot&&plksr_item==item&&plksr_icon==icon_id){
+            if(plksr_job&&plksr_job->done.load(std::memory_order_acquire)&&plksr_slot==slot&&plksr_item==item&&plksr_icon==cache_id){
                 if(plksr_thread.joinable())plksr_thread.join();
                 auto job=std::move(plksr_job);plksr_job.reset();plksr_slot=plksr_item=-1;plksr_icon=0;
                 if(job->net)plksr_net=job->net;else plksr_failed=true;
@@ -1028,7 +1047,7 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
                 if(!generated){
                     // One icon failed: xBRZ Detail for it, stored under the g1 Detail key.
                     why+=" plksr rejected; xBRZ Detail";profile=GlawksProfile::detail;variant=profile_cache_tag(profile);
-                    if(!cache_root.empty())path=mask_path(cache_root,icon_id,*original,runtime_outline,runtime_upscaler,variant);
+                    if(!cache_root.empty())path=mask_path(cache_root,cache_id,*original,runtime_outline,runtime_upscaler,variant);
                     try{generated=read_mask(path);}catch(const std::exception&){}
                 }
             }else{
@@ -1037,12 +1056,12 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
                 // Restart only when this slot's icon changed. dev.88 restarted a
                 // running job here on every poll: a cancel+join each frame (10 fps)
                 // and no icon ever finished.
-                if(plksr_job&&plksr_slot==slot&&(plksr_item!=item||plksr_icon!=icon_id))stop_plksr();
+                if(plksr_job&&plksr_slot==slot&&(plksr_item!=item||plksr_icon!=cache_id))stop_plksr();
                 if(!plksr_job){
                     auto job=std::make_shared<PlksrJob>();
                     job->source=*original;job->outline=runtime_outline;job->net=plksr_net;
                     job->threads=1; // one paced background thread: never compete with the game (dev.89)
-                    plksr_job=job;plksr_slot=slot;plksr_item=item;plksr_icon=icon_id;
+                    plksr_job=job;plksr_slot=slot;plksr_item=item;plksr_icon=cache_id;
                     try{plksr_thread=std::thread(run_plksr,job);}
                     catch(const std::exception& e){plksr_job.reset();plksr_slot=plksr_item=-1;plksr_failed=true;why+=std::string(" plksr thread failed: ")+e.what();return false;}
                     deferred=1;why+=" plksr started threads="+std::to_string(job->threads);
@@ -1073,6 +1092,7 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
 }
 // Game-thread only, after the game tick. Never read changing guest state from a
 // worker or do file I/O / image generation inside the native draw hook.
+void collect_page_icons(std::vector<PageIcon>& out);
 void preload_runtime_icons(){
     if(!api||!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")||
        !overhaul_weapons||!custom_weapons_shell||!custom_renderer||
@@ -1107,14 +1127,49 @@ void preload_runtime_icons(){
         if(deferred==1)break; // started PLKSR this tick: nothing else this tick
     }
     if(!pending&&!runtime_preload_complete){
-        const auto ready=std::count_if(hd_weapon_images.begin(),hd_weapon_images.end(),[](int image){return image>0;});
+        const auto ready=std::count_if(hd_weapon_images.begin(),hd_weapon_images.begin()+weapon_icon_slots,[](int image){return image>0;});
         log(OPENRAC_LOG_INFO,"Native+ Runtime preload: complete level="+std::to_string(st.level)+" ready="+std::to_string(ready)+"/24; remaining slots native");
     }
     runtime_preload_complete=!pending;
+    if(pending)return;
+    // Then the Gadgets, Items and Quick Select icons (dev.90), after the
+    // weapons and with the same batching and PLKSR worker. Icons the
+    // weapons already have are reused, not generated twice.
+    std::vector<PageIcon> wanted;collect_page_icons(wanted);
+    wanted.erase(std::remove_if(wanted.begin(),wanted.end(),[](const PageIcon& k){
+        for(int i=0;i<weapon_icon_slots;++i)if(hd_weapon_ids[i]==k.icon&&k.frame==0&&hd_weapon_images[i]>0)return true;return false;}),wanted.end());
+    if(wanted.size()>page_icon_keys.size())wanted.resize(page_icon_keys.size());
+    // Keep slots whose icon is still wanted; give new icons the free ones.
+    std::array<bool,icon_slots-weapon_icon_slots> keep{};
+    for(std::size_t i=0;i<page_icon_keys.size();++i)keep[i]=page_icon_keys[i].icon&&std::find(wanted.begin(),wanted.end(),page_icon_keys[i])!=wanted.end();
+    for(const auto& k:wanted)if(std::find(page_icon_keys.begin(),page_icon_keys.end(),k)==page_icon_keys.end())
+        for(std::size_t i=0;i<page_icon_keys.size();++i)if(!keep[i]){page_icon_keys[i]=k;keep[i]=true;break;}
+    for(std::size_t i=0;i<page_icon_keys.size();++i)if(!keep[i])page_icon_keys[i]={};
+    bool page_pending=false;
+    for(std::size_t i=0;i<page_icon_keys.size();++i){
+        const auto& k=page_icon_keys[i];const int slot=weapon_icon_slots+int(i);
+        if(!k.icon)continue;
+        if(hd_weapon_items[slot]==k.item&&hd_weapon_ids[slot]==k.icon&&hd_icon_frames[slot]==k.frame)continue;
+        if(plksr_job&&(plksr_slot!=slot||!plksr_job->done.load(std::memory_order_acquire))){page_pending=true;continue;}
+        if(processed==preload_batch){page_pending=true;continue;}
+        std::string why;int deferred=0;
+        ensure_runtime_icon(st,k.item,slot,k.icon,why,deferred,k.frame);
+        if(deferred)page_pending=true;
+        if(deferred==2)continue;
+        ++processed;
+        log(OPENRAC_LOG_INFO,"Native+ Runtime page icon: item="+std::to_string(k.item)+" slot="+std::to_string(slot)+" "+why);
+        if(deferred==1)break;
+    }
+    if(!page_pending&&!page_icons_complete){
+        const auto ready=std::count_if(hd_weapon_images.begin()+weapon_icon_slots,hd_weapon_images.end(),[](int image){return image>0;});
+        log(OPENRAC_LOG_INFO,"Native+ Runtime page icons: complete wanted="+std::to_string(wanted.size())+" ready="+std::to_string(ready));
+    }
+    page_icons_complete=!page_pending;
 }
 void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t tint){
     if(!original_item_colors)return;
     original_item_colors(item,first,second,tint);
+    if(item>0&&item<128&&item_color_output(tint))std::memcpy(&item_icon_colour[unsigned(item)],api->memory+tint,4);
     if(!weapons.themed||!overhaul_weapons||!custom_weapons_shell||!equipment_page_current(weapons.source))return;
     openrac_play_status st{};
     if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!weapon_identity(weapons,st))return;
@@ -1235,29 +1290,32 @@ bool gadget_cursor_valid(uint32_t obj){
 // menu_screen_draw_parts/menu_screen_large_draw_parts, 00345358.c;
 // radial_menu_draw, 0033F030-draw.c). A cell is drawn at
 // step*index + base + origin in the game's 512x416 HUD space.
-struct NativeGridSpec{uint32_t cells,columns,rows,step,base;int fixed_columns,fixed_rows,set;bool highlight;uint32_t hidden;int mode;};
-struct NativeLayout{const char* name;uint32_t size,origin,rim,column,row,mode;bool gate;std::vector<uint32_t> fills;std::vector<NativeGridSpec> grids;};
+// icon_step/icon_base: the descriptor's iconStep/iconOrigin (c/d, or the
+// radial word pairs a/b); meter: the grid has XP bars, so Item_Colors sets
+// the icon colour. icon_sprite: the one widget DrawItemGrid draws per cell.
+struct NativeGridSpec{uint32_t cells,columns,rows,step,base;int fixed_columns,fixed_rows,set;bool highlight;uint32_t hidden;int mode;uint32_t icon_step,icon_base;bool meter;};
+struct NativeLayout{const char* name;uint32_t size,origin,rim,column,row,mode;bool gate;std::vector<uint32_t> fills;std::vector<NativeGridSpec> grids;uint32_t icon_sprite;};
 const NativeLayout* native_layout(View view){
     static const NativeLayout gadgets_layout{"Gadgets",0x49c,0x400,0x130,0x48c,0x490,0x498,false,{0,0x4c,0x98,0xe4},{
-        {0x259CE0,0x1AE440,0x1AE444,0x1AE458,0x1AE460,0,0,0,true,0x1AE0B0,0},
-        {0x1AA898,0x1AE4A0,0x1AE4A4,0x1AE4B8,0x1AE4C0,0,0,1,true,0,1},
-        {0x1AA7D8,0x1AE470,0x1AE474,0x1AE488,0x1AE490,0,0,3,true,0,3}}};
+        {0x259CE0,0x1AE440,0x1AE444,0x1AE458,0x1AE460,0,0,0,true,0x1AE0B0,0,0x1AE448,0x1AE450,false},
+        {0x1AA898,0x1AE4A0,0x1AE4A4,0x1AE4B8,0x1AE4C0,0,0,1,true,0,1,0x1AE4A8,0x1AE4B0,false},
+        {0x1AA7D8,0x1AE470,0x1AE474,0x1AE488,0x1AE490,0,0,3,true,0,3,0x1AE478,0x1AE480,false}},0x258};
     static const NativeLayout items_layout{"Items",0x44c,0x430,0x130,0x43c,0x440,0x448,false,{0,0x4c,0x98,0xe4},{
-        {0x1AA810,0x1AE398,0x1AE39C,0x1AE3B0,0x1AE3B8,0,0,0,true,0,0},
-        {0x1AA830,0x1AE338,0x1AE33C,0x1AE350,0x1AE358,0,0,0,true,0,1},
-        {0x25E328,0x1AE304,0x1AE308,0x1AE320,0x1AE328,0,0,0,true,0,2},
-        {0x1AA870,0x1AE368,0x1AE36C,0x1AE380,0x1AE388,0,0,0,true,0,3}}};
+        {0x1AA810,0x1AE398,0x1AE39C,0x1AE3B0,0x1AE3B8,0,0,0,true,0,0,0x1AE3A0,0x1AE3A8,false},
+        {0x1AA830,0x1AE338,0x1AE33C,0x1AE350,0x1AE358,0,0,0,true,0,1,0x1AE340,0x1AE348,false},
+        {0x25E328,0x1AE304,0x1AE308,0x1AE320,0x1AE328,0,0,0,true,0,2,0x1AE310,0x1AE318,false},
+        {0x1AA870,0x1AE368,0x1AE36C,0x1AE380,0x1AE388,0,0,0,true,0,3,0x1AE370,0x1AE378,false}},0x258};
     // Quick Select resets the frame's texture every draw, so it is hidden
     // through its visibility value instead. 0x340 + 0x4c*i are the eight
     // wheel slots; 0x2a8/0x2f4 the wheel links; 0x98 the grid slot backing.
     static const NativeLayout quick_layout{"Quick Select",0xa5c,0x80c,0x17c,0x814,0x818,0x81c,true,
         {0,0x4c,0xe4,0x130,0x98,0x2a8,0x2f4,0x340,0x38c,0x3d8,0x424,0x470,0x4bc,0x508,0x554},{
-        {0x259F58,0,0,0x1AE078,0x1AE088,4,6,0,false,0,0},
-        {0x259CE0,0,0,0x1AE098,0x1AE0A8,3,2,0,false,0x1AE0B0,1}}};
+        {0x259F58,0,0,0x1AE078,0x1AE088,4,6,0,false,0,0,0x1AE078,0x1AE080,true},
+        {0x259CE0,0,0,0x1AE098,0x1AE0A8,3,2,0,false,0x1AE0B0,1,0x1AE098,0x1AE0A0,false}},0x7D0};
     return view==View::gadgets?&gadgets_layout:view==View::items?&items_layout:view==View::quick_select?&quick_layout:nullptr;
 }
 struct ColourCell{uint32_t address=0,original=0,written=0;};
-struct NativeChrome{uint32_t object=0,loads=0,gate=0,gate_original=0;int level=-1;View view=View::list;WeaponText rim{};std::vector<ColourCell> colours;};
+struct NativeChrome{uint32_t object=0,loads=0,gate=0,gate_original=0;int level=-1;View view=View::list;WeaponText rim{};std::vector<ColourCell> colours;uint32_t scale=0,scale_x=0,scale_y=0;};
 NativeChrome native_chrome;
 View native_chrome_view(){return native_chrome.object?native_chrome.view:View::list;}
 std::string native_chrome_sample;
@@ -1568,6 +1626,105 @@ bool editor_text_hook(int32_t text_id,int32_t result){
     return true;
 }
 // Restore only values this mod still owns.
+// What DrawItemGrid (rac2-decomp 00337210.c) shows in one cell: type-2
+// cells their own icon and frame; owned items (and 7, 55 by their rules)
+// the item record's HUD icon. Nothing for a cell the game leaves empty.
+struct CellIcon { bool shown=false,disabled=false; unsigned icon=0,frame=0; int item=0; };
+CellIcon native_cell_icon(uint32_t entry){
+    CellIcon r;
+    if(!api->relocate_data||!guest_range(entry&~3u,16))return r; // cells are 10 bytes: not word aligned
+    auto u16=[&](uint32_t a){return unsigned(api->memory[a])|(unsigned(api->memory[a+1])<<8);};
+    const unsigned cell_icon=u16(entry);const int frame=int(int16_t(u16(entry+2))),type=int(int16_t(u16(entry+4))),item=int(int16_t(u16(entry+6)));
+    if(type==2){r.shown=cell_icon!=0;r.icon=cell_icon;r.frame=unsigned(std::max(0,frame));return r;}
+    const auto owned=api->relocate_data(0x001A7AF8u),flags=api->relocate_data(0x001395B8u),map=api->relocate_data(0x00139568u),table=api->relocate_data(0x00239BA0u);
+    if(item<0||item>=128||!guest_range(owned,128)||!guest_range(flags,0x90)||!guest_range(map,128)||!guest_range(table,0xE0u*128))return r;
+    auto has=[&](int i){return api->memory[owned+unsigned(i)]!=0;};
+    const bool clank_parts=api->memory[flags+0x84]||api->memory[flags+0x86]||api->memory[flags+0x89];
+    if(!(has(item)||item==7||(item==55&&clank_parts)))return r;
+    auto record_icon=[&](int i){const unsigned rec=api->memory[map+unsigned(i)];return rec<128?u16(table+rec*0xE0u+0x3c):0u;};
+    r.item=item;r.shown=true;
+    if(cell_icon==0xEA85)r.icon=0xEA85;
+    else if(item==55){r.icon=record_icon(55);r.disabled=!has(55);}
+    else if(item==7){r.icon=0xEA9A;if(!has(7)){if(has(49))r.icon=record_icon(49);else r.shown=false;}}
+    else r.icon=record_icon(item);
+    if(!r.icon||r.icon==0xffff)r.shown=false;
+    return r;
+}
+struct GridGeometry { int columns=0,rows=0; float isx=0,isy=0,ibx=0,iby=0; std::array<int,2> hidden{{-1,-1}}; uint32_t cells=0; };
+bool grid_geometry(const NativeGridSpec& g,GridGeometry& out){
+    if(!api->relocate_data)return false;
+    out.columns=g.fixed_columns?g.fixed_columns:int(read_word(api->relocate_data(g.columns)));
+    out.rows=g.fixed_rows?g.fixed_rows:int(read_word(api->relocate_data(g.rows)));
+    const auto step=api->relocate_data(g.icon_step),base=api->relocate_data(g.icon_base);out.cells=api->relocate_data(g.cells);
+    if(out.columns<1||out.columns>8||out.rows<1||out.rows>8||!guest_range(step,8)||!guest_range(base,8)||!guest_range(out.cells,10u*out.columns*out.rows))return false;
+    out.isx=guest_float(step);out.isy=guest_float(step+4);out.ibx=guest_float(base);out.iby=guest_float(base+4);
+    for(float v:{out.isx,out.isy,out.ibx,out.iby})if(!std::isfinite(v)||std::abs(v)>1024.f)return false;
+    if(g.hidden){const auto h=api->relocate_data(g.hidden);if(guest_range(h,8)){out.hidden[0]=int(read_word(h));if(out.hidden[0]>=0)out.hidden[1]=int(read_word(h+4));}}
+    return true;
+}
+void collect_page_icons(std::vector<PageIcon>& out){
+    out.clear();
+    for(View v:{View::gadgets,View::items,View::quick_select}){
+        if((v==View::gadgets&&!overhaul_gadgets)||(v==View::items&&!overhaul_items)||(v==View::quick_select&&!overhaul_quick_select))continue;
+        const auto* layout=native_layout(v);if(!layout)continue;
+        for(const auto& g:layout->grids){
+            GridGeometry geo;if(!grid_geometry(g,geo))continue;
+            for(int index=0;index<geo.columns*geo.rows;++index){
+                if(index==geo.hidden[0]||index==geo.hidden[1])continue;
+                const auto c=native_cell_icon(geo.cells+10u*unsigned(index));
+                if(!c.shown)continue;
+                PageIcon k{c.icon,c.frame,c.item};
+                if(std::find(out.begin(),out.end(),k)==out.end())out.push_back(k);
+            }
+        }
+    }
+}
+int page_icon_slot(unsigned icon,unsigned frame){
+    for(int i=0;i<icon_slots;++i)if(hd_weapon_images[i]>0&&hd_weapon_ids[i]==icon&&hd_icon_frames[i]==frame)return i;
+    return -1;
+}
+uint32_t guest_to_overlay(uint32_t v){return ((v&255u)<<24)|((v&0xff00u)<<8)|((v&0xff0000u)>>8)|std::min(255u,((v>>24)*255u+64u)/128u);}
+// Replace every icon on the page or none: all cells share one sprite, which
+// is hidden by zeroing its scale (restored on exit). Called with the chrome
+// already applied; game thread.
+void apply_page_icons(const NativeLayout& layout,uint32_t obj,Snapshot& next,std::string& sample){
+    auto& c=native_chrome;
+    auto unhide=[&]{if(c.scale&&guest_range(c.scale,8)&&read_word(c.scale)==0&&read_word(c.scale+4)==0){write_word(c.scale,c.scale_x);write_word(c.scale+4,c.scale_y);}c.scale=0;};
+    if(!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")||!layout.icon_sprite){unhide();return;}
+    const auto sprite=obj+layout.icon_sprite,scale=read_word(sprite+4),origin=read_word(obj+layout.origin);
+    if(!guest_range(scale,8)||!guest_range(origin,8)){unhide();sample+=" icons=native(sprite)";return;}
+    unsigned refs=0;for(uint32_t off=0;off+4<=layout.size;off+=4)refs+=read_word(obj+off)==scale;
+    if(refs!=1||(c.scale&&c.scale!=scale)){unhide();sample+=" icons=native(shared scale)";return;}
+    float sx=guest_float(scale),sy=guest_float(scale+4);
+    if(c.scale==scale&&read_word(scale)==0&&read_word(scale+4)==0){std::memcpy(&sx,&c.scale_x,4);std::memcpy(&sy,&c.scale_y,4);}
+    const float ox=guest_float(origin),oy=guest_float(origin+4);
+    if(!std::isfinite(sx)||!std::isfinite(sy)||sx<=0||sy<=0||sx>256||sy>256||finite_or(ox,1e9f)>1e8f||finite_or(oy,1e9f)>1e8f){unhide();sample+=" icons=native(scale)";return;}
+    // Scale is a factor on the 32 px HUD icon, or (above 4) a size in pixels.
+    const float hw=(sx<=4.f?16.f*sx:sx*.5f)*hud_to_overlay_x,hh=(sy<=4.f?16.f*sy:sy*.5f)*hud_to_overlay_y;
+    std::vector<IconDraw> draws;unsigned missing=0;
+    {   std::lock_guard<std::mutex> lock(runtime_icons_mutex);
+        for(const auto& g:layout.grids){
+            GridGeometry geo;if(!grid_geometry(g,geo)){unhide();sample+=" icons=native(grid)";return;}
+            for(int row=0;row<geo.rows;++row)for(int col=0;col<geo.columns;++col){
+                const int index=row*geo.columns+col;
+                if(index==geo.hidden[0]||index==geo.hidden[1])continue;
+                const auto cell=native_cell_icon(geo.cells+10u*unsigned(index));
+                if(!cell.shown)continue;
+                const int slot=page_icon_slot(cell.icon,cell.frame);
+                if(slot<0){++missing;continue;}
+                uint32_t tint=cell.disabled?0x80808080u:0x60F0F0B0u;
+                if(g.meter&&cell.item>0&&cell.item<128&&item_icon_colour[cell.item])tint=item_icon_colour[cell.item];
+                const float gx=geo.isx*col+geo.ibx+ox,gy=geo.isy*row+geo.iby+oy;
+                draws.push_back({64.f+gx*hud_to_overlay_x,gy*hud_to_overlay_y,hw,hh,slot,cell.icon,cell.frame,guest_to_overlay(tint)});
+            }
+        }
+    }
+    if(missing||draws.empty()){unhide();sample+=" icons=native(missing "+std::to_string(missing)+")";return;}
+    if(!c.scale){c.scale=scale;c.scale_x=read_word(scale);c.scale_y=read_word(scale+4);}
+    write_word(scale,0);write_word(scale+4,0);
+    char hex[96];std::snprintf(hex,sizeof hex," icons=Native+ %u scale=%.3f,%.3f first=%.1f,%.1f",unsigned(draws.size()),sx,sy,draws.front().x,draws.front().y);sample+=hex;
+    next.icon_draws=std::move(draws);
+}
 void restore_native_chrome(){
     auto& c=native_chrome;
     if(c.object){
@@ -1576,6 +1733,7 @@ void restore_native_chrome(){
             for(const auto& cell:c.colours)if(guest_range(cell.address,4)&&read_word(cell.address)==cell.written)write_word(cell.address,cell.original);
             if(c.rim.field&&read_word(c.rim.field-0x40)==c.rim.position&&read_word(c.rim.field)==0)write_word(c.rim.field,c.rim.original);
             if(c.gate&&guest_range(c.gate,4)&&read_word(c.gate)==float_bits(0.f))write_word(c.gate,c.gate_original);
+            if(c.scale&&guest_range(c.scale,8)&&read_word(c.scale)==0&&read_word(c.scale+4)==0){write_word(c.scale,c.scale_x);write_word(c.scale+4,c.scale_y);}
         }
     }
     native_chrome={};native_chrome_sample.clear();
@@ -1645,6 +1803,7 @@ void apply_native_chrome(View view,uint32_t obj,Snapshot& next){
     sample+=hidden?" frame=Native+":" frame=native";
     sample+=" slots="+std::to_string(marks.size());
     next.slot_marks=std::move(marks);
+    apply_page_icons(*layout,obj,next,sample);
     if(sample!=native_chrome_sample){native_chrome_sample=sample;log(OPENRAC_LOG_INFO,"Native+ equipment chrome: "+sample);}
 }
 void restore_options() {
@@ -3223,6 +3382,15 @@ void draw(void*,const openrac_overlay* o) {
                 if(l<0||r>512||t<0||b>448)continue;
                 const float q[]={l,t,r,t,l,b,r,b};
                 o->image_quad(o->context,native_ring_image,q,uv,mark.equipped?0xF3F3F4FFu:(palette.slot<<8)|255u);
+            }
+            // Upscaled icons where the native icon sprite was hidden (dev.90).
+            if(!s.icon_draws.empty()){
+                std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);
+                for(const auto& d:s.icon_draws){
+                    if(d.slot<0||d.slot>=icon_slots||hd_weapon_images[d.slot]<=0||hd_weapon_ids[d.slot]!=d.icon||hd_icon_frames[d.slot]!=d.frame)continue;
+                    const float q[]={nx(d.x-d.hw),d.y-d.hh,nx(d.x+d.hw),d.y-d.hh,nx(d.x-d.hw),d.y+d.hh,nx(d.x+d.hw),d.y+d.hh};
+                    o->image_quad(o->context,hd_weapon_images[d.slot],q,uv,d.tint);
+                }
             }
         }
         if(editor){
