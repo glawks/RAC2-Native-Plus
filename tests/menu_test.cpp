@@ -1196,6 +1196,25 @@ int main(){
  const auto quick_art=quick_select_shell::artwork();
  for(int row=0;row<6;++row)for(int col=0;col<4;++col)
      assert(quick_art[(140+int(77.6f*row))*gadget_shell::w+84+int(80.7f*col)]==classic_weapons::clear);
+ #ifdef NATIVEPLUS_WITH_PLKSR
+ // dev.92: a finished PLKSR icon is written to the disk cache, so the next
+ // load reads it back instead of running the network again.
+ {
+     runtime_upscaler=nativeplus::icons::Upscaler::glawks_plksr_detail;
+     const unsigned id=runtime_fixture::upgrade_icon;
+     level_now=16;openrac_play_status st{};assert(status_now(st));
+     std::string why;int deferred=0;
+     clear_runtime_icons();runtime_icon_level(st);
+     {const bool ok=ensure_runtime_icon(st,5,30,id,why,deferred);if(ok||deferred!=1){std::cerr<<why<<" level="<<st.level<<"\n";for(auto& l:logs)if(l.find("Runtime HUD")!=std::string::npos)std::cerr<<l<<"\n";}assert(!ok&&deferred==1);}
+     for(int i=0;i<2000&&!plksr_job->done.load();++i)std::this_thread::sleep_for(std::chrono::milliseconds(5));
+     assert(plksr_job->done.load());
+     // No Potrace here: give the finished job a result so the save path runs.
+     if(!plksr_job->result){nativeplus::icons::Image im;im.w=im.h=256;im.rgba.assign(256*256*4,255);for(int p=0;p<256*256;++p){const int x=p%256,y=p/256;im.rgba[4*p+3]=(x>32&&x<96&&y>32&&y<96)?255:0;}plksr_job->result=im;}
+     {const bool ok=ensure_runtime_icon(st,5,30,id,why,deferred);if(!ok||why.find("disk saved")==std::string::npos)std::cerr<<why<<"\n";assert(ok&&why.find("disk saved")!=std::string::npos);}
+     clear_runtime_icons();
+     assert(ensure_runtime_icon(st,5,30,id,why,deferred)&&deferred==0&&why.find("disk hit")!=std::string::npos&&!plksr_job);
+ }
+ #endif
  openrac_mod_unload();
  munmap(ram,0x100000000ULL);
  std::cout<<"Mock menu integration tests passed\n";

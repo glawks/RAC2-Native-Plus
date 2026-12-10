@@ -45,7 +45,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.92";
+constexpr char version[] = "0.1.0-dev.93";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1079,7 +1079,11 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
                 path.clear();
             }
             if(!generated){why+=" mask rejected";return false;}
-            try{if(!path.empty()&&write_mask(path,*generated))why+=" disk saved";else if(!path.empty())why+=" disk save failed";}catch(const std::exception&){why+=" disk save failed";}
+        }
+        // Save every fresh result, PLKSR ones included (dev.88-91 kept PLKSR
+        // icons only in memory, so they were regenerated on every load).
+        if(!disk_hit&&!path.empty()){
+            try{why+=write_mask(path,*generated)?" disk saved":" disk save failed";}catch(const std::exception&){why+=" disk save failed";}
         }
         why+=runtime_outline?" outline":" filled";
         why+=" ";why+=upscaler_name(runtime_upscaler);if(is_glawks(runtime_upscaler))why+=" "+variant;
