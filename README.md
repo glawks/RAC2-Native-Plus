@@ -1,10 +1,10 @@
-# RAC2 Native+ 0.1.0-dev.90
+# RAC2 Native+ 0.1.0-dev.91
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
 ## dev.90 - Upscaled icons on Gadgets, Items and Quick Select
 
-With upscaled weapon icons on, the Gadgets, Items and Quick Select grids also use the generated icons (same method and cache; generated after the weapons on first run). A page switches to them only when every icon it shows is ready, otherwise it stays native. The Quick Select wheel's eight icons are still native.
+With upscaled weapon icons on, the Gadgets, Items and Quick Select grids also use the generated icons (same method and cache; generated after the weapons on first run). A page switches to them only when every icon it shows is ready, otherwise it stays native. dev.91 centres them in their cells and also replaces the Quick Select wheel's eight icons.
 
 ## dev.88 - Glawks Adaptive v3 (PLKSR + Detail)
 
