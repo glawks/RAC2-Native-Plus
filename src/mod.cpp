@@ -26,6 +26,8 @@
 #include <utility>
 #include <vector>
 #include <initializer_list>
+#include <memory>
+#include <thread>
 #include "classic_weapons.h"
 #include "beta_menu.h"
 #include "pause_row.h"
@@ -36,10 +38,14 @@
 #include "rac2_disc_icons.hpp"
 #include "runtime_icon_cache.hpp"
 #include "glawks_trace.hpp"
+#ifdef NATIVEPLUS_WITH_PLKSR
+// src/plksr_weights.cpp: the converted PLKSR-Rep weights embedded in the DLL.
+bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
+#endif
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.87";
+constexpr char version[] = "0.1.0-dev.88";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -83,6 +89,59 @@ nativeplus::icons::Upscaler runtime_upscaler=nativeplus::icons::Upscaler::glawks
 // These are item numbers, NOT HUD icon IDs; read the active record for the latter.
 constexpr std::array<int,24> preload_items{{30,42,22,24,23,41,26,45,31,29,37,27,28,25,32,16,18,12,53,14,17,43,44,9}};
 constexpr unsigned preload_batch=4;
+// Icon Lab 0.13 PLKSR + Detail runs on one worker thread, one icon at a time
+// (about a second per icon on a CPU; cached on disk afterwards). The worker
+// only sees a copy of the decoded source icon: no guest memory, files or
+// overlay calls. The game thread starts it, polls it from preload and
+// uploads the result; level changes and unload cancel and join it.
+struct PlksrJob {
+    std::atomic<bool> done{false},cancel{false};
+    nativeplus::icons::Image source;bool outline=false;int threads=1;
+    std::shared_ptr<const nativeplus::plksr::Network> net;
+    std::optional<nativeplus::icons::Image> result;std::string error;double load_ms=0,run_ms=0;
+};
+std::shared_ptr<PlksrJob> plksr_job;
+std::thread plksr_thread;
+int plksr_slot=-1,plksr_item=-1;unsigned plksr_icon=0;
+std::shared_ptr<const nativeplus::plksr::Network> plksr_net;
+bool plksr_failed=false; // weights missing or invalid: use xBRZ Detail for the session
+bool plksr_available(){
+#ifdef NATIVEPLUS_WITH_PLKSR
+    return !plksr_failed;
+#else
+    return false;
+#endif
+}
+void stop_plksr(){
+    if(plksr_job)plksr_job->cancel=true;
+    if(plksr_thread.joinable())plksr_thread.join();
+    plksr_job.reset();plksr_slot=plksr_item=-1;plksr_icon=0;
+}
+void run_plksr(std::shared_ptr<PlksrJob> job){
+    using clock=std::chrono::steady_clock;
+    try{
+        if(!job->net){
+#ifdef NATIVEPLUS_WITH_PLKSR
+            const auto t0=clock::now();const unsigned char* data=nullptr;std::size_t size=0;
+            if(nativeplus_plksr_weights(&data,&size)){
+                auto net=nativeplus::plksr::parse(data,size,job->error);
+                if(net)job->net=std::make_shared<const nativeplus::plksr::Network>(std::move(*net));
+            }else job->error="embedded weights not found";
+            job->load_ms=std::chrono::duration<double,std::milli>(clock::now()-t0).count();
+#else
+            job->error="not compiled in";
+#endif
+        }
+        if(job->net){
+            const auto t0=clock::now();
+            job->result=nativeplus::icons::generate_plksr_detail(*job->net,job->source,job->outline,job->threads,&job->cancel);
+            job->run_ms=std::chrono::duration<double,std::milli>(clock::now()-t0).count();
+            if(!job->result&&job->error.empty())job->error=job->cancel?"cancelled":"mask or trace rejected";
+        }
+    }catch(const std::exception& e){job->result.reset();job->error=e.what();}
+    catch(...){job->result.reset();job->error="unknown exception";}
+    job->done.store(true,std::memory_order_release);
+}
 
 // Native grid uses guest coordinates rather than normalized screen positions.
 bool hd_grid_calibrated=false;
@@ -903,6 +962,7 @@ int hd_item_slot(int32_t item,std::string* observed=nullptr,unsigned* hud_id=nul
 }
 // Called while holding runtime_icons_mutex. Images are owned by this mod.
 void clear_runtime_icons(){
+    stop_plksr();
     if(api&&api->overlay_image_destroy)for(int image:hd_weapon_images)if(image>0)api->overlay_image_destroy(self,image);
     hd_weapon_images.fill(-1);hd_weapon_items.fill(-1);hd_weapon_ids.fill(0);hd_weapon_tints.fill(0xffffffffu);
     hd_weapon_seen.store(0);runtime_hud.clear();runtime_ready=false;runtime_attempted=false;runtime_preload_complete=false;runtime_level=-1;runtime_loads=0;
@@ -911,7 +971,9 @@ void clear_runtime_icons(){
 void runtime_icon_level(const openrac_play_status& st){
     if(runtime_level!=st.level||runtime_loads!=st.loads){clear_runtime_icons();runtime_level=st.level;runtime_loads=st.loads;}
 }
-bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigned icon_id,std::string& why){
+// deferred: 0 finished (success or not), 1 PLKSR job started, 2 PLKSR job still running.
+bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigned icon_id,std::string& why,int& deferred){
+    deferred=0;
     runtime_icon_level(st);
     const std::string identity="record HUD id="+std::to_string(icon_id)+" frame=0";
     if(hd_weapon_items[slot]==item&&hd_weapon_ids[slot]==icon_id){why=identity+(hd_weapon_images[slot]>0?" cached":" cached rejection");return hd_weapon_images[slot]>0;}
@@ -935,12 +997,47 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
         why+=" source="+std::to_string(original->w)+"x"+std::to_string(original->h);
         using namespace nativeplus::icons;
         std::filesystem::path path;
-        const auto profile=selected_profile(runtime_upscaler,item);
-        const std::string variant=is_glawks(runtime_upscaler)?profile_cache_tag(profile):"";
-        if(api->data_dir){const char* dir=api->data_dir(self);if(dir&&*dir)path=mask_path(std::filesystem::u8path(dir)/"runtime-icons"/"rac2-ntsc",icon_id,*original,runtime_outline,runtime_upscaler,variant);}
+        auto profile=selected_profile(runtime_upscaler,item);
+        // Without PLKSR (not built in, or weights rejected) use xBRZ Detail
+        // under its own g1 key, exactly as Icon Lab's make_adaptive falls back.
+        if(profile==GlawksProfile::plksr_detail&&!plksr_available()){profile=GlawksProfile::detail;why+=" plksr unavailable; xBRZ Detail";}
+        std::string variant=is_glawks(runtime_upscaler)?profile_cache_tag(profile):"";
+        std::filesystem::path cache_root;
+        if(api->data_dir){const char* dir=api->data_dir(self);if(dir&&*dir)cache_root=std::filesystem::u8path(dir)/"runtime-icons"/"rac2-ntsc";}
+        if(!cache_root.empty())path=mask_path(cache_root,icon_id,*original,runtime_outline,runtime_upscaler,variant);
         std::optional<Image> generated;
         try{generated=read_mask(path);}catch(const std::exception&){why+=" cache read failed";}
         const bool disk_hit=bool(generated);
+        if(!generated&&profile==GlawksProfile::plksr_detail){
+            if(plksr_job&&plksr_job->done.load(std::memory_order_acquire)&&plksr_slot==slot&&plksr_item==item&&plksr_icon==icon_id){
+                if(plksr_thread.joinable())plksr_thread.join();
+                auto job=std::move(plksr_job);plksr_job.reset();plksr_slot=plksr_item=-1;plksr_icon=0;
+                if(job->net)plksr_net=job->net;else plksr_failed=true;
+                char timing[160];std::snprintf(timing,sizeof timing," plksr load=%.0fms run=%.0fms threads=%d",job->load_ms,job->run_ms,job->threads);why+=timing;
+                log(job->result?OPENRAC_LOG_INFO:OPENRAC_LOG_WARN,"Native+ PLKSR: item="+std::to_string(item)+" slot="+std::to_string(slot)+timing+(job->result?" ok":" failed: "+job->error));
+                generated=std::move(job->result);
+                if(!generated){
+                    // One icon failed: xBRZ Detail for it, stored under the g1 Detail key.
+                    why+=" plksr rejected; xBRZ Detail";profile=GlawksProfile::detail;variant=profile_cache_tag(profile);
+                    if(!cache_root.empty())path=mask_path(cache_root,icon_id,*original,runtime_outline,runtime_upscaler,variant);
+                    try{generated=read_mask(path);}catch(const std::exception&){}
+                }
+            }else{
+                // Not this slot's finished job: start one when the worker is free, else wait.
+                hd_weapon_items[slot]=-1;hd_weapon_ids[slot]=0;
+                if(plksr_job&&plksr_slot==slot)stop_plksr(); // this slot's icon changed: restart
+                if(!plksr_job){
+                    auto job=std::make_shared<PlksrJob>();
+                    job->source=*original;job->outline=runtime_outline;job->net=plksr_net;
+                    job->threads=std::clamp(int(std::thread::hardware_concurrency())/2-1,1,4);
+                    plksr_job=job;plksr_slot=slot;plksr_item=item;plksr_icon=icon_id;
+                    try{plksr_thread=std::thread(run_plksr,job);}
+                    catch(const std::exception& e){plksr_job.reset();plksr_slot=plksr_item=-1;plksr_failed=true;why+=std::string(" plksr thread failed: ")+e.what();return false;}
+                    deferred=1;why+=" plksr started threads="+std::to_string(job->threads);
+                }else deferred=2;
+                return false;
+            }
+        }
         if(!generated){
             if(is_glawks(runtime_upscaler))generated=generate_glawks(*original,profile,runtime_outline);
             else generated=generate(*original,{256,0.07f,1.1f,runtime_outline,runtime_upscaler});
@@ -974,7 +1071,7 @@ void preload_runtime_icons(){
     if(!guest_range(map,128)||!guest_range(table,0xE0u*128))return;
     std::lock_guard<std::mutex> lock(runtime_icons_mutex);
     const bool outline=api->setting_bool(self,"weapons_icon_outline")!=0;
-    const auto upscaler=api->setting_int?static_cast<nativeplus::icons::Upscaler>(std::clamp<int64_t>(api->setting_int(self,"weapons_icon_upscaler"),0,7)):nativeplus::icons::Upscaler::glawks_adaptive;
+    const auto upscaler=api->setting_int?static_cast<nativeplus::icons::Upscaler>(std::clamp<int64_t>(api->setting_int(self,"weapons_icon_upscaler"),0,8)):nativeplus::icons::Upscaler::glawks_adaptive;
     if(outline!=runtime_outline||upscaler!=runtime_upscaler){clear_runtime_icons();runtime_outline=outline;runtime_upscaler=upscaler;log(OPENRAC_LOG_INFO,std::string("Native+ Runtime generator: ")+nativeplus::icons::upscaler_name(upscaler));}
     runtime_icon_level(st);
     unsigned processed=0;bool pending=false;
@@ -985,10 +1082,17 @@ void preload_runtime_icons(){
             if(read_word(record+8))icon_id=unsigned(api->memory[record+0x3c])|(unsigned(api->memory[record+0x3d])<<8);
         }
         if(hd_weapon_items[slot]==item&&hd_weapon_ids[slot]==icon_id)continue;
+        // While PLKSR works, only poll its own slot: at most one PLKSR icon
+        // per tick, and no other generation competing with the worker.
+        if(plksr_job&&plksr_slot!=slot){pending=true;continue;}
         if(processed==preload_batch){pending=true;continue;}
-        ++processed;std::string why;
-        ensure_runtime_icon(st,item,slot,icon_id,why);
+        std::string why;int deferred=0;
+        ensure_runtime_icon(st,item,slot,icon_id,why,deferred);
+        if(deferred)pending=true;
+        if(deferred==2)continue; // still running: no log spam, no batch slot used
+        ++processed;
         log(OPENRAC_LOG_INFO,"Native+ Runtime preload: item="+std::to_string(item)+" slot="+std::to_string(slot)+" "+why);
+        if(deferred==1)break; // started PLKSR this tick: nothing else this tick
     }
     if(!pending&&!runtime_preload_complete){
         const auto ready=std::count_if(hd_weapon_images.begin(),hd_weapon_images.end(),[](int image){return image>0;});
@@ -3445,7 +3549,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
         create_default_art();
         {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();}
         reset_hd_grid();hd_weapon_icons=false;
-        log(OPENRAC_LOG_INFO,"Native+ runtime weapon icons: gameplay preload; persistent mask cache; Glawks Adaptive default; filled; xBRZ/native fallback");
+        log(OPENRAC_LOG_INFO,std::string("Native+ runtime weapon icons: gameplay preload; persistent mask cache; Glawks Adaptive v3 default; filled; PLKSR ")+(plksr_available()?"built in (worker thread)":"not built in; xBRZ Detail")+"; xBRZ/native fallback");
         create_classic_images();log(OPENRAC_LOG_INFO,std::string("Native+ Classic weapon masks: ")+(classic_ready()?"ready":"unavailable; native fallback"));
         font_images[0]=create_font(npfonts::oxanium);font_images[1]=create_font(npfonts::rajdhani);
         log(OPENRAC_LOG_INFO,"Native+ font textures: Oxanium="+std::to_string(font_images[0])+" Rajdhani="+std::to_string(font_images[1])+" (negative = Pixel fallback)");
@@ -3490,7 +3594,7 @@ OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(!api||!self)return;
     restore_options();restore_panels();
     if(api->overlay_image_destroy){for(int image:{font_images[0],font_images[1]})if(image>0)api->overlay_image_destroy(self,image);for(int image:classic_images)if(image>0)api->overlay_image_destroy(self,image);}
-    {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();}
+    {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();plksr_net.reset();}
     reset_hd_grid();hd_weapon_icons=false;
     for(auto& image:quick_select_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     for(auto& image:items_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}

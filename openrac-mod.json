@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.87",
+  "version": "0.1.0-dev.88",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -135,8 +135,8 @@
       "type": "int",
       "default": 3,
       "min": 0,
-      "max": 7,
-      "description": "0 Bicubic, 1 xBRZ, 2 Hybrid, 3 Glawks Adaptive, 4 Standard, 5 Detail, 6 Thin, 7 Precision. Return to gameplay to apply.",
+      "max": 8,
+      "description": "0 Bicubic, 1 xBRZ, 2 Hybrid, 3 Glawks Adaptive (v3: PLKSR + Detail, Blitz/Visibomb Standard), 4 Standard, 5 Detail, 6 Thin, 7 Precision, 8 PLKSR + Detail. Return to gameplay to apply.",
       "section": "Weapon icons"
     },
     {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 glawks
 #pragma once
 #include "native_icon.hpp"
+#include "plksr_rep.hpp"
 #include <memory>
 #include <string>
 #ifdef NATIVEPLUS_WITH_POTRACE
@@ -11,47 +12,34 @@ namespace nativeplus::icons {
 // Icon Lab 0.12 profiles. Radii refer to a 128-pixel mask; stroke is in
 // working-mask pixels (256px for xBRZ). The port uses native Gaussian and
 // supersampled vector rasterisation, not Pillow / the Potrace PGM backend.
-enum class GlawksProfile { standard, detail, thin, precision, clank_zapper, miniturret_glove, hoverbomb_gun, zodiac };
+// plksr_detail (Icon Lab 0.13) traces a PLKSR-Rep mask with Detail settings.
+enum class GlawksProfile { standard, detail, thin, precision, plksr_detail };
+// Adaptive v3 (tools/glawks-adaptive-v3.json): PLKSR + Detail everywhere
+// except Blitz Gun (item 26) and Visibomb Gun (item 14), which stay Standard.
 inline GlawksProfile adaptive_profile(int item) {
-    switch(item){
-    // Dev.66: exact per-weapon Icon Lab settings, Adaptive only.
-    case 9: return GlawksProfile::clank_zapper;
-    case 41: return GlawksProfile::miniturret_glove;
-    case 25: return GlawksProfile::hoverbomb_gun;
-    case 43: return GlawksProfile::zodiac;
-    case 29: case 32: case 16: case 44: return GlawksProfile::precision;
-    case 30: case 22: case 24: case 23: case 45: case 28: case 12: case 17: return GlawksProfile::detail;
-    default:return GlawksProfile::standard;
-    }
+    return item==26||item==14?GlawksProfile::standard:GlawksProfile::plksr_detail;
 }
 inline const char* profile_name(GlawksProfile p){
     switch(p){case GlawksProfile::detail:return "detail";case GlawksProfile::thin:return "thin";case GlawksProfile::precision:return "precision";
-    case GlawksProfile::clank_zapper:return "clank_zapper";
-    case GlawksProfile::miniturret_glove:return "miniturret_glove";
-    case GlawksProfile::hoverbomb_gun:return "hoverbomb_gun";
-    case GlawksProfile::zodiac:return "zodiac";
+    case GlawksProfile::plksr_detail:return "plksr_detail";
     default:return "standard";}
 }
-// Keep the legacy g1 cache identifiers byte-for-byte for untouched profiles.
-// Only the four new overrides use a new tag; the cache file format is unchanged.
+// Keep the g1 cache identifiers byte-for-byte for the xBRZ profiles; PLKSR
+// masks get their own g3 tag so no v2 (dev.66) mask is ever reused.
 inline std::string profile_cache_tag(GlawksProfile p){
-    return std::string(int(p)>=int(GlawksProfile::clank_zapper)?"g2_":"g1_")+profile_name(p);
+    return std::string(p==GlawksProfile::plksr_detail?"g3_":"g1_")+profile_name(p);
 }
-inline bool is_glawks(Upscaler s){return int(s)>=3&&int(s)<=7;}
+inline bool is_glawks(Upscaler s){return int(s)>=3&&int(s)<=8;}
 inline GlawksProfile selected_profile(Upscaler s,int item){
-    return s==Upscaler::glawks_adaptive?adaptive_profile(item):s==Upscaler::glawks_detail?GlawksProfile::detail:s==Upscaler::glawks_thin?GlawksProfile::thin:s==Upscaler::glawks_precision?GlawksProfile::precision:GlawksProfile::standard;
+    return s==Upscaler::glawks_adaptive?adaptive_profile(item):s==Upscaler::glawks_detail?GlawksProfile::detail:s==Upscaler::glawks_thin?GlawksProfile::thin:s==Upscaler::glawks_precision?GlawksProfile::precision:s==Upscaler::glawks_plksr_detail?GlawksProfile::plksr_detail:GlawksProfile::standard;
 }
 struct TraceParams { double blur,close,contrast; int sharpen,threshold,stroke; double alphamax,tolerance; };
 inline TraceParams trace_params(GlawksProfile p){
     switch(p){
-    case GlawksProfile::detail:return {.85,0,1.75,100,112,0,.65,.05};
+    // blur, close, contrast, sharpen %, threshold, stroke, alphamax, tolerance
+    case GlawksProfile::detail:case GlawksProfile::plksr_detail:return {.85,0,1.75,100,112,0,.65,.05};
     case GlawksProfile::thin:return {1.25,.5,2.5,75,112,0,.65,.05};
     case GlawksProfile::precision:return {.60,0,2,100,128,-1,.40,.01};
-    // blur, close, contrast, sharpen %, threshold, stroke, alphamax, tolerance
-    case GlawksProfile::clank_zapper:return {.60,1.0,3.00,200,198,-1,1.34,1.00};
-    case GlawksProfile::miniturret_glove:return {1.05,1.5,1.15,200,182,-1,1.34,1.00};
-    case GlawksProfile::hoverbomb_gun:return {1.10,0,2.65,150,254,0,.05,.03};
-    case GlawksProfile::zodiac:return {.40,0,1.95,0,230,1,.79,.62};
     default:return {1.50,1,1,75,112,0,.65,.05};
     }
 }
@@ -148,10 +136,51 @@ inline std::optional<Image> trace_mask(const Image& source,GlawksProfile profile
 }
 #endif
 inline std::optional<Image> generate_glawks(const Image& src,GlawksProfile profile,bool outline){
+    if(profile==GlawksProfile::plksr_detail)profile=GlawksProfile::detail; // xBRZ source for the same preset
 #if defined(NATIVEPLUS_WITH_POTRACE) && defined(NATIVEPLUS_WITH_XBRZ)
     auto raw=generate(src,{256,.10f,1.f,false,Upscaler::xbrz});
     if(raw)return trace_mask(*raw,profile,outline);
 #endif
     return {};
+}
+// Pillow Image.resize(..., BICUBIC) for 8-bit greyscale enlargement: Keys
+// a=-0.5, support 2, window clipped at the edges and renormalised,
+// horizontal pass to 8 bits first, then vertical (Pillow's order).
+inline std::vector<Byte> bicubic_pil(const std::vector<Byte>& a,int w,int h,int ow,int oh){
+    auto kernel=[](double x){x=std::abs(x);constexpr double A=-.5;return x<1?((A+2)*x-(A+3))*x*x+1:x<2?(((x-5)*x+8)*x-4)*A:0.;};
+    struct Tap{int first;std::vector<double> k;};
+    auto taps=[&](int in,int out){std::vector<Tap> t(out);const double scale=double(in)/out,support=2*std::max(1.,scale),ss=1/std::max(1.,scale);
+        for(int o=0;o<out;++o){const double centre=(o+.5)*scale;int lo=std::max(0,int(centre-support+.5)),hi=std::min(in,int(centre+support+.5));
+            std::vector<double> k;double sum=0;for(int x=lo;x<hi;++x){double v=kernel((x-centre+.5)*ss);k.push_back(v);sum+=v;}
+            if(sum!=0)for(auto& v:k)v/=sum;t[o]={lo,std::move(k)};}
+        return t;};
+    // Pillow rounds coefficients to 22 fractional bits and accumulates in integers.
+    auto apply=[](const Tap& t,auto at){long long acc=1ll<<21;for(std::size_t i=0;i<t.k.size();++i)acc+=std::llround(t.k[i]*(1<<22))*at(t.first+int(i));return Byte(std::clamp<long long>(acc>>22,0,255));};
+    const auto tx=taps(w,ow),ty=taps(h,oh);std::vector<Byte> mid(std::size_t(ow)*h),out(std::size_t(ow)*oh);
+    for(int y=0;y<h;++y)for(int x=0;x<ow;++x)mid[std::size_t(y)*ow+x]=apply(tx[x],[&](int i){return int(a[std::size_t(y)*w+i]);});
+    for(int y=0;y<oh;++y)for(int x=0;x<ow;++x)out[std::size_t(y)*ow+x]=apply(ty[y],[&](int i){return int(mid[std::size_t(i)*ow+x]);});
+    return out;
+}
+// Icon Lab 0.13 "PLKSR + Glawks Detail": neutral mask at native size ->
+// PLKSR-Rep 4x -> Pillow bicubic 2x (256px for a 32px icon, the size the
+// Glawks presets were tuned on) -> Potrace with the Detail preset. Returns
+// nothing on any failure; the caller falls back to xBRZ Detail.
+inline std::optional<std::vector<Byte>> plksr_source(const plksr::Network& net,const Image& src,int& w,int& h,int threads=1,const std::atomic<bool>* cancel=nullptr){
+    auto m=mask(src);if(!m||src.w>64||src.h>64)return {};
+    std::vector<Byte> grey(m->size());for(std::size_t i=0;i<grey.size();++i)grey[i]=quantize((*m)[i]);
+    auto up=plksr::upscale_mask(net,grey,src.w,src.h,threads,cancel);if(!up)return {};
+    const int uw=src.w*net.scale,uh=src.h*net.scale;w=uw*2;h=uh*2;
+    if(w>512||h>512)return {};
+    return bicubic_pil(*up,uw,uh,w,h);
+}
+inline std::optional<Image> generate_plksr_detail(const plksr::Network& net,const Image& src,bool outline,int threads=1,const std::atomic<bool>* cancel=nullptr){
+#ifdef NATIVEPLUS_WITH_POTRACE
+    int w=0,h=0;auto a=plksr_source(net,src,w,h,threads,cancel);if(!a)return {};
+    Image im{w,h,std::vector<Byte>(std::size_t(w)*h*4,255)};
+    for(std::size_t i=0;i<a->size();++i)im.rgba[4*i+3]=(*a)[i];
+    return trace_mask(im,GlawksProfile::detail,outline);
+#else
+    (void)net;(void)src;(void)outline;(void)threads;(void)cancel;return {};
+#endif
 }
 }

@@ -18,9 +18,9 @@ namespace nativeplus::icons {
 using Byte = std::uint8_t;
 struct Image { int w=0, h=0; std::vector<Byte> rgba; };
 struct View { const Byte* data=nullptr; std::size_t size=0; };
-enum class Upscaler { bicubic=0, xbrz=1, hybrid=2, glawks_adaptive=3, glawks_standard=4, glawks_detail=5, glawks_thin=6, glawks_precision=7 };
+enum class Upscaler { bicubic=0, xbrz=1, hybrid=2, glawks_adaptive=3, glawks_standard=4, glawks_detail=5, glawks_thin=6, glawks_precision=7, glawks_plksr_detail=8 };
 inline const char* upscaler_name(Upscaler value) {
-    switch(value){case Upscaler::xbrz:return "xbrz";case Upscaler::hybrid:return "hybrid";case Upscaler::glawks_adaptive:return "glawks_adaptive";case Upscaler::glawks_standard:return "glawks_standard";case Upscaler::glawks_detail:return "glawks_detail";case Upscaler::glawks_thin:return "glawks_thin";case Upscaler::glawks_precision:return "glawks_precision";default:return "bicubic";}
+    switch(value){case Upscaler::xbrz:return "xbrz";case Upscaler::hybrid:return "hybrid";case Upscaler::glawks_adaptive:return "glawks_adaptive";case Upscaler::glawks_standard:return "glawks_standard";case Upscaler::glawks_detail:return "glawks_detail";case Upscaler::glawks_thin:return "glawks_thin";case Upscaler::glawks_precision:return "glawks_precision";case Upscaler::glawks_plksr_detail:return "glawks_plksr_detail";default:return "bicubic";}
 }
 struct Options { int size=256; float padding=0.10f; float contrast=1.0f; bool outline=false; Upscaler upscaler=Upscaler::bicubic; };
 inline bool valid(const Image& im) { return im.w>0 && im.h>0 && im.w<=1024 && im.h<=1024 && im.rgba.size()==std::size_t(im.w)*im.h*4; }
