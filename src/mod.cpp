@@ -1336,7 +1336,7 @@ bool native_grid_hit(const NativeLayout& layout,uint32_t obj,float hx,float hy,i
 // pointer and draws the same words in its own font. Names the game asks for
 // every draw are blanked in equipment_text_lookup. The counters on Items are
 // rewritten every draw, so they are hidden through their visibility value.
-// Positions are traced from Tom's 16:9 captures (overlay reference units).
+// Positions are traced from glawks's 16:9 captures (overlay reference units).
 enum EditorKind { editor_centre=0, editor_prompt_equip=1, editor_prompt_exit=2 };
 struct EditorLabelSpec{uint32_t offset;float x,y,size,maxw;int kind;const char* word;};
 const std::vector<EditorLabelSpec>& editor_labels(View view){
@@ -1426,7 +1426,7 @@ void apply_item_description(uint32_t source,Snapshot& next){
     const auto flags=read_word(widget+0x30);
     const auto x=int32_t(read_word(widget+0x18)),y=int32_t(read_word(widget+0x1c)),w=int32_t(read_word(widget+0x20)),h=int32_t(read_word(widget+0x24));
     // On the pause pages the label's window starts at the panel centre
-    // (originX = centre x + 1, originY = centre y; Tom's dev.86 log: rect
+    // (originX = centre x + 1, originY = centre y; glawks's dev.86 log: rect
     // -68,156,200,150 is the box at 33..229 x 231..381 in HUD units).
     const int32_t cx=x+w/2,cy=y+h/2;
     if(!(flags&4u)||w<16||w>512||h<8||h>416||cx<0||cx+w-3>512||cy<0||cy+h>448){

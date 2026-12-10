@@ -1,6 +1,6 @@
 # Native+ dev67 — Claude / developer starting brief
 
-**Maintainer:** Tom (glawks) | **Date:** 5 December 2026
+**Maintainer:** glawks (glawks) | **Date:** 5 December 2026
 **Baseline:** 0.1.0-dev.66, RAC2 NTSC-U, OpenRAC Mod SDK 1.42.0
 
 Read this file first, then NativePlus-Developer-Handover.md (the unchanged 4 December technical handbook), NativePlus-Menu-Regression.md and the supplied source ZIP. This brief supersedes older roadmap priorities and design instructions, not verified historical facts. Treat source and current upstream interfaces as authoritative.
@@ -40,13 +40,13 @@ Audit all settings in manifest, in-game UI, persistence and implementation. Clas
 
 ## ForgeDock build environment
 
-ForgeDock is Tom's local Windows x64 build manager, not a Native+ dependency. It imports complete source ZIP archives into a project workspace and runs their build entry point. Tom uses Windows 11 x64, MSVC/LLVM and CMake; ForgeDock can use Ninja on other projects. For Native+ specifically, the existing build.cmd/build.ps1, CMake configuration, SDK lock and packaging are the source of truth. Preserve those scripts, dependency pinning, manifest and output structure. The dev66 handbook explains the exact commands, SDK lookup, xBRZ/Potrace/font dependencies and packaging. Do not replace the build system or install ForgeDock. Supply a fully buildable source ZIP, not just a DLL or isolated replacement files. Keep version strings, manifest and package names consistent. If updating SDK, justify and test against the actual new API.
+ForgeDock is glawks's local Windows x64 build manager, not a Native+ dependency. It imports complete source ZIP archives into a project workspace and runs their build entry point. glawks uses Windows 11 x64, MSVC/LLVM and CMake; ForgeDock can use Ninja on other projects. For Native+ specifically, the existing build.cmd/build.ps1, CMake configuration, SDK lock and packaging are the source of truth. Preserve those scripts, dependency pinning, manifest and output structure. The dev66 handbook explains the exact commands, SDK lookup, xBRZ/Potrace/font dependencies and packaging. Do not replace the build system or install ForgeDock. Supply a fully buildable source ZIP, not just a DLL or isolated replacement files. Keep version strings, manifest and package names consistent. If updating SDK, justify and test against the actual new API.
 
-Tom will build and test on his Ryzen 9 7950X3D / RTX 4090 / 64 GB system. Local tests, actual linked-dependency tests, Windows compilation and in-game checks are distinct; clearly report which were performed. Future public releases require verified platform matrix builds and attestation for OpenRAC Mods. This task does not authorize public release, pushing, tagging or upstream changes.
+glawks will build and test on his Ryzen 9 7950X3D / RTX 4090 / 64 GB system. Local tests, actual linked-dependency tests, Windows compilation and in-game checks are distinct; clearly report which were performed. Future public releases require verified platform matrix builds and attestation for OpenRAC Mods. This task does not authorize public release, pushing, tagging or upstream changes.
 
 ## Acceptance
 
-Every current Options entry can be opened, used and exited with controller, keyboard and mouse as supported by native game/port; no invisible pages, wrong selections or duplicate confirmations. Native and enhanced modes preserve behavior. Unknown/reordered/added entries fail safely. Verify transitions across planets, repeated open/back, different saves and aspect ratios, settings persistence and existing icon functionality. See regression notes and the full historical test matrix. Tom's live tests are required before declaring the fix verified.
+Every current Options entry can be opened, used and exited with controller, keyboard and mouse as supported by native game/port; no invisible pages, wrong selections or duplicate confirmations. Native and enhanced modes preserve behavior. Unknown/reordered/added entries fail safely. Verify transitions across planets, repeated open/back, different saves and aspect ratios, settings persistence and existing icon functionality. See regression notes and the full historical test matrix. glawks's live tests are required before declaring the fix verified.
 
 ## Handover discipline
 
