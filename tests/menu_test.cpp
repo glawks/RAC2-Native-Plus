@@ -1069,14 +1069,14 @@ int main(){
      // and its text (colour codes kept) goes to the Native+ overlay.
      constexpr uint32_t dw=0x00579000;
      put(ip+0xec+6*4,dw);put(ip+0xec+7*4,dw);put(dw,0x002CD878u);put(dw+4,0x002CC6B0u);put(dw+0x10,0);
-     put(dw+0x18,340);put(dw+0x1c,250);put(dw+0x20,120);put(dw+0x24,40);put(dw+0x30,4|1);put(dw+0x34,0x3200);
+     put(dw+0x18,uint32_t(-68));put(dw+0x1c,156);put(dw+0x20,200);put(dw+0x24,150);put(dw+0x30,4|1);put(dw+0x34,0x3200);
      put(0x001AA450u+6*4,1);put(0x001AB984u,14);put(0x001A89B0u+4,0x8020A0F0u);
      const char desc[]="Lets you \x09Hover\x08 over gaps.\x01Second line of the text that runs on and on past the box.";
      std::memcpy(ram+0x00611000,desc,sizeof desc);
      frame_cb(nullptr);
      assert(get(dw+0x10)==4u);
      assert(snapshot.description.on&&snapshot.description.text==desc&&snapshot.description.id==0x3200&&snapshot.description.centre_x&&!snapshot.description.centre_y);
-     assert(snapshot.description.x==340.f&&snapshot.description.h==40.f&&snapshot.description.line==14.f);
+     assert(snapshot.description.x==32.f&&snapshot.description.y==231.f&&snapshot.description.h==150.f&&snapshot.description.line==14.f);
      assert(snapshot.description.colours[1]==0xF0A020FFu);
      drawn_text.clear();overlay_callback(nullptr,&o);
      assert(std::find(drawn_text.begin(),drawn_text.end(),"H")!=drawn_text.end());

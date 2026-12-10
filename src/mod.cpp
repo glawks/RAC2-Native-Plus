@@ -39,7 +39,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.86";
+constexpr char version[] = "0.1.0-dev.87";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1275,7 +1275,7 @@ void restore_item_description(){
            read_word(d.widget)==d.update&&read_word(d.widget+4)==d.draw)
             write_word(d.widget+0x10,read_word(d.widget+0x10)&~hidden_bit);
     }
-    d={};item_description_sample.clear();
+    d={};
 }
 // A boot function: fixed address, or the same function by its symbol.
 bool native_function(uint32_t address,uint32_t native,const char* name){
@@ -1321,7 +1321,11 @@ void apply_item_description(uint32_t source,Snapshot& next){
     if(d.widget&&(d.widget!=widget||d.level!=st.level||d.loads!=st.loads))restore_item_description();
     const auto flags=read_word(widget+0x30);
     const auto x=int32_t(read_word(widget+0x18)),y=int32_t(read_word(widget+0x1c)),w=int32_t(read_word(widget+0x20)),h=int32_t(read_word(widget+0x24));
-    if(!(flags&4u)||w<16||w>512||h<8||h>448||x<-64||x>512||y<-64||y>448){
+    // On the pause pages the label's window starts at the panel centre
+    // (originX = centre x + 1, originY = centre y; Tom's dev.86 log: rect
+    // -68,156,200,150 is the box at 33..229 x 231..381 in HUD units).
+    const int32_t cx=x+w/2,cy=y+h/2;
+    if(!(flags&4u)||w<16||w>512||h<8||h>416||cx<0||cx+w-3>512||cy<0||cy+h>448){
         restore_item_description();
         description_log("native (flags="+std::to_string(flags)+" rect="+std::to_string(x)+","+std::to_string(y)+","+std::to_string(w)+","+std::to_string(h)+")");return;
     }
@@ -1333,7 +1337,7 @@ void apply_item_description(uint32_t source,Snapshot& next){
     if(guest_range(enabled,4)&&!read_word(enabled)){description_log("panel off");return;}
     const auto id=read_word(widget+0x34);
     DescriptionDraw out;
-    out.id=id;out.x=float(x);out.y=float(y);out.w=float(w);out.h=float(h);
+    out.id=id;out.x=float(cx);out.y=float(cy);out.w=float(w);out.h=float(h);
     out.centre_x=(flags&1u)!=0;out.centre_y=(flags&2u)!=0;
     const auto line_addr=api->relocate_data(0x001AB984u);
     const auto line=guest_range(line_addr,4)?int32_t(read_word(line_addr)):0;
@@ -3116,15 +3120,19 @@ void draw(void*,const openrac_overlay* o) {
             if(s.view==View::items&&d.on&&!d.text.empty()&&equipment_page_current(s.equipment_source)){
                 // Panel units are the game's 512 x 448 picture; across, the
                 // 4:3 picture sits at 64 + 0.75x as the HUD does.
+                // HUD units (512 x 416) as on the equipment grids: across
+                // 64 + 0.75x, down y * 448/416. d.x, d.y is the text window's
+                // top left (the native anchor); it ends 3 short on the right.
                 const auto X=[&](float px){return nx(64.f+.75f*px);};
-                const float l=X(d.x+3.f),r=X(d.x+d.w-3.f),top=d.y+2.f,bottom=d.y+d.h-2.f;
-                const float size=d.line,pitch=d.line;
+                const auto Y=[&](float py){return py*448.f/416.f;};
+                const float l=X(d.x),r=X(d.x+d.w-3.f),top=Y(d.y),bottom=Y(d.y+d.h);
+                const float pitch=Y(d.line),size=pitch*1.1f;
                 const auto lines=p.wrap_game_text(d.text,size,r-l);
                 const float total=pitch*static_cast<float>(lines.size()),cycle=total+3.f*pitch;
                 const auto now=std::chrono::steady_clock::now();
                 if(description_scroll.id!=d.id||description_scroll.text!=d.text)description_scroll={d.id,d.text,now};
-                float y0=d.centre_y?d.y+(d.h-total)*.5f:top;
-                const bool scroll=total+4.f>=d.h;
+                float y0=d.centre_y?(top+bottom-total)*.5f:top;
+                const bool scroll=total+Y(4.f)>=bottom-top;
                 if(scroll){
                     // Native speed: 3/16 px a frame at 60 frames a second,
                     // after a short hold so the first line can be read.
