@@ -39,7 +39,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.85";
+constexpr char version[] = "0.1.0-dev.86";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1263,6 +1263,7 @@ constexpr uint32_t description_draw_fn=0x002CC6B0u,description_update_fn=0x002CD
 struct ItemDescription{uint32_t widget=0,update=0,draw=0,loads=0;int level=-1;bool hid=false;};
 ItemDescription item_description;
 std::string item_description_sample;
+uint32_t description_survey_source=0;
 void description_log(const std::string& sample){
     if(sample!=item_description_sample){item_description_sample=sample;log(OPENRAC_LOG_INFO,"Native+ Items description: "+sample);}
 }
@@ -1278,13 +1279,11 @@ void restore_item_description(){
 }
 // A boot function: fixed address, or the same function by its symbol.
 bool native_function(uint32_t address,uint32_t native,const char* name){
-    if(!api->function_at||!guest_range(address,4))return false;
-    const auto at=api->function_at(address);
-    if(!at)return false;
     if(address==native)return true;
-    if(!api->function)return false;
+    if(!api->function_at||!api->function||!guest_range(address,4))return false;
+    const auto at=api->function_at(address);
     const auto f=api->function(name);
-    return f&&at==f;
+    return at&&f&&at==f;
 }
 // The game's bytes as they are, control codes included.
 std::string raw_game_text(uint32_t a,size_t cap){
@@ -1303,13 +1302,22 @@ void apply_item_description(uint32_t source,Snapshot& next){
     openrac_play_status st{};
     if(!status_now(st)||!original_text_lookup||!api->relocate_data){restore_item_description();return;}
     auto& d=item_description;
-    uint32_t widget=0;int slot=-1;unsigned found=0;
+    // Every text label on the page shares the draw function; the description
+    // is the one fed by menu_set_object_panel_pointer, else the only text-id
+    // label (+0x30 & 4) among them.
+    std::vector<std::pair<uint32_t,int>> labels;
+    const bool survey=description_survey_source!=source;description_survey_source=source;
     for(unsigned i=0;i<14;++i){
         const auto w=read_word(source+0xec+4*i);
-        if(!guest_range(w,0x48)||w==widget)continue;
-        if(native_function(read_word(w),description_update_fn,"func_002CD878")&&native_function(read_word(w+4),description_draw_fn,"func_002CC6B0")){widget=w;slot=int(i);++found;}
+        if(!guest_range(w,0x48))continue;
+        if(survey)log(OPENRAC_LOG_INFO,"Native+ Items panel slot="+std::to_string(i)+" widget="+std::to_string(w)+" w0="+std::to_string(read_word(w))+" w4="+std::to_string(read_word(w+4))+" w8="+std::to_string(read_word(w+8))+" wc="+std::to_string(read_word(w+0xc))+" flags="+std::to_string(read_word(w+0x10))+" rect="+std::to_string(int32_t(read_word(w+0x18)))+","+std::to_string(int32_t(read_word(w+0x1c)))+","+std::to_string(int32_t(read_word(w+0x20)))+","+std::to_string(int32_t(read_word(w+0x24)))+" label="+std::to_string(read_word(w+0x30))+" data="+std::to_string(read_word(w+0x34)));
+        if(std::any_of(labels.begin(),labels.end(),[&](const std::pair<uint32_t,int>& l){return l.first==w;}))continue;
+        if(native_function(read_word(w+4),description_draw_fn,"func_002CC6B0"))labels.push_back({w,int(i)});
     }
-    if(found!=1){restore_item_description();description_log("native (panels="+std::to_string(found)+")");return;}
+    uint32_t widget=0;int slot=-1;unsigned found=0;
+    for(const auto& l:labels)if(native_function(read_word(l.first),description_update_fn,"func_002CD878")){widget=l.first;slot=l.second;++found;}
+    if(found==0)for(const auto& l:labels)if(read_word(l.first+0x30)&4u){widget=l.first;slot=l.second;++found;}
+    if(found!=1){restore_item_description();description_log("native (labels="+std::to_string(labels.size())+" matches="+std::to_string(found)+")");return;}
     if(d.widget&&(d.widget!=widget||d.level!=st.level||d.loads!=st.loads))restore_item_description();
     const auto flags=read_word(widget+0x30);
     const auto x=int32_t(read_word(widget+0x18)),y=int32_t(read_word(widget+0x1c)),w=int32_t(read_word(widget+0x20)),h=int32_t(read_word(widget+0x24));
