@@ -1295,11 +1295,8 @@ void apply_editor_text(View view,uint32_t obj,Snapshot& next){
     // Names blanked by the text hook. Show them only where the game drew
     // the blank this frame.
     if(view==View::quick_select){
-        // Each of the two grids clears this label's visibility before it
-        // draws, so the flag is unreliable here: show the name while the
-        // selected item is still the one it was captured for.
-        const auto selected=read_word(obj+0x820);
-        if(!e.name.empty()&&selected&&selected==e.name_item&&read_word(obj+0x870+0x40)==blank_text)next.editor_texts.push_back({255.2f,405.f,20,0,editor_centre,e.name});
+        // Shown exactly when the game shows it: the gadget group draws no name.
+        if(!e.name.empty()&&read_word(obj+0x870+0x40)==blank_text&&label_shown(obj+0x870))next.editor_texts.push_back({255.2f,405.f,20,0,editor_centre,e.name});
     }else{
         if(!e.name.empty()&&read_word(obj+0x210+0x40)==blank_text&&label_shown(obj+0x210))next.editor_texts.push_back({163.8f,235.f,20,0,editor_centre,e.name});
         if(!e.panel.empty()&&read_word(obj+0x2e0+0x40)==blank_text&&label_shown(obj+0x2e0))next.editor_texts.push_back({380.7f,294.7f,18,0,editor_centre,e.panel});

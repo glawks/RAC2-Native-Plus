@@ -1104,7 +1104,7 @@ int main(){
      drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
      // The selected item's name is blanked in the lookup and drawn by Native+.
      ram[0x00139568+17]=3;put(qo+0x820,17);put(qo+0x870,qt+0x700);put(qt+0x700,float_bits(1.f));put(qo+0x870+0x10,qt+0x710);put(qt+0x710,float_bits(1.f));
-     put(qo+0x870+0x40,uint32_t(lookup_cb(0x3010)));assert(get(qo+0x870+0x40)==fake_blank);frame_cb(nullptr);assert(has("Swingshot")&&snapshot.typeface==overlay_typeface);put(qt+0x710,0);frame_cb(nullptr);assert(has("Swingshot"));put(qo+0x820,18);frame_cb(nullptr);assert(!has("Swingshot"));put(qo+0x820,17);
+     put(qo+0x870+0x40,uint32_t(lookup_cb(0x3010)));assert(get(qo+0x870+0x40)==fake_blank);frame_cb(nullptr);assert(has("Swingshot")&&snapshot.typeface==overlay_typeface);put(qt+0x710,0);frame_cb(nullptr);assert(!has("Swingshot"));put(qt+0x710,float_bits(1.f));
      // Mouse over the grid cell at column 2, row 3.
      input_state.pointer_inside=1;input_state.mouse_dy=1;input_state.mouse_pressed=0;
      input_state.pointer_x=(54.f*2-200+250)/512.f;input_state.pointer_y=(45.f*3-130+207)/416.f;++input_state.tick;press(0);
