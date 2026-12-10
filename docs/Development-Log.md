@@ -1,5 +1,15 @@
 # Native+ development log
 
+## 2026-12-10 — 0.1.0-dev.83 Items and Quick Select mouse and font
+
+Tom's dev.82 test: Gadgets is right (borders aligned). On Items and Quick Select the mouse no longer worked, and their text was still the game's font.
+
+Mouse: the game's built-in mouse grid seek found the cells through the native slot frame, which dev.81 hides. The pad hook now places the cursor itself on those pages (`native_grid_hit`, same grid descriptors as the borders; pointer x*512, y*416 is the HUD pixel), only while the cursor is on one of the grids (not the Quick Select wheel). Confirm stays with the built-in handler, as on Gadgets.
+
+Font (`apply_editor_text`, `editor_text_hook`; labels from rac2-decomp 0033F030-radial-g8.c and 003439A0.c): Quick Select title 0x828, L1 0x948, R1 0x990, Equip 0x8b8 and Exit 0x900; Items title 0x1c8 and Exit 0x298 have their text pointer cleared and are drawn by Native+ (prompts as on Gadgets). The selected name (Quick Select 0x870, Items 0x210) and the Items panel title (0x2e0, text 0xACF-0xAD2) are blanked in the text lookup and drawn by Native+. The Items counters (0x328/0x370/0x3b8) are rewritten every draw, so they are hidden through their own visibility value; Native+ draws "Found:/Used:/Remain:" (text 0x2DBB-0x2DBD) and the game's numbers from the buffers at +0x400/+0x410/+0x420. Each label falls back to native on its own if it does not validate. Positions are traced from Tom's 16:9 captures. Still native: the Items description paragraph (it is not drawn by this object and carries colour markup). Log line: `Native+ editor text:`.
+
+UBSan mock (Quick Select labels, name hook, mouse on both grids and not on the wheel, restore; Items title and counters, restore) and the real-SDK clang check passed.
+
 ## 2026-12-08 — 0.1.0-dev.82 no tint on the native Options pages
 
 Tom: the Options pages had the same whole-area tint. The only area tint left was `native_page_wash` (Default theme, Save, Load, Keyboard and mouse, and Video without the host bridge: add/subtract rects over the page). It is removed with `native_washes` and the View::native_page draw. Those pages are fully native again until they get a proper hide-and-redraw or colour-word recolour like the equipment pages. No `set_blend` call remains. The redrawn Default pages (root, Camera, Sound, Controller, HelpDesk, Subtitles, Video with the bridge) hide the native widgets and draw Native+ art, with no tint. Mock and real-SDK clang check passed.

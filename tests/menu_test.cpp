@@ -1047,6 +1047,23 @@ int main(){
      const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls==before+3);
  }
  assert(std::equal(original_items.begin(),original_items.end(),ram+io));
+ {
+     // Items: title in the Native+ font, counters hidden through their own
+     // visibility values and drawn by Native+ with the game's numbers.
+     constexpr uint32_t it=0x00578000;
+     put(io+0x1c8,it);put(it,float_bits(100.f));put(it+4,float_bits(30.f));put(io+0x1c8+0x10,it+0x10);put(it+0x10,float_bits(1.f));
+     std::strcpy(reinterpret_cast<char*>(ram+it+0x100),"Items");put(io+0x1c8+0x40,it+0x100);put(io+0x1c8+0x44,1);
+     for(unsigned i=0;i<3;++i){const auto label=io+items_counter_labels[i];put(label+0x10,it+0x200+4*i);put(it+0x200+4*i,float_bits(1.f));}
+     std::strcpy(reinterpret_cast<char*>(ram+io+0x400),"12");std::strcpy(reinterpret_cast<char*>(ram+io+0x410),"3");std::strcpy(reinterpret_cast<char*>(ram+io+0x420),"9");
+     put(io+0x448,0);frame_cb(nullptr);
+     assert(get(io+0x1c8+0x40)==0);for(unsigned i=0;i<3;++i)assert(get(it+0x200+4*i)==float_bits(0.f));
+     auto has=[&](const char* t){return std::any_of(snapshot.editor_texts.begin(),snapshot.editor_texts.end(),[&](const EditorDraw& d){return d.text==t;});};
+     assert(has("Items")&&has("12")&&has("3")&&has("9"));
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source);
+     assert(get(io+0x1c8+0x40)==it+0x100);for(unsigned i=0;i<3;++i)assert(get(it+0x200+4*i)==float_bits(1.f));
+     put(state_addr+0x18,0);put(io+0x1c8+0x40,0);put(io+0x1c8,0);for(unsigned i=0;i<3;++i)put(io+items_counter_labels[i]+0x10,0);
+     std::memset(ram+io+0x400,0,0x30);
+ }
  put(state_addr+0x18,wr);const int before_exit=image_calls;overlay_callback(nullptr,&o);
  assert(image_calls==before_exit);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  put(state_addr+0x18,0);put(io+0x368,0);frame_cb(nullptr);assert(!editor_source);
@@ -1067,6 +1084,42 @@ int main(){
      const int draws=image_calls;overlay_callback(nullptr,&o);assert(image_calls==draws+3);
  }
  assert(std::equal(original_editor.begin(),original_editor.end(),ram+qo));
+ {
+     // Quick Select text in the Native+ font: static labels are cleared and
+     // drawn by Native+; the mouse places the cursor from the game's layout.
+     constexpr uint32_t qt=0x00575000;
+     const struct{uint32_t off;const char* text;} qlabels[]={{0x828,"Quick Select"},{0x948,"L1"},{0x990,"R1"},{0x8b8,"\x10 Equip"},{0x900,"\x11 Exit"}};
+     for(unsigned i=0;i<5;++i){const auto label=qo+qlabels[i].off,pos=qt+i*0x40,txt=qt+0x400+i*0x40;
+         put(label,pos);put(pos,float_bits(100.f));put(pos+4,float_bits(50.f));put(label+0x10,pos+0x10);put(pos+0x10,float_bits(1.f));
+         std::strcpy(reinterpret_cast<char*>(ram+txt),qlabels[i].text);put(label+0x40,txt);put(label+0x44,1);}
+     put(qo+0x80c,qt+0x800);put(qt+0x800,float_bits(250.f));put(qt+0x804,float_bits(207.f));
+     put(0x1AE078,float_bits(54.f));put(0x1AE07C,float_bits(45.f));put(0x1AE088,float_bits(-200.f));put(0x1AE08C,float_bits(-130.f));
+     put(0x1AE098,float_bits(54.f));put(0x1AE09C,float_bits(45.f));put(0x1AE0A8,float_bits(60.f));put(0x1AE0AC,float_bits(100.f));
+     put(qo+0x81c,0);put(qo+0x814,0);put(qo+0x818,0);
+     frame_cb(nullptr);
+     for(const auto& l:qlabels)assert(get(qo+l.off+0x40)==0);
+     auto has=[&](const char* t){return std::any_of(snapshot.editor_texts.begin(),snapshot.editor_texts.end(),[&](const EditorDraw& d){return d.text==t;});};
+     assert(has("Quick Select")&&has("L1")&&has("R1"));
+     assert(std::count_if(snapshot.editor_texts.begin(),snapshot.editor_texts.end(),[](const EditorDraw& d){return d.kind==editor_prompt_equip||d.kind==editor_prompt_exit;})==2);
+     drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
+     // The selected item's name is blanked in the lookup and drawn by Native+.
+     ram[0x00139568+17]=3;put(qo+0x820,17);put(qo+0x870,qt+0x700);put(qt+0x700,float_bits(1.f));put(qo+0x870+0x10,qt+0x710);put(qt+0x710,float_bits(1.f));
+     put(qo+0x870+0x40,uint32_t(lookup_cb(0x3010)));assert(get(qo+0x870+0x40)==fake_blank);frame_cb(nullptr);assert(has("Swingshot"));
+     // Mouse over the grid cell at column 2, row 3.
+     input_state.pointer_inside=1;input_state.mouse_dy=1;input_state.mouse_pressed=0;
+     input_state.pointer_x=(54.f*2-200+250)/512.f;input_state.pointer_y=(45.f*3-130+207)/416.f;++input_state.tick;press(0);
+     assert(get(qo+0x814)==2&&get(qo+0x818)==3&&get(qo+0x81c)==0);
+     // The second grid (gadgets) switches mode.
+     input_state.pointer_x=(54.f*1+60+250)/512.f;input_state.pointer_y=(45.f*1+100+207)/416.f;++input_state.tick;press(0);
+     assert(get(qo+0x814)==1&&get(qo+0x818)==1&&get(qo+0x81c)==1);
+     // Not while the cursor is on the wheel.
+     put(qo+0x81c,5);input_state.pointer_x=(54.f*2-200+250)/512.f;input_state.pointer_y=(45.f*3-130+207)/416.f;++input_state.tick;press(0);assert(get(qo+0x81c)==5);
+     put(qo+0x81c,0);input_state.mouse_dy=0;input_state.pointer_inside=0;
+     // Leaving restores the native labels.
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source);
+     for(unsigned i=0;i<5;++i)assert(get(qo+qlabels[i].off+0x40)==qt+0x400+i*0x40);
+     put(state_addr+0x18,0);frame_cb(nullptr);assert(editor_source==qp);
+ }
  put(qo+0x810,0);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  put(qo+0x810,gui+0x36f10);overhaul_items=true;frame_cb(nullptr);
  put(state_addr+0x14,ip);frame_cb(nullptr);assert(snapshot.view==View::items);

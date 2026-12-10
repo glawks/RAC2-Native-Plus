@@ -17,6 +17,7 @@
 #include <mutex>
 #include <cstddef>
 #include <cstdint>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,7 +38,7 @@
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.82";
+constexpr char version[] = "0.1.0-dev.83";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -264,7 +265,8 @@ bool font_faulted=false;
 int cursor = 0;
 std::string screen_title, screen_hint;
 struct SlotMark { float x=0,y=0; bool equipped=false; };
-struct Snapshot { std::vector<SlotMark> slot_marks; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
+struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; };
+struct Snapshot { std::vector<SlotMark> slot_marks; std::vector<EditorDraw> editor_texts; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
 Snapshot menu_snapshot(){
     Snapshot s;
     s.weapon_theme=weapon_theme_index;
@@ -1060,10 +1062,12 @@ bool gadget_text_id(uint32_t item,int32_t text_id){
     const auto field=table+uint32_t(rec)*0xE0u+8;
     return guest_range(field,4)&&read_word(field)==uint32_t(text_id);
 }
+bool editor_text_hook(int32_t text_id,int32_t result);
 int32_t equipment_text_lookup(int32_t text_id){
     if(!original_text_lookup)return 0;
     const auto result=original_text_lookup(text_id);
     if(!blank_text||!result||uint32_t(result)==blank_text)return result;
+    if(editor_text_hook(text_id,result))return int32_t(blank_text);
     openrac_play_status st{};
     if(overhaul_weapons&&text_id==0x2d4f&&equipment_page_current(weapons.source)&&status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&weapon_identity(weapons,st)){
         const bool matched=prompt_matches(uint32_t(result),"Exit");
@@ -1191,6 +1195,155 @@ std::vector<SlotMark> native_slot_marks(const NativeLayout& layout,uint32_t obj,
     if(!marks.empty())sample+=" first="+std::to_string(marks.front().x)+","+std::to_string(marks.front().y);
     return marks;
 }
+// The game's mouse grid seek found Items and Quick Select cells through the
+// native slot frame, which Native+ now hides. Position the cursor here from
+// the same layout instead; the built-in handler still owns confirm, as on
+// Gadgets. Pointer x*512, y*416 is the game's HUD pixel (SDK 1.3).
+bool native_grid_hit(const NativeLayout& layout,uint32_t obj,float hx,float hy,int& mode,int& col,int& row){
+    if(!api->relocate_data)return false;
+    const auto origin=read_word(obj+layout.origin);
+    if(!guest_range(origin,8))return false;
+    const float ox=guest_float(origin),oy=guest_float(origin+4);
+    if(finite_or(ox,1e9f)>1e8f||finite_or(oy,1e9f)>1e8f)return false;
+    for(const auto& g:layout.grids){
+        const int columns=g.fixed_columns?g.fixed_columns:int(read_word(api->relocate_data(g.columns)));
+        const int rows=g.fixed_rows?g.fixed_rows:int(read_word(api->relocate_data(g.rows)));
+        const auto step=api->relocate_data(g.step),base=api->relocate_data(g.base);
+        if(columns<1||columns>8||rows<1||rows>8||!guest_range(step,8)||!guest_range(base,8))return false;
+        const float sx=guest_float(step),sy=guest_float(step+4),bx=guest_float(base),by=guest_float(base+4);
+        if(finite_or(sx,1e9f)>1e8f||finite_or(sy,1e9f)>1e8f||finite_or(bx,1e9f)>1e8f||finite_or(by,1e9f)>1e8f)return false;
+        std::array<int,2> hidden{-1,-1};
+        if(g.hidden){const auto h=api->relocate_data(g.hidden);if(guest_range(h,8)){hidden[0]=int(read_word(h));if(hidden[0]>=0)hidden[1]=int(read_word(h+4));}}
+        for(int r=0;r<rows;++r)for(int c=0;c<columns;++c){
+            const int index=r*columns+c;
+            if(index==hidden[0]||index==hidden[1])continue;
+            // Slot border: 36x45.4 overlay units = 48x42 HUD pixels.
+            if(std::abs(hx-(sx*c+bx+ox))<24.f&&std::abs(hy-(sy*r+by+oy))<21.f){mode=g.mode;col=c;row=r;return true;}
+        }
+    }
+    return false;
+}
+// ---- Native+ text on Items and Quick Select (as on Gadgets) ----
+// Static labels: the game sets their text once, so Native+ clears the text
+// pointer and draws the same words in its own font. Names the game asks for
+// every draw are blanked in equipment_text_lookup. The counters on Items are
+// rewritten every draw, so they are hidden through their visibility value.
+// Positions are traced from Tom's 16:9 captures (overlay reference units).
+enum EditorKind { editor_centre=0, editor_prompt_equip=1, editor_prompt_exit=2 };
+struct EditorLabelSpec{uint32_t offset;float x,y,size,maxw;int kind;const char* word;};
+const std::vector<EditorLabelSpec>& editor_labels(View view){
+    static const std::vector<EditorLabelSpec> quick{
+        {0x828,152.3f,47.8f,20,0,editor_centre,nullptr},   // Quick Select
+        {0x948,291.1f,39.8f,20,0,editor_centre,nullptr},   // L1
+        {0x990,383.2f,39.8f,20,0,editor_centre,nullptr},   // R1
+        {0x8b8,128.5f,405.f,0,76,editor_prompt_equip,"Equip"},
+        {0x900,375.f,405.f,0,70,editor_prompt_exit,"Exit"}};
+    static const std::vector<EditorLabelSpec> items{
+        {0x1c8,134.4f,35.8f,20,0,editor_centre,nullptr},   // Items
+        {0x298,281.6f,393.f,0,70,editor_prompt_exit,"Exit"}};
+    static const std::vector<EditorLabelSpec> none;
+    return view==View::quick_select?quick:view==View::items?items:none;
+}
+struct EditorText{uint32_t object=0,loads=0;int level=-1;View view=View::list;std::vector<WeaponText> labels;std::vector<std::pair<uint32_t,uint32_t>> gates;std::string name,panel;};
+EditorText editor_text;
+std::string editor_text_sample;
+void restore_editor_text(){
+    auto& e=editor_text;
+    if(e.object){
+        openrac_play_status st{};
+        if(status_now(st)&&st.level==e.level&&st.loads==e.loads){
+            for(const auto& l:e.labels)if(l.field&&read_word(l.field-0x40)==l.position&&read_word(l.field)==0)write_word(l.field,l.original);
+            for(const auto& g:e.gates)if(guest_range(g.first,4)&&read_word(g.first)==float_bits(0.f))write_word(g.first,g.second);
+        }
+    }
+    editor_text={};editor_text_sample.clear();
+}
+// The Items counter rows: "Found:", "Used:", "Remain:" and their numbers.
+constexpr uint32_t items_counter_labels[]={0x328,0x370,0x3b8};
+std::string trailing_number(uint32_t address){
+    std::string raw;if(!weapon_text(address,16,raw))return {};
+    const auto end=raw.find_last_of("0123456789");if(end==std::string::npos)return {};
+    auto start=end;while(start>0&&std::isdigit(static_cast<unsigned char>(raw[start-1])))--start;
+    return raw.substr(start,end-start+1);
+}
+void apply_editor_text(View view,uint32_t obj,Snapshot& next){
+    openrac_play_status st{};
+    if(!status_now(st)||!blank_text){restore_editor_text();return;}
+    auto& e=editor_text;
+    if(e.object&&(e.object!=obj||e.view!=view||e.level!=st.level||e.loads!=st.loads))restore_editor_text();
+    e.object=obj;e.view=view;e.level=st.level;e.loads=st.loads;
+    std::string sample=view==View::items?"Items":"Quick Select";
+    for(const auto& spec:editor_labels(view)){
+        const auto label=obj+spec.offset,field=label+0x40,pos=read_word(label);
+        auto it=std::find_if(e.labels.begin(),e.labels.end(),[&](const WeaponText& w){return w.field==field;});
+        uint32_t original=read_word(field);
+        if(it!=e.labels.end()&&!original&&it->position==pos)original=it->original;
+        std::string text;
+        const bool prompt=spec.kind!=editor_centre;
+        const bool valid=guest_range(pos,8)&&guest_range(read_word(label+0x10),4)&&read_word(label+0x44)<=2&&original&&
+            (prompt?prompt_matches(original,spec.word):(weapon_text(original,24,text)&&!text.empty()));
+        if(!valid){
+            // Leave this label native; put back anything we cleared.
+            if(it!=e.labels.end()){if(read_word(field)==0&&it->position==pos)write_word(field,it->original);e.labels.erase(it);}
+            sample+=" "+std::to_string(spec.offset)+"=native";continue;
+        }
+        if(it==e.labels.end())e.labels.push_back({field,original,pos});else *it={field,original,pos};
+        write_word(field,0);
+        if(label_shown(label))next.editor_texts.push_back({spec.x,spec.y,spec.size,spec.maxw,spec.kind,text});
+        sample+=" "+std::to_string(spec.offset)+"="+(prompt?spec.word:text);
+    }
+    // Names blanked by the text hook. Show them only where the game drew
+    // the blank this frame.
+    if(view==View::quick_select){
+        if(!e.name.empty()&&read_word(obj+0x870+0x40)==blank_text&&label_shown(obj+0x870))next.editor_texts.push_back({255.2f,405.f,20,0,editor_centre,e.name});
+    }else{
+        if(!e.name.empty()&&read_word(obj+0x210+0x40)==blank_text&&label_shown(obj+0x210))next.editor_texts.push_back({163.8f,235.f,20,0,editor_centre,e.name});
+        if(!e.panel.empty()&&read_word(obj+0x2e0+0x40)==blank_text&&label_shown(obj+0x2e0))next.editor_texts.push_back({380.7f,294.7f,18,0,editor_centre,e.panel});
+        // Counter rows: hide the native labels through their own visibility
+        // value (never shared) and draw word and number here.
+        bool hidden=true;
+        for(auto off:items_counter_labels){
+            const auto gate=read_word(obj+off+0x10);
+            auto g=std::find_if(e.gates.begin(),e.gates.end(),[&](const std::pair<uint32_t,uint32_t>& x){return x.first==gate;});
+            unsigned refs=0;for(uint32_t o=0;o+4<=0x44c;o+=4)if(read_word(obj+o)==gate)++refs;
+            if(!guest_range(gate,4)||refs!=1){hidden=false;continue;}
+            if(g==e.gates.end()){const auto value=read_word(gate);if(value==float_bits(0.f)){hidden=false;continue;}e.gates.push_back({gate,value});}
+            write_word(gate,float_bits(0.f));
+        }
+        if(hidden&&original_text_lookup){
+            const auto mode=read_word(obj+0x448);
+            const unsigned sel=mode==3?read_word(obj+0x43c)+2*read_word(obj+0x440):0;
+            constexpr float rows[]={317.4f,338.9f,371.5f};
+            for(unsigned i=0;i<(sel==0?3u:1u);++i){
+                std::string word;weapon_text(uint32_t(original_text_lookup(int32_t(0x2dbb+i))),24,word);
+                const auto count=trailing_number(obj+0x400+0x10*i);
+                if(!word.empty())next.editor_texts.push_back({343.f,rows[i],20,0,3,word});
+                if(!count.empty())next.editor_texts.push_back({418.6f,sel==0?rows[i]:rows[i]+17.2f,20,0,4,count});
+            }
+        }else if(!hidden){
+            for(const auto& g:e.gates)if(guest_range(g.first,4)&&read_word(g.first)==float_bits(0.f))write_word(g.first,g.second);
+            e.gates.clear();
+        }
+        sample+=hidden?" counters=Native+":" counters=native";
+    }
+    if(sample!=editor_text_sample){editor_text_sample=sample;log(OPENRAC_LOG_INFO,"Native+ editor text: "+sample);}
+}
+// Called from the game's text lookup while it draws. Blanks the selected
+// item's name (and the Items panel title) and keeps the words for Native+.
+bool editor_text_hook(int32_t text_id,int32_t result){
+    auto& e=editor_text;
+    if(!e.object||!editor_source||(e.view!=View::items&&e.view!=View::quick_select))return false;
+    openrac_play_status st{};
+    if(!equipment_page_current(editor_source)||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level!=e.level||st.loads!=e.loads)return false;
+    const bool panel=e.view==View::items&&text_id>=0xacf&&text_id<=0xad2;
+    const auto item=read_word(e.object+(e.view==View::quick_select?0x820u:0x444u));
+    if(!panel&&!gadget_text_id(item,text_id)&&!(item==7&&gadget_text_id(49,text_id)))return false;
+    std::string name;
+    if(!weapon_text(uint32_t(result),68,name)||name.empty())return false;
+    if(panel)e.panel=name;
+    e.name=std::move(name);
+    return true;
+}
 // Restore only values this mod still owns.
 void restore_native_chrome(){
     auto& c=native_chrome;
@@ -1275,6 +1428,7 @@ void restore_options() {
     if(editor_source){
         editor_source=0;
         restore_native_chrome();
+        restore_editor_text();
         std::lock_guard<std::mutex> lock(snapshot_mutex);
         if(snapshot.view==View::items||snapshot.view==View::quick_select)snapshot={};
     }
@@ -1329,6 +1483,25 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         // here, or suppress its later report: a foot item toggles twice.
         // Preserve native prompt clicks, physical controller and keyboard input.
         // The validated hit test only positions the cursor.
+        return;
+    }
+    if(editor_source&&(native_chrome.view==View::items||native_chrome.view==View::quick_select)&&native_chrome.object){
+        const auto* layout=native_layout(native_chrome.view);
+        if(!layout||!input_ok||in->captured||!in->pointer_inside||!std::isfinite(in->pointer_x)||!std::isfinite(in->pointer_y)||
+           !status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level!=native_chrome.level||st.loads!=native_chrome.loads||
+           !guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=editor_source||read_word(state+0x18))return;
+        const auto obj=native_chrome.object;
+        // Only while the native cursor is on one of the grids (not the wheel).
+        const auto current=read_word(obj+layout->mode);
+        if(std::none_of(layout->grids.begin(),layout->grids.end(),[&](const NativeGridSpec& g){return uint32_t(g.mode)==current;}))return;
+        const bool click=(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0,move=in->mouse_dx!=0||in->mouse_dy!=0;
+        if(!mouse_seen||mouse_tick!=in->tick){
+            mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=editor_source;
+            int mode=0,col=0,row=0;
+            if((click||move)&&native_grid_hit(*layout,obj,in->pointer_x*512.f,in->pointer_y*416.f,mode,col,row)){
+                write_word(obj+layout->column,uint32_t(col));write_word(obj+layout->row,uint32_t(row));write_word(obj+layout->mode,uint32_t(mode));
+            }
+        }
         return;
     }
     if(weapons.source){
@@ -1973,6 +2146,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     next.equipment_source=source;next.weapon_theme=weapon_theme_index;
     next.weapon_fill=uint32_t((weapon_panel_opacity*255+50)/100);
     apply_native_chrome(editor,obj,next);
+    apply_editor_text(editor,obj,next);
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
 void sync_options() {
@@ -2772,7 +2946,15 @@ void draw(void*,const openrac_overlay* o) {
                 o->image_quad(o->context,native_ring_image,q,uv,mark.equipped?0xF3F3F4FFu:(palette.slot<<8)|255u);
             }
         }
-        if(editor)return;
+        if(editor){
+            for(const auto& t:s.editor_texts){
+                if(t.kind==editor_prompt_equip||t.kind==editor_prompt_exit)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,white,t.kind==editor_prompt_exit);
+                else if(t.kind==3)p.equipment_label(nx(t.x)+p.width(t.text,t.size)*.5f,t.y,t.size,white,t.text);
+                else if(t.kind==4)p.equipment_label(nx(t.x)-p.width(t.text,t.size)*.5f,t.y,t.size,white,t.text);
+                else p.equipment_label(nx(t.x),t.y,t.size,white,t.text);
+            }
+            return;
+        }
         p.equipment_label(nx(136),35.5f,20,white,s.title);
         for(const auto& row:s.rows){
             constexpr float ys[]={78.f,222.5f,321.f};
@@ -3017,7 +3199,7 @@ extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
-    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.82 is for RAC2 NTSC"); return 1;}
+    if(safe(a->game)!="rac2" || safe(a->version)!="ntsc") {a->fail(m,"Native+ dev.83 is for RAC2 NTSC"); return 1;}
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();video_active=false;video_source=0;toggles_active=false;toggles_source=0;submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
@@ -3026,7 +3208,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     const int pause=a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
-    log(OPENRAC_LOG_INFO,"Native+ dev.82: title="+std::to_string(title)+" pause="+std::to_string(pause));
+    log(OPENRAC_LOG_INFO,"Native+ dev.83: title="+std::to_string(title)+" pause="+std::to_string(pause));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     resolve_video_bridge();
