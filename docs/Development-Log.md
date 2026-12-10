@@ -11,6 +11,8 @@ Tom's Icon Lab 0.13 handoff: one new method, PLKSR + Glawks Detail, which Tom fo
 
 Tested here (Linux, g++/clang, no game): `nativeplus_plksr_test` against the PyTorch reference on a tiny random network in PLKSR-Rep's key layout, saved with torch.save and converted by the stdlib converter: max difference 1.8e-7 with 1 and 3 threads, 8-bit output within 1, Pillow bicubic within 1, malformed weight files and cancellation refused. Speed, on a synthetic network of the expected size (12 blocks, dim 64, 12.7 MB; the real file was not reachable from this sandbox): 0.66 s for a 32 px icon on one thread, 0.41 s on two (g++ -O2, SSE). `runtime_icon_test` (v3 mapping, 22 new and 2 retained cache keys, Detail values) and the UBSan menu mock passed; real-SDK clang syntax check of mod.cpp passed with and without PLKSR. CMake configure checked for both the weights-missing and the converted-and-embedded paths. Not run here: Potrace (not reachable), the real weights, MSVC.
 
+Licence (Tom's wording): NOTICE now names team VIPSL (JiaHao Deng et al.), Copyright (c) 2026 Jiatong Li, and PLKSR, Copyright (c) 2024 Dongheon Lee, both MIT. `licenses/PLKSR-LICENSE.txt` holds both full MIT texts and is copied beside the DLL (`lib/windows-x86_64/`) and to the package root whenever the weights are built in.
+
 Still needed from Tom: the build log should say `Native+ PLKSR + Detail: ON` and ctest should print the real-weights timing. In game, compare Clank Zapper, Spiderbot Glove, Zodiac, Blitz Gun and Visibomb Gun at 64 px, and note the first-run delay (`Native+ PLKSR:` lines) and any hitch while it runs.
 
 ## 2026-12-10 — 0.1.0-dev.87 Items description placement

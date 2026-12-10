@@ -155,6 +155,8 @@ if(nativeplus_plksr_ready)
   else()
     target_compile_definitions(native_plus PRIVATE NATIVEPLUS_PLKSR_BIN="${nativeplus_plksr_bin}")
   endif()
+  # The weights are inside the DLL, so their MIT notices go beside it.
+  add_custom_command(TARGET native_plus POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/licenses/PLKSR-LICENSE.txt" "${CMAKE_BINARY_DIR}/package/native_plus/lib/windows-x86_64/PLKSR-LICENSE.txt" COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/licenses/PLKSR-LICENSE.txt" "${CMAKE_BINARY_DIR}/package/native_plus/PLKSR-LICENSE.txt")
 endif()
 if(NATIVEPLUS_WITH_POTRACE)
   target_link_libraries(native_plus PRIVATE nativeplus_potrace)
