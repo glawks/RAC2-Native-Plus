@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.109";
+constexpr char version[] = "0.1.0-dev.110";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -337,7 +337,12 @@ int font_images[2]={-1,-1};
 bool frame_registered = false;
 std::array<int,4> gadget_images{};
 std::array<int,3> items_images{};
-std::array<int,4> help_items_images{}, help_log_images{}, help_moves_images{}, help_controller_images{}, help_ship_images{}, help_monsterpedia_images{};
+// dev.110: one set of Help sub-page window images, made for the page on
+// screen. dev.107 kept all six pages' (24 x 2 MB) and so reached the SDK's
+// 128 MB of overlay pictures a mod: the Help tab's icons failed to upload.
+std::array<int,4> help_page_images{};
+View help_page_images_view=View::list;
+bool ensure_help_images(View view);
 std::array<int,3> quick_select_images{};
 // Native-art washes: Gadgets, Items, Quick Select.
 // One Native+ slot border, drawn in place of the hidden native slot frame.
@@ -364,7 +369,7 @@ struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; 
 struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=0,y=0,w=0,h=0,line=14; uint32_t id=0; std::array<uint32_t,8> colours{}; std::string text; };
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
-struct Snapshot { ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
+struct Snapshot { std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
 Snapshot menu_snapshot(){
     Snapshot s;
     s.weapon_theme=weapon_theme_index;
@@ -3011,6 +3016,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     read_weapon_style();
     Snapshot next=menu_snapshot();next.visible=true;next.transparent=true;next.typeface=overlay_typeface;next.view=editor;
     next.equipment_source=source;next.weapon_theme=weapon_theme_index;
+    if(editor!=View::items&&editor!=View::quick_select){ensure_help_images(editor);next.help_images=help_page_images;}
     next.weapon_fill=uint32_t((weapon_panel_opacity*255+50)/100);
     apply_native_chrome(editor,obj,next);
     apply_editor_text(editor,obj,next);
@@ -3691,6 +3697,25 @@ void create_classic_images(){
         classic_images[i]=api->overlay_image_create(self,&img);
     }
 }
+template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mask,std::array<int,N>& images);
+bool ensure_help_images(View view){
+    if(view==help_page_images_view)return std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
+    if(!api->overlay_image_create)return false;
+    for(auto& image:help_page_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
+    help_page_images_view=view;
+    switch(view){
+        case View::help_items:upload_equipment_images(help_shell::items_help(),help_page_images);break;
+        case View::help_log:upload_equipment_images(help_shell::help_log(),help_page_images);break;
+        case View::help_moves:upload_equipment_images(help_shell::help_moves(),help_page_images);break;
+        case View::help_controller:upload_equipment_images(help_shell::help_controller(),help_page_images);break;
+        case View::help_ship:upload_equipment_images(help_shell::help_ship(),help_page_images);break;
+        case View::help_monsterpedia:upload_equipment_images(help_shell::help_monsterpedia(),help_page_images);break;
+        default:return false;
+    }
+    const bool ok=std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
+    if(!ok)log(OPENRAC_LOG_WARN,"Native+ Help page: window images not uploaded");
+    return ok;
+}
 template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mask,std::array<int,N>& images){
     using namespace gadget_shell;
     for(unsigned i=0;i<images.size();++i){
@@ -4183,8 +4208,8 @@ void draw(void*,const openrac_overlay* o) {
         const bool editor=s.view!=View::gadgets;
         const auto& editor_images=s.view==View::items?items_images:quick_select_images;
         const bool help=s.view==View::help_items||s.view==View::help_log||s.view==View::help_moves||s.view==View::help_controller||s.view==View::help_ship||s.view==View::help_monsterpedia;
-        const int* images=s.view==View::help_log?help_log_images.data():s.view==View::help_moves?help_moves_images.data():s.view==View::help_controller?help_controller_images.data():s.view==View::help_ship?help_ship_images.data():s.view==View::help_monsterpedia?help_monsterpedia_images.data():help?help_items_images.data():editor?editor_images.data():gadget_images.data();
-        const auto count=help?help_items_images.size():editor?editor_images.size():gadget_images.size();
+        const int* images=help?s.help_images.data():editor?editor_images.data():gadget_images.data();
+        const auto count=help?s.help_images.size():editor?editor_images.size():gadget_images.size();
         if(equipment_page_current(editor?s.equipment_source:gadgets.source)&&o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad&&
            std::all_of(images,images+count,[](int image){return image>0;})){
             const float left=nx(64),right=nx(448);
@@ -4566,12 +4591,6 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
             const auto items=items_shell::artwork(),quick_select=quick_select_shell::artwork();
             upload_equipment_images(items,items_images);
             upload_equipment_images(quick_select,quick_select_images);
-            upload_equipment_images(help_shell::items_help(),help_items_images);
-            upload_equipment_images(help_shell::help_log(),help_log_images);
-            upload_equipment_images(help_shell::help_moves(),help_moves_images);
-            upload_equipment_images(help_shell::help_controller(),help_controller_images);
-            upload_equipment_images(help_shell::help_ship(),help_ship_images);
-            upload_equipment_images(help_shell::help_monsterpedia(),help_monsterpedia_images);
         }
         const auto native_mask=pause_row::artwork();
         for(size_t i=0;i<menu_art.size();++i){
@@ -4634,7 +4653,7 @@ OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     reset_hd_grid();hd_weapon_icons=false;
     for(auto& image:quick_select_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     for(auto& image:items_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
-    for(auto* images:{&help_items_images,&help_log_images,&help_moves_images,&help_controller_images,&help_ship_images,&help_monsterpedia_images})for(auto& image:*images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
+    help_page_images_view=View::list;for(auto* images:{&help_page_images})for(auto& image:*images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     for(auto& image:gadget_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     if(native_ring_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,native_ring_image);
     native_ring_image=-1;

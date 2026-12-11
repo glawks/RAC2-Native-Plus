@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-11 — 0.1.0-dev.110 Help tab icons back (overlay picture budget)
+
+- glawks's dev.109 log: `Help native: icons not ready 7/7`, and every page icon from slot 27 on logged `upload failed`. The SDK keeps at most 256 pictures or 128 MB of them a mod (OPENRAC_HOOK_FULL past that); dev.107's Monsterpedia window added 4 more 768x672 images (8 MB) and crossed it, so the Help tab's icons (and two Gadgets Help icons) could not upload.
+- The six Help sub-page windows no longer each keep 4 images (48 MB): one set of 4 is made for the page on screen and replaced when another Help sub-page opens (ensure_help_images; the ids travel in the snapshot). Saves 40 MB.
+- Tested: UBSan mock, real-SDK clang check. glawks to check: Help tab drawn by Native+ again with its icons, Gadgets Help icons upscaled, every Help sub-page still shows its window.
+
 ## 2026-12-11 — 0.1.0-dev.109 Help sub-page log spam, Help tab diagnostics
 
 - glawks's dev.107 log: the frame sprite test failed on Controller, Ship Help and Monsterpedia every frame (record +12 holds ~3e-4, so it is not the scale; nothing was ever written). The failure path restored and re-logged each frame (2,400 lines) and also put the Monsterpedia formats back, so the game's "7 " was only hidden under the Native+ text. Now the game frame is simply kept (the Native+ trims cover its rims), logged once per page, and the formats stay blanked.
@@ -25,9 +31,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks's dev.104 screenshots: both pages right, with small leftovers. Controller: the game's light-blue backdrop showed beside the title plate tab and between the picture and the Exit box. The title tab is now a full rectangle down to the picture rim, and a trim connector joins the picture rim to the Exit box.
 - Ship Help: a line of the game's frame showed above the window's top-right edge; the outer trim and panel there now start 6 units higher (y 40/46).
 - Tested: UBSan mock, real-SDK clang check, masks previewed over glawks's dev.104 screenshots. glawks to check: no blue at the Controller title/Exit joins, no line above Ship Help's top-right edge. Monsterpedia is next.
-
-## 2026-12-11 — 0.1.0-dev.105 Left stick moves like the D-pad on Gadgets, Items and Quick Select
-
-- glawks: the controller stick did nothing on Gadgets, Items and Quick Select. These pages now use the Weapons stick translator (weapon_stick_input): the left stick gives discrete D-pad pulses in all four directions with the same deadzone, axis hysteresis and repeat (20 ticks, then every 7), and the raw stick axes are neutralised. A held D-pad or a pointer hit on a cell owns the input that frame.
-- Items and Quick Select: the stick now works on the grids and on the Quick Select wheel; the mouse hit test is still grid-only. Previously the whole input branch was skipped unless the pointer was inside the window.
-- Tested: UBSan mock (Weapons stick sequence on Gadgets, Items, Quick Select grid and wheel; fails on dev.104), real-SDK clang check. glawks to check: stick moves one cell per push in every direction on all three pages, holding repeats, Quick Select wheel still selects sensibly.
