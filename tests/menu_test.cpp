@@ -1162,6 +1162,31 @@ int main(){
      drawn_text.clear();const int before=image_calls;overlay_callback(nullptr,&o);
      assert(image_calls>=before+4);
      assert(std::find(drawn_text.begin(),drawn_text.end(),"Weapons Help")!=drawn_text.end()||std::find(drawn_text.begin(),drawn_text.end(),"W")!=drawn_text.end());
+     // Icon column: upscaled icons replace the game's when every visible
+     // one is ready; the game's iconSize is zeroed and put back on leaving.
+     {
+         const bool saved_hd=hd_pref;hd_pref=true;
+         const uint32_t hlist=ho+0x298;
+         put(hlist,ht+0x40);put(ht+0x40,float_bits(30.f));put(ht+0x44,float_bits(65.f));
+         put(hlist+4,float_bits(32.f));put(hlist+0xc,float_bits(40.f));put(hlist+0x10,2);put(hlist+0x14,0);put(hlist+0x20,0);put(hlist+0x24,1);
+         put(hlist+0x28,90);put(hlist+0x2c,91);
+         ram[0x00139568u+90]=100;ram[0x00139568u+91]=101;
+         const uint32_t r0=0x00239BA0u+100*0xE0u,r1=0x00239BA0u+101*0xE0u;
+         ram[r0+0x3c]=0x70;ram[r0+0x3d]=0xEA;ram[r1+0x3c]=0x71;ram[r1+0x3d]=0xEA;
+         put(0x001AE1D8u,0x80F0F0B0u);put(0x001B23B0u+8,63);put(0x001B23B0u+12,340);
+         hd_weapon_images[60]=950;hd_weapon_ids[60]=0xEA70;hd_icon_frames[60]=0;
+         frame_cb(nullptr);assert(get(hlist+4)==float_bits(32.f)); // one icon not ready: native
+         hd_weapon_images[61]=951;hd_weapon_ids[61]=0xEA71;hd_icon_frames[61]=0;
+         frame_cb(nullptr);assert(get(hlist+4)==float_bits(0.f));
+         assert(snapshot.icon_draws.size()==2&&snapshot.icon_draws[0].icon==0xEA70&&snapshot.icon_draws[1].v1==1.f);
+         put(hlist+0x24,9);put(hlist+0x10,2); // a row past the clip is skipped, a cut row cropped
+         put(ht+0x44,float_bits(230.f));put(hlist+0xc,float_bits(100.f));frame_cb(nullptr);
+         assert(snapshot.icon_draws.size()==2&&snapshot.icon_draws[1].v1<1.f&&snapshot.icon_draws[1].v1>0.f);
+         put(ht+0x44,float_bits(65.f));put(hlist+0xc,float_bits(40.f));put(hlist+0x24,1);
+         put(state_addr+0x18,wr);frame_cb(nullptr);assert(get(hlist+4)==float_bits(32.f));put(state_addr+0x18,0);
+         hd_weapon_images[60]=hd_weapon_images[61]=-1;hd_weapon_ids[60]=hd_weapon_ids[61]=0;
+         hd_pref=saved_hd;std::memset(ram+hlist,0,0x98);frame_cb(nullptr);assert(editor_source==hp);
+     }
      // Leaving the page puts every native field back.
      put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source);
      assert(get(ho+0x1b0+0x40)==ho+0x120&&get(ho+0x240+0x40)==ht+0x100&&get(ht+0x18)==float_bits(1.f)&&get(hl+0x10)==1u);

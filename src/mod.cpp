@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.98";
+constexpr char version[] = "0.1.0-dev.99";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -351,7 +351,7 @@ std::string screen_title, screen_hint;
 struct SlotMark { float x=0,y=0; bool equipped=false; };
 // A page grid icon Native+ draws in place of the native one (dev.90):
 // overlay units, the icon slot to draw and the colour the game would use.
-struct IconDraw { float x=0,y=0,hw=0,hh=0; int slot=-1; unsigned icon=0,frame=0; uint32_t tint=0xffffffffu; };
+struct IconDraw { float x=0,y=0,hw=0,hh=0; int slot=-1; unsigned icon=0,frame=0; uint32_t tint=0xffffffffu; float v0=0,v1=1; };
 struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; };
 // The Items description panel, in the game's 512 x 448 picture. `text` is the
 // game's own bytes: 0x01 breaks a line, 0x08..0x0F pick colour 0..7.
@@ -1591,6 +1591,68 @@ void apply_help_paragraph(uint32_t obj,Snapshot& next,std::string& sample){
     next.paragraph=std::move(d);
     sample+=" paragraph=Native+ ("+std::to_string(text.size())+" bytes)";
 }
+// Weapons/Gadgets Help icon column (menu_list_draw_entries, rac2-decomp
+// 003427B0-selection-g8.c): the list at +0x298 draws each visible entry's
+// record icon (+0x3C, frame 0) at position + (0, rowHeight*i + scroll), a
+// square of iconSize HUD pixels, cut to the clip rows of g_menu_clip_rect
+// (001B23B0, y 63..340). The selection box does not use iconSize, so a zero
+// iconSize hides only the icons; Native+ draws the upscaled ones in their
+// place. All or nothing: if any visible icon is not ready, the game's stay.
+int page_icon_slot(unsigned icon,unsigned frame);
+uint32_t guest_to_overlay(uint32_t v);
+void apply_help_icons(uint32_t obj,Snapshot& next,std::string& sample){
+    auto& e=editor_text;
+    const auto list=obj+0x298,size_addr=list+4;
+    auto g=std::find_if(e.gates.begin(),e.gates.end(),[&](const std::pair<uint32_t,uint32_t>& x){return x.first==size_addr;});
+    const auto unhide=[&](const std::string& why){
+        if(g!=e.gates.end()){if(read_word(size_addr)==float_bits(0.f))write_word(size_addr,g->second);e.gates.erase(g);}
+        sample+=" icons=native("+why+")";
+    };
+    if(!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")||!api->relocate_data){unhide("off");return;}
+    const auto pos=read_word(list);
+    const auto count=read_word(list+0x10),sel=read_word(list+0x14);
+    const int first=int32_t(read_word(list+0x20)),last=int32_t(read_word(list+0x24)),scroll=int32_t(read_word(list+0x90));
+    float size=guest_float(size_addr);
+    if(g!=e.gates.end()&&read_word(size_addr)==float_bits(0.f))std::memcpy(&size,&g->second,4);
+    const float row=guest_float(list+0xc);
+    if(!guest_range(pos,8)||count>25||(count&&sel>=count)||first>0||first<-25||last<0||last>25||std::abs(scroll)>64||
+       !std::isfinite(size)||size<8||size>96||!std::isfinite(row)||std::abs(row)>128){unhide("list");return;}
+    const float px=guest_float(pos),py=guest_float(pos+4);
+    if(finite_or(px,1e9f)>1e8f||finite_or(py,1e9f)>1e8f){unhide("position");return;}
+    const auto map=api->relocate_data(0x00139568u),table=api->relocate_data(0x00239BA0u),clip=api->relocate_data(0x001B23B0u);
+    const auto normal=api->relocate_data(0x001AE1D8u),alternate=api->relocate_data(0x001AE1E8u);
+    if(!guest_range(map,128)||!guest_range(table,0xE0u*128)||!guest_range(normal,16)||!guest_range(alternate,16)){unhide("tables");return;}
+    float y0=63,y1=340;
+    if(guest_range(clip,16)){const auto a=int32_t(read_word(clip+8)),b=int32_t(read_word(clip+12));if(a>=0&&b>a&&b<=448){y0=float(a);y1=float(b);}}
+    std::vector<IconDraw> draws;unsigned missing=0;std::string ids;
+    {
+        std::lock_guard<std::mutex> lock(runtime_icons_mutex);
+        for(int i=first;i<=last&&count;++i){
+            const int index=int(sel)+i;if(index<0||index>=int(count))continue;
+            const auto item=read_word(list+0x28+4u*unsigned(index));if(item>=128){unhide("item");return;}
+            const unsigned rec=api->memory[map+item];if(rec>=128){unhide("record");return;}
+            const auto record=table+rec*0xE0u;
+            const unsigned icon=unsigned(api->memory[record+0x3c])|(unsigned(api->memory[record+0x3d])<<8);
+            const float top=py+row*float(i)+float(scroll),bottom=top+size;
+            const float vt=std::max(top,y0),vb=std::min(bottom,y1);
+            if(vb<=vt)continue;
+            const int slot=page_icon_slot(icon,0);
+            if(slot<0){++missing;ids+=" "+std::to_string(icon);continue;}
+            const auto colour=read_word((read_word(record)&&api->memory[record+4])?alternate:normal);
+            IconDraw d{};d.slot=slot;d.icon=icon;d.frame=0;
+            d.x=64.f+(px+size*.5f)*hud_to_overlay_x;d.hw=size*.5f*hud_to_overlay_x;
+            d.y=(vt+vb)*.5f*hud_to_overlay_y;d.hh=(vb-vt)*.5f*hud_to_overlay_y;
+            d.v0=(vt-top)/size;d.v1=(vb-top)/size;
+            d.tint=guest_to_overlay((colour&0xFFFFFFu)|0x80000000u);
+            draws.push_back(d);
+        }
+    }
+    if(missing){unhide("missing"+ids);return;}
+    if(g==e.gates.end()){e.gates.push_back({size_addr,read_word(size_addr)});}
+    write_word(size_addr,float_bits(0.f));
+    for(auto& d:draws)next.icon_draws.push_back(d);
+    sample+=" icons=Native+ "+std::to_string(draws.size());
+}
 // The Items counter rows: "Found:", "Used:", "Remain:" and their numbers.
 constexpr uint32_t items_counter_labels[]={0x328,0x370,0x3b8};
 std::string trailing_number(uint32_t address){
@@ -1627,7 +1689,7 @@ void apply_editor_text(View view,uint32_t obj,Snapshot& next){
     }
     // Names blanked by the text hook. Show them only where the game drew
     // the blank this frame.
-    if(view==View::help_items)apply_help_paragraph(obj,next,sample);
+    if(view==View::help_items){apply_help_paragraph(obj,next,sample);apply_help_icons(obj,next,sample);}
     else if(view==View::quick_select){
         // Shown exactly when the game shows it: the gadget group draws no name.
         if(!e.name.empty()&&read_word(obj+0x870+0x40)==blank_text&&label_shown(obj+0x870))next.editor_texts.push_back({255.2f,405.f,20,0,editor_centre,e.name});
@@ -1734,6 +1796,29 @@ void collect_page_icons(std::vector<PageIcon>& out){
         }
     }
     collect_tab_icons(out);
+    // Weapons/Gadgets Help lists (dev.99): menu_list_build_ids keeps the owned
+    // entries of g_menu_item_table_first/second (00259F58/00259CE0; 10-byte
+    // entries, item at +6, ended by a negative item) and draws each record's
+    // icon at frame 0.
+    if(coloured_default()&&api->relocate_data){
+        const auto owned=api->relocate_data(0x001A7AF8u),map=api->relocate_data(0x00139568u),table=api->relocate_data(0x00239BA0u);
+        if(guest_range(owned,128)&&guest_range(map,128)&&guest_range(table,0xE0u*128))
+        for(uint32_t list:{0x00259F58u,0x00259CE0u}){
+            const auto base=api->relocate_data(list);
+            for(unsigned i=0;i<25&&guest_range((base+10*i)&~3u,12);++i){
+                const auto e=base+10*i;
+                const int item=int(int16_t(unsigned(api->memory[e+6])|(unsigned(api->memory[e+7])<<8)));
+                if(item<0)break;
+                if(item>=128||!api->memory[owned+unsigned(item)])continue;
+                const unsigned rec=api->memory[map+unsigned(item)];if(rec>=128)continue;
+                const auto r=table+rec*0xE0u;
+                const unsigned icon=unsigned(api->memory[r+0x3c])|(unsigned(api->memory[r+0x3d])<<8);
+                if(!icon||icon==0xffffu)continue;
+                PageIcon k{icon,0u,item};
+                if(std::find(out.begin(),out.end(),k)==out.end())out.push_back(k);
+            }
+        }
+    }
 }
 int page_icon_slot(unsigned icon,unsigned frame){
     for(int i=0;i<icon_slots;++i)if(hd_weapon_images[i]>0&&hd_weapon_ids[i]==icon&&hd_icon_frames[i]==frame)return i;
@@ -3742,7 +3827,8 @@ void draw(void*,const openrac_overlay* o) {
                 for(const auto& d:s.icon_draws){
                     if(d.slot<0||d.slot>=icon_slots||hd_weapon_images[d.slot]<=0||hd_weapon_ids[d.slot]!=d.icon||hd_icon_frames[d.slot]!=d.frame)continue;
                     const float q[]={nx(d.x-d.hw),d.y-d.hh,nx(d.x+d.hw),d.y-d.hh,nx(d.x-d.hw),d.y+d.hh,nx(d.x+d.hw),d.y+d.hh};
-                    o->image_quad(o->context,hd_weapon_images[d.slot],q,uv,d.tint);
+                    const float cropped[]={0,d.v0,1,d.v0,0,d.v1,1,d.v1};
+                    o->image_quad(o->context,hd_weapon_images[d.slot],q,cropped,d.tint);
                 }
             }
         }
