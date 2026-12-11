@@ -45,7 +45,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.95";
+constexpr char version[] = "0.1.0-dev.96";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2631,9 +2631,9 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
 // rac2-decomp config/levels/functions.tsv (NTSC-U; 0 = not in that level).
 struct LevelFunction{const char* name;uint32_t exe;uint32_t at[31];};
 constexpr LevelFunction level_functions[]={
-    {"func_002CDB30",0x002CDB30u,{0x00346F90,0x0033D368,0x0034DF08,0x00348668,0x0036A9E0,0x003594E8,0x00388410,0x0033D070,0x003554C8,0x003442F8,0x0035B2F8,0x0035B8A8,0x0034C9E0,0x00350A38,0x003516B8,0x0035FC58,0x0033EE70,0x0034A5A0,0x00363298,0x00344FC0,0x0035D010,0,0x0034A920,0x0034F038,0x0033E5F8,0x00353528,0x00346980,0,0,0,0x00347998}},
+{"func_L00_00346DB0",0x00346DB0u,{0x00346DB0,0x0033D188,0x0034DD28,0x00348488,0x0036A800,0x00359308,0x00388230,0x0033CE90,0x003552E8,0x00344118,0x0035B118,0x0035B6C8,0x0034C800,0x00350858,0x003514D8,0x0035FA78,0x0033EC90,0x0034A3C0,0x003630B8,0x00344DE0,0x0035CE30,0,0x0034A740,0x0034EE58,0x0033E418,0x00353348,0x003467A0,0,0,0,0x003477B8}},
     {"func_002CDA20",0x002CDA20u,{0x00346E80,0x0033D258,0x0034DDF8,0x00348558,0x0036A8D0,0x003593D8,0x00388300,0x0033CF60,0x003553B8,0x003441E8,0x0035B1E8,0x0035B798,0x0034C8D0,0x00350928,0x003515A8,0x0035FB48,0x0033ED60,0x0034A490,0x00363188,0x00344EB0,0x0035CF00,0,0x0034A810,0x0034EF28,0x0033E4E8,0x00353418,0x00346870,0,0,0,0x00347888}},
-    {"func_002CF5B0",0x002CF5B0u,{0x00348A10,0x0033EDE8,0x0034F988,0x0034A0E8,0x0036C460,0x0035AF68,0x00389E90,0x0033EAF0,0x00356F48,0x00345D78,0x0035CD78,0x0035D328,0x0034E460,0x003524B8,0x00353138,0x003616D8,0x003408F0,0x0034C020,0x00364D18,0x00346A40,0x0035EA90,0,0x0034C3A0,0x00350AB8,0x00340078,0x00354FA8,0x00348400,0,0,0,0x00349418}},
+    {"func_002CF1D0",0x002CF1D0u,{0x00348630,0x0033EA08,0x0034F5A8,0x00349D08,0x0036C080,0x0035AB88,0x00389AB0,0x0033E710,0x00356B68,0x00345998,0x0035C998,0x0035CF48,0x0034E080,0x003520D8,0x00352D58,0x003612F8,0x00340510,0x0034BC40,0x00364938,0x00346660,0x0035E6B0,0,0x0034BFC0,0x003506D8,0x0033FC98,0x00354BC8,0x00348020,0,0,0,0x00349038}},
     {"func_002CF2B8",0x002CF2B8u,{0x00348718,0x0033EAF0,0x0034F690,0x00349DF0,0x0036C168,0x0035AC70,0x00389B98,0x0033E7F8,0x00356C50,0x00345A80,0x0035CA80,0x0035D030,0x0034E168,0x003521C0,0x00352E40,0x003613E0,0x003405F8,0x0034BD28,0x00364A20,0x00346748,0x0035E798,0,0x0034C0A8,0x003507C0,0x0033FD80,0x00354CB0,0x00348108,0,0,0,0x00349120}},
     {"func_002CC6B0",0x002CC6B0u,{0x00345B10,0x0033BEE8,0x0034CA88,0x003471E8,0x00369560,0x00358068,0x00386F90,0x0033BBF0,0x00354048,0x00342E78,0x00359E78,0x0035A428,0x0034B560,0x0034F5B8,0x00350238,0x0035E7D8,0x0033D9F0,0x00349120,0x00361E18,0x00343B40,0x0035BB90,0,0x003494A0,0x0034DBB8,0x0033D178,0x003520A8,0x00345500,0,0,0,0x00346518}},
 };
@@ -2661,7 +2661,7 @@ int native_tab_page(uint32_t source,int level){
     for(unsigned i=0;i<14;++i){
         const auto w=read_word(source+0xEC+4*i);
         if(!guest_range(w,0x28))continue;
-        if(level_function(read_word(w),level,tab==0?"func_002CDB30":"func_002CF5B0")&&level_function(read_word(w+4),level,tab==0?"func_002CDA20":"func_002CF2B8"))return int(tab);
+        if(level_function(read_word(w),level,tab==0?"func_L00_00346DB0":"func_002CF1D0")&&level_function(read_word(w+4),level,tab==0?"func_002CDA20":"func_002CF2B8"))return int(tab);
     }
     return -1;
 }
@@ -2710,10 +2710,12 @@ bool sync_tab_page(const openrac_play_status& st,uint32_t source,uint32_t list){
     if(selected>=count||read_word(list+0x228+0x50)!=selected)return fail("cursor="+std::to_string(selected)+"/"+std::to_string(read_word(list+0x228+0x50)));
     const auto table=read_word(list+(tab==0?0x2F0u:0x2F8u));
     if(!page_range(table,20u*count+8))return fail("table="+std::to_string(table));
-    // The page's own widget: Help menu_handle_item_list_input (002CDB30) /
-    // menu_draw_centered_prompt (002CDA20); Specials 002CF5B0 / 002CF2B8.
+    // The page's own widget (glawks's dev.95 log, level 2): Help update
+    // pad_update_input_callback_with_request (L00_00346DB0) / draw
+    // menu_draw_centered_prompt (002CDA20); Specials update
+    // menu_handle_input_send_selection_or_refuse (002CF1D0) / draw 002CF2B8.
     // The description label (002CC6B0) may sit beside it; nothing else.
-    const char* update_name=tab==0?"func_002CDB30":"func_002CF5B0";
+    const char* update_name=tab==0?"func_L00_00346DB0":"func_002CF1D0";
     const char* draw_name=tab==0?"func_002CDA20":"func_002CF2B8";
     std::vector<HiddenPanel> found;bool main_widget=false;
     for(unsigned i=0;i<14;++i){

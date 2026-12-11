@@ -1208,7 +1208,7 @@ int main(){
      const uint32_t list=gui+0x3BE08u;
      for(unsigned i=0;i<14;++i)put(help_page+0xEC+4*i,0);
      put(help_page+0xEC,help_w);put(help_page+0xF0,label_w);
-     put(help_w,0x0033D368u);put(help_w+4,0x0033D258u);put(help_w+0x10,1);
+     put(help_w,0x0033D188u);put(help_w+4,0x0033D258u);put(help_w+0x10,1);
      put(label_w,0x0033D400u);put(label_w+4,0x0033BEE8u);put(label_w+0x10,2);
      put(0x001A8CFCu,gui);put(state_addr+4,1);put(state_addr+0x14,help_page);put(state_addr+0x18,0);
      const uint32_t saved_tab=get(list+0x2FC),saved_count=get(list+0x1CC);
@@ -1229,8 +1229,13 @@ int main(){
      // from the per-level table. Level 2's copy on level 1 is refused, and the
      // log names the expected addresses.
      put(help_w,0x0034DF08u);tab_status.clear();frame_cb(nullptr);
-     assert(!tab_active&&tab_status.find("unknown widget slot=0 update=0034DF08")!=std::string::npos&&tab_status.find("expected 0033D368/0033D258")!=std::string::npos);
-     put(help_w,0x0033D368u);
+     assert(!tab_active&&tab_status.find("unknown widget slot=0 update=0034DF08")!=std::string::npos&&tab_status.find("expected 0033D188/0033D258")!=std::string::npos);
+     // glawks's dev.95 log, level 2: Help 0034DD28/0034DDF8, Specials
+     // 0034F5A8/0034F690, description label draw 0034CA88.
+     assert(level_function(0x0034DD28u,2,"func_L00_00346DB0")&&level_function(0x0034DDF8u,2,"func_002CDA20"));
+     assert(level_function(0x0034F5A8u,2,"func_002CF1D0")&&level_function(0x0034F690u,2,"func_002CF2B8")&&level_function(0x0034CA88u,2,"func_002CC6B0"));
+     assert(!level_function(0x0034DD28u,1,"func_L00_00346DB0"));
+     put(help_w,0x0033D188u);
      tab_status.clear();frame_cb(nullptr);
      assert(!tab_active&&get(help_w+0x10)==1&&get(label_w+0x10)==2&&tab_status.find("icons not ready 7/7")!=std::string::npos);
      {   // Native fallback: the stick still gives D-pad pulses on the page.
@@ -1269,7 +1274,7 @@ int main(){
      put(list+0x2FC,1);frame_cb(nullptr);assert(!tab_active&&get(help_w+0x10)==1&&get(label_w+0x10)==2);
      // Specials: tab 2, six rows, frame 5 uses icon 60062.
      put(list+0x2FC,2);put(list+0x1CC,6);put(list+0x1C0,0);put(list+0x228+0x50,0);
-     put(help_w,0x0033EDE8u);put(help_w+4,0x0033EAF0u);
+     put(help_w,0x0033EA08u);put(help_w+4,0x0033EAF0u);
      frame_cb(nullptr);assert(!tab_active); // Specials table and icons not set up yet
      put(list+0x2F8,help_table);put(list+0x1C8,records+0x40);for(unsigned i=0;i<6;++i)put(records+0x40+4*i,i);
      extra_lookup2=true;

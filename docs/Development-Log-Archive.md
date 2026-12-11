@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-10 — 0.1.0-dev.91 Page icons aligned; Quick Select wheel icons
+
+- glawks's dev.90 captures: every grid icon was upscaled but sat half an icon up and left of its cell. The icon sprite's position is its top-left corner, so icons are now centred at position + half size (32x32 icons: +16 HUD px each way).
+- Quick Select wheel: the eight icon widgets (+0x5EC + 0x3C*i, rac2-decomp 0033F030) share one size array (32,32); zeroing it hides all eight, and Native+ draws each from its own position, icon/frame pair and colour, all or none. Log: `wheel=Native+ N` or `wheel=native(reason)` on the `Native+ equipment chrome:` line.
+- Tested: UBSan mock (grid offset, wheel hide/draw/position, all-or-nothing, restore on exit), real-SDK clang check. glawks to check: grid and wheel icons centred in their slots, no doubled wheel icons.
+
 ## 2026-12-10 — 0.1.0-dev.90 Upscaled icons on Gadgets, Items and Quick Select grids
 
 - Those grids are drawn by DrawItemGrid (rac2-decomp 00337210.c) with one shared icon sprite (+0x258; Quick Select +0x7D0) and no Item_Colors call, so the Weapons approach does not apply. Preload now also generates the icons those grids show (`collect_page_icons`, the game's own cell tables and ownership rules), in icon slots 24-71 keyed by HUD icon and frame; weapon icons are reused. On the page, if every shown cell has its icon, the shared sprite is hidden by zeroing its scale (restored on exit) and Native+ draws each icon at iconStep*col + iconOrigin + origin, tinted as the game would (0x60F0F0B0, grey when disabled, Item_Colors colour on Quick Select's weapon grid). Otherwise the page stays native. Not covered: the eight Quick Select wheel icons.
