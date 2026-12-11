@@ -1043,6 +1043,8 @@ int main(){
  input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;input_state.pointer_x=.180f;input_state.pointer_y=.380f;++input_state.tick;assert(press(0)==0&&get(go+0x498)==1);
  input_state.pointer_x=.99f;++input_state.tick;assert(press(0)==0);input_state.mouse_pressed=0;
  put(go+0x494,17);put(go+0x250,uint32_t(lookup_cb(0x3010)));assert(get(go+0x250)==fake_blank);
+ // dev.105: the left stick moves like the D-pad on Gadgets, as on Weapons.
+ input_state.pointer_inside=0;input_state.mouse_dx=input_state.mouse_dy=0;input_state.mouse_held=0;weapon_stick_test();
  put(state_addr+0x18,wr);assert(lookup_cb(0x3010)==int32_t(fake_swing));frame_cb(nullptr);assert(!gadgets.source&&!snapshot.visible);for(unsigned i=0;i<4;++i)assert(get(go+gl[i]+0x40)==0x00514000u+i*64);
  assert(get(go+0x250)==fake_swing&&get(go+0x2d8)==fake_equip&&get(go+0x320)==fake_exit);
  assert(get(go+0x130+0x40)==chrome+0x100);for(unsigned i=0;i<4;++i)assert(get(chrome+0x200+4*i)==fill_values[i]);
@@ -1373,6 +1375,8 @@ int main(){
      // Not while the cursor is on the wheel.
      put(qo+0x81c,5);input_state.pointer_x=(54.f*2-200+250)/512.f;input_state.pointer_y=(45.f*3-130+207)/416.f;++input_state.tick;press(0);assert(get(qo+0x81c)==5);
      put(qo+0x81c,0);input_state.mouse_dy=0;input_state.pointer_inside=0;
+     // dev.105: the left stick moves like the D-pad on the grids and the wheel.
+     weapon_stick_test();put(qo+0x81c,5);weapon_stick_test();put(qo+0x81c,0);
      // dev.91 wheel: eight 32x32 icons sharing one size array are hidden
      // together and drawn by Native+ at their top-left positions.
      {   const uint32_t wt=0x00577000,size=wt+0x800;put(size,float_bits(32.f));put(size+4,float_bits(32.f));
@@ -1398,6 +1402,7 @@ int main(){
  put(qo+0x810,0);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  put(qo+0x810,gui+0x36f10);overhaul_items=true;frame_cb(nullptr);
  put(state_addr+0x14,ip);frame_cb(nullptr);assert(snapshot.view==View::items);
+ weapon_stick_test(); // dev.105: Items stick = D-pad
  put(state_addr+0x14,qp);frame_cb(nullptr);assert(snapshot.view==View::quick_select);
  put(state_addr+0x18,wr);const int last_draw=image_calls;overlay_callback(nullptr,&o);assert(image_calls==last_draw);
  put(state_addr+0x18,0);overhaul_quick_select=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);

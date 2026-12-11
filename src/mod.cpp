@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.104";
+constexpr char version[] = "0.1.0-dev.105";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2061,13 +2061,14 @@ void options_pad(void*,int port,uint8_t* report,int size) {
        read_word(options_table+20u*mods_index+4)==(options_count==11?0x7e83u:0x7e82u);
     const uint16_t vertical=OPENRAC_PAD_UP|OPENRAC_PAD_DOWN;
     if(gadgets.source){
-        if(!input_ok||in->captured||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!gadget_identity(gadgets,st)||!guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=gadgets.source||read_word(state+0x18))return;
+        if(!input_ok||in->captured||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!gadget_identity(gadgets,st)||!guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=gadgets.source||read_word(state+0x18)){weapon_stick={};return;}
         const auto obj=gadgets.object;
-        if(read_word(obj+0x488)!=1||!gadget_cursor_valid(obj))return;
+        if(read_word(obj+0x488)!=1||!gadget_cursor_valid(obj)){weapon_stick={};return;}
         const bool click=(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0,move=in->mouse_dx!=0||in->mouse_dy!=0;
+        const auto* cell=(click||move)?gadget_hit(*in):nullptr;
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=gadgets.source;
-            if(click||move)if(const auto* cell=gadget_hit(*in)){
+            if(cell){
                 write_word(obj+0x48c,uint32_t(cell->col));write_word(obj+0x490,uint32_t(cell->row));write_word(obj+0x498,uint32_t(cell->mode));
             }
         }
@@ -2076,25 +2077,32 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         // here, or suppress its later report: a foot item toggles twice.
         // Preserve native prompt clicks, physical controller and keyboard input.
         // The validated hit test only positions the cursor.
+        // Left stick: discrete D-pad pulses in all four directions, as Weapons.
+        output(weapon_stick_input(report,size,in->tick,held,cell!=nullptr));
         return;
     }
     if(editor_source&&(native_chrome.view==View::items||native_chrome.view==View::quick_select)&&native_chrome.object){
         const auto* layout=native_layout(native_chrome.view);
-        if(!layout||!input_ok||in->captured||!in->pointer_inside||!std::isfinite(in->pointer_x)||!std::isfinite(in->pointer_y)||
+        if(!layout||!input_ok||in->captured||
            !status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level!=native_chrome.level||st.loads!=native_chrome.loads||
-           !guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=editor_source||read_word(state+0x18))return;
+           !guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=editor_source||read_word(state+0x18)){weapon_stick={};return;}
         const auto obj=native_chrome.object;
-        // Only while the native cursor is on one of the grids (not the wheel).
+        // Mouse only while the native cursor is on one of the grids (not the wheel).
         const auto current=read_word(obj+layout->mode);
-        if(std::none_of(layout->grids.begin(),layout->grids.end(),[&](const NativeGridSpec& g){return uint32_t(g.mode)==current;}))return;
-        const bool click=(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0,move=in->mouse_dx!=0||in->mouse_dy!=0;
+        const bool on_grid=std::any_of(layout->grids.begin(),layout->grids.end(),[&](const NativeGridSpec& g){return uint32_t(g.mode)==current;});
+        const bool pointer=on_grid&&in->pointer_inside&&std::isfinite(in->pointer_x)&&std::isfinite(in->pointer_y);
+        const bool click=pointer&&(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0,move=pointer&&(in->mouse_dx!=0||in->mouse_dy!=0);
+        int mode=0,col=0,row=0;
+        const bool hit=(click||move)&&native_grid_hit(*layout,obj,in->pointer_x*512.f,in->pointer_y*416.f,mode,col,row);
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=editor_source;
-            int mode=0,col=0,row=0;
-            if((click||move)&&native_grid_hit(*layout,obj,in->pointer_x*512.f,in->pointer_y*416.f,mode,col,row)){
+            if(hit){
                 write_word(obj+layout->column,uint32_t(col));write_word(obj+layout->row,uint32_t(row));write_word(obj+layout->mode,uint32_t(mode));
             }
         }
+        // Left stick: discrete D-pad pulses in all four directions, as Weapons,
+        // on the grids and the Quick Select wheel alike.
+        output(weapon_stick_input(report,size,in->tick,held,hit));
         return;
     }
     if(weapons.source){
