@@ -45,7 +45,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.96";
+constexpr char version[] = "0.1.0-dev.97";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2670,11 +2670,19 @@ int native_tab_page(uint32_t source,int level){
 // tab 1. Same Default-theme redraw as Options; the row icons are the game's
 // own HUD icons, upscaled by the runtime icon pipeline. All or nothing: if
 // any icon is not ready the page stays native.
-PageIcon tab_icon(unsigned tab,uint32_t id,uint32_t frame){
-    if(tab==2&&frame==5)return {60062u,5u,0};
-    if(tab==0&&frame==6)return {60055u,0u,0};
-    if(!id||id>=0xffffu||frame>15)return {};
-    return {unsigned(id),unsigned(frame),0};
+// tab_menu_draw_icons: Help (mode 0) and Options (1) records are frames of
+// the tab's icon (Help 6 = icon 60055); Specials (2) records are icon ids
+// drawn at frame 0, except 5 = icon 60062 frame 5 (glawks's dev.96 log:
+// Specials "icons not ready 5/6" when its ids were read as frames).
+PageIcon tab_icon(unsigned tab,uint32_t id,uint32_t record){
+    if(tab==2){
+        if(record==5)return {60062u,5u,0};
+        if(!record||record>=0xffffu)return {};
+        return {unsigned(record),0u,0};
+    }
+    if(tab==0&&record==6)return {60055u,0u,0};
+    if(!id||id>=0xffffu||record>15)return {};
+    return {unsigned(id),unsigned(record),0};
 }
 void collect_tab_icons(std::vector<PageIcon>& out){
     if(!api->relocate_data||!coloured_default())return;

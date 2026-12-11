@@ -1276,10 +1276,16 @@ int main(){
      put(list+0x2FC,2);put(list+0x1CC,6);put(list+0x1C0,0);put(list+0x228+0x50,0);
      put(help_w,0x0033EA08u);put(help_w+4,0x0033EAF0u);
      frame_cb(nullptr);assert(!tab_active); // Specials table and icons not set up yet
-     put(list+0x2F8,help_table);put(list+0x1C8,records+0x40);for(unsigned i=0;i<6;++i)put(records+0x40+4*i,i);
+     put(list+0x2F8,help_table);put(list+0x1C8,records+0x40);for(unsigned i=0;i<6;++i)put(records+0x40+4*i,i==5?5u:60070u+i); // Specials records are icon ids
      extra_lookup2=true;
-     for(unsigned i=0;i<6;++i){const int slot=weapon_icon_slots+8+int(i);const auto k=tab_icon(2,0xEA9Du,i);hd_weapon_images[slot]=next_image++;hd_weapon_ids[slot]=k.icon;hd_icon_frames[slot]=k.frame;}
-     frame_cb(nullptr);assert(tab_active&&snapshot.title=="Specials Menu"&&snapshot.rows.size()==6&&snapshot.icon_draws[5].icon==60062u);
+     {   // dev.96's reading (records as frames) left five rows without an icon.
+         frame_cb(nullptr);assert(!tab_active&&tab_status.find("icons not ready 6/6")!=std::string::npos);
+         std::vector<PageIcon> keys;collect_page_icons(keys);
+         for(unsigned i=0;i<5;++i)assert(std::find(keys.begin(),keys.end(),PageIcon{60070u+i,0u,0})!=keys.end());
+         assert(std::find(keys.begin(),keys.end(),PageIcon{60062u,5u,0})!=keys.end());
+     }
+     for(unsigned i=0;i<6;++i){const int slot=weapon_icon_slots+8+int(i);const auto k=tab_icon(2,0xEA9Du,get(records+0x40+4*i));hd_weapon_images[slot]=next_image++;hd_weapon_ids[slot]=k.icon;hd_icon_frames[slot]=k.frame;}
+     frame_cb(nullptr);assert(tab_active&&snapshot.title=="Specials Menu"&&snapshot.rows.size()==6&&snapshot.icon_draws[5].icon==60062u&&snapshot.icon_draws[0].icon==60070u&&snapshot.icon_draws[0].frame==0);
      put(state_addr+0x14,source_addr);frame_cb(nullptr);assert(!tab_active&&get(help_w+0x10)==1);
      put(list+0x2FC,saved_tab);put(list+0x1CC,saved_count);extra_lookup=nullptr;hd_pref=false;
  }
