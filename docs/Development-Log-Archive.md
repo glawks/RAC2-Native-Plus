@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.106 Controller and Ship Help edge fixes
+
+- glawks's dev.104 screenshots: both pages right, with small leftovers. Controller: the game's light-blue backdrop showed beside the title plate tab and between the picture and the Exit box. The title tab is now a full rectangle down to the picture rim, and a trim connector joins the picture rim to the Exit box.
+- Ship Help: a line of the game's frame showed above the window's top-right edge; the outer trim and panel there now start 6 units higher (y 40/46).
+- Tested: UBSan mock, real-SDK clang check, masks previewed over glawks's dev.104 screenshots. glawks to check: no blue at the Controller title/Exit joins, no line above Ship Help's top-right edge. Monsterpedia is next.
+
 ## 2026-12-11 — 0.1.0-dev.105 Left stick moves like the D-pad on Gadgets, Items and Quick Select
 
 - glawks: the controller stick did nothing on Gadgets, Items and Quick Select. These pages now use the Weapons stick translator (weapon_stick_input): the left stick gives discrete D-pad pulses in all four directions with the same deadzone, axis hysteresis and repeat (20 ticks, then every 7), and the raw stick axes are neutralised. A held D-pad or a pointer hit on a cell owns the input that frame.

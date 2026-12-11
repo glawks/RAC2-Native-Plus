@@ -155,9 +155,13 @@ inline classic_weapons::Mask help_monsterpedia(){
     shape({{32,58},{60,36},{422,36},{422,70},{32,70}},panel);
     shape({{24,78},{430,78},{430,84},{24,84}},trim);
     // Stat bar tracks: the game's bars (HUD x 31..275) show through.
-    for(const auto& bar:{std::pair<float,float>{126.f,142.f},{174.f,191.f},{224.f,242.f},{273.f,291.f}}){
-        shape({{38,bar.first-5},{420,bar.first-5},{420,bar.second+5},{38,bar.second+5}},trim);
-        shape({{43,bar.first-1},{415,bar.first-1},{415,bar.second+1},{43,bar.second+1}},clear);
+    // dev.111: openings only over the bar and its dark track (canvas x 45.5
+    // to 410.5, track top to top + 12, measured in glawks's dev.110 capture):
+    // the game's light track rims sit inside the bar's rect (left x 43-45,
+    // right 410.5-414, bottom band top + 12..16) and cannot be hidden.
+    for(const float top:{125.5f,173.5f,223.5f,272.5f}){
+        shape({{38,top-5},{420,top-5},{420,top+21},{38,top+21}},trim);
+        shape({{45.5f,top},{410.5f,top},{410.5f,top+12},{45.5f,top+12}},clear);
     }
     shape({{24,352},{430,352},{430,358},{24,358}},trim);
     // Monster picture, over the game's light backdrop around it (dev.108:
@@ -166,6 +170,9 @@ inline classic_weapons::Mask help_monsterpedia(){
     shape({{440,28},{721,28},{750,57},{750,406},{440,406}},panel);
     shape({{444,52},{738,52},{746,60},{746,396},{444,396}},trim);
     shape({{448,56},{736,56},{742,62},{742,392},{448,392}},clear);
+    // The join under the stats column and the picture (dev.111: the game's
+    // light backdrop showed there).
+    shape({{16,396},{756,396},{756,418},{16,418}},trim);
     // Name bar and help text.
     shape({{16,410},{740,410},{756,426},{756,606},{724,640},{44,640},{16,612}},trim);
     shape({{22,416},{737,416},{750,429},{750,603},{721,634},{47,634},{22,609}},panel);
