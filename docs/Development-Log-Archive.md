@@ -2,6 +2,11 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.102 Help Log text follows the selection
+
+- glawks's dev.101 test: Moves works; Help Log's list works but its help text stayed on the entry selected when the page opened. Cause: that label (+0x30 flag 0x1000) gets its text in its own draw (render_configured_text_label: selected row's id looked up in g_text_pair_table 00254EC8, written to +0x34), and the draw never runs while Native+ hides the label. Native+ now does the same lookup each frame and writes +0x34 as the game would.
+- Tested: UBSan mock (text changes with the selection, 0xFFFF for a row with no pair), real-SDK clang check. glawks to check: Help Log text changes with every entry.
+
 ## 2026-12-11 — 0.1.0-dev.101 Help Log and Moves: small-font lists
 
 - glawks's dev.100 log: both pages were found and their title, Exit and help text taken over, but the list was refused (`list flags=1040`): both lists use the small font with fixed spacing (0x410), not the large font dev.100 assumed. Now any font size is accepted (height 12/14, +2 with 0x40000; rows height + 10 apart; first row y + spacing - height/2).

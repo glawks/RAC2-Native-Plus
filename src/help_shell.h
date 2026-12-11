@@ -139,6 +139,40 @@ inline classic_weapons::Mask help_ship(){
     shape({{60,524},{708,524},{724,540},{724,608},{708,624},{60,624},{44,608},{44,540}},clear);
     return mask;
 }
+// Monsterpedia (DrawItemStatsMenu, dev.107), traced from glawks's capture:
+// title and stats column, the monster picture (kept native through an
+// opening), the four native stat bars (openings in themed tracks), and the
+// name bar with the game's prev/next arrows (openings) over the help text.
+inline classic_weapons::Mask help_monsterpedia(){
+    using namespace classic_weapons;
+    constexpr int w=gadget_shell::w,h=gadget_shell::h;
+    Mask mask(w*h,clear);
+    const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
+    // Title and stats column.
+    shape({{18,58},{52,22},{436,22},{436,404},{36,404},{18,386}},trim);
+    shape({{24,60},{55,28},{430,28},{430,398},{39,398},{24,383}},panel);
+    shape({{28,58},{58,32},{426,32},{426,74},{28,74}},light);
+    shape({{32,58},{60,36},{422,36},{422,70},{32,70}},panel);
+    shape({{24,78},{430,78},{430,84},{24,84}},trim);
+    // Stat bar tracks: the game's bars (HUD x 31..275) show through.
+    for(const auto& bar:{std::pair<float,float>{126.f,142.f},{174.f,191.f},{224.f,242.f},{273.f,291.f}}){
+        shape({{38,bar.first-5},{420,bar.first-5},{420,bar.second+5},{38,bar.second+5}},trim);
+        shape({{43,bar.first-1},{415,bar.first-1},{415,bar.second+1},{43,bar.second+1}},clear);
+    }
+    shape({{24,352},{430,352},{430,358},{24,358}},trim);
+    // Monster picture.
+    shape({{440,48},{742,48},{750,56},{750,398},{440,398}},trim);
+    shape({{446,56},{738,56},{744,62},{744,392},{446,392}},clear);
+    // Name bar and help text.
+    shape({{50,412},{736,412},{752,428},{752,606},{722,638},{50,638},{28,616},{28,434}},trim);
+    shape({{53,418},{733,418},{746,431},{746,603},{719,632},{53,632},{34,613},{34,437}},panel);
+    shape({{52,438},{734,438},{734,480},{52,480}},trim);
+    shape({{56,442},{730,442},{730,476},{56,476}},panel);
+    // The game's prev / next arrows.
+    shape({{58,445},{82,445},{82,473},{58,473}},clear);
+    shape({{706,445},{730,445},{730,473},{706,473}},clear);
+    return mask;
+}
 // Canvas (768 x 672 over the centred 4:3 picture) to overlay reference units.
 constexpr float overlay_x(float x){return 64.f+x*.5f;}
 constexpr float overlay_y(float y){return y/1.5f;}

@@ -1326,6 +1326,50 @@ int main(){
      put(rt+0x18,3);put(state_addr+0x14,sp);frame_cb(nullptr);
      assert(editor_source==sp&&get(rs+0x80+12)==float_bits(1.f)&&get(rs+0xC0+12)==float_bits(1.f));
      put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+     // Monsterpedia (dev.107): stats page, its help text and the picture.
+     {
+         constexpr uint32_t pp=0x00556000,pw=0x00557000,pl=0x00557100,pv=0x00557200;
+         put(pp+0xec,pw);put(pw,at("func_002CDB30"));put(pw+4,at("func_002CDD88"));put(pw+0x10,1);
+         put(pp+0xec+4,pl);put(pl,at("func_002CC490"));put(pl+4,at("func_002CC6B0"));put(pl+0x10,1);
+         put(pl+0x18,uint32_t(-100));put(pl+0x1c,250);put(pl+0x20,300);put(pl+0x24,60);put(pl+0x30,4);put(pl+0x34,0x3113);
+         put(pp+0xec+8,pv);put(pv,at("func_002DA328"));put(pv+4,at("func_002DA9A8"));put(pv+0x10,9);
+         put(rt+0x18,6);
+         for(uint32_t i=4;i<6;++i){put(rt+0x1C+8*i,0xAEu+2u+(i-4));put(rt+0x1C+8*i+4,rs+0x40*i);put(rs+0x40*i+12,float_bits(1.f));}
+         std::vector<uint8_t> formats_before(ram+0x001AB9C0,ram+0x001AB9E8);
+         std::strcpy(reinterpret_cast<char*>(ram+0x001AB9C0),"%s");std::strcpy(reinterpret_cast<char*>(ram+0x001AB9C8),"???");
+         std::strcpy(reinterpret_cast<char*>(ram+0x001AB9D8),"%d %s");
+         put(0x001AB9B0,3);put(0x001AB9B8,10);
+         const uint32_t entry=0x00264630u+24u*3u;put(entry+8,0x3300);put(entry+12,0x3301u|(0x3302u<<16));
+         put(0x00188510u+12u,7);
+         static const std::pair<int32_t,const char*> words[]={{0x31C6,"Monsterpedia"},{0x31F3,"Health"},{0x31F4,"Armor"},{0x31F2,"Toughness"},{0x31F5,"Damage"},
+             {0x31F6,"Size:"},{0x31F7,"Home Planet:"},{0x2F61,"enemies killed"},{0x2F40,"prev"},{0x2F41,"next"},{0x2F42,"exit \x10"},
+             {0x3300,"MSR II"},{0x3301,"Medium"},{0x3302,"Yeedil"}};
+         for(uint32_t i=0;i<14;++i)std::strcpy(reinterpret_cast<char*>(ram+0x00631000+0x40*i),words[i].second);
+         extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<14;++i)if(words[i].first==id)return int32_t(0x00631000+0x40*i);return 0;};
+         put(state_addr+0x14,pp);frame_cb(nullptr);
+         assert(editor_source==pp&&snapshot.view==View::help_monsterpedia&&snapshot.description.on&&get(pl+0x10)==(1u|4u)&&get(pv+0x10)==9u);
+         assert(get(rs+0x100+12)==float_bits(0.f)&&get(rs+0x140+12)==float_bits(0.f)&&get(rs+0x40+12)==float_bits(1.f));
+         assert(ram[0x001AB9C0]==0&&ram[0x001AB9C8]==0&&ram[0x001AB9D8]==0&&ram[0x001AB9C1]=='s');
+         for(const int32_t id:{0x31C6,0x31F3,0x2F61,0x2F42,0x3300,0x3301,0x3302})assert(lookup_cb(id)==int32_t(fake_blank));
+         const auto has=[&](const char* text){const auto& t=snapshot.editor_texts;return std::any_of(t.begin(),t.end(),[&](const EditorDraw& d){return d.text==text;});};
+         assert(has("Monsterpedia")&&has("Health")&&has("Size:")&&has("MSR II")&&has("Medium")&&has("Yeedil")&&has("7 enemies killed")&&has("prev")&&has("next")&&has("Exit"));
+         // A second frame reads the formats from the saved copy.
+         frame_cb(nullptr);assert(has("7 enemies killed")&&has("Size:"));
+         overlay_callback(nullptr,&o);
+         // An unmet monster: labels only; the last one has no "next".
+         put(0x00188510u+12u,0);frame_cb(nullptr);assert(has("Health")&&!has("MSR II")&&!has("prev")&&has("Exit"));
+         put(0x00188510u+12u,7u<<16);put(0x001AB9B8,3);frame_cb(nullptr);assert(has("0 enemies killed")&&has("prev")&&!has("next"));
+         // Leaving puts the formats and rims back.
+         put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&get(pl+0x10)==1u);
+         assert(!std::strcmp(reinterpret_cast<char*>(ram+0x001AB9C0),"%s")&&!std::strcmp(reinterpret_cast<char*>(ram+0x001AB9D8),"%d %s"));
+         assert(get(rs+0x100+12)==float_bits(1.f)&&get(rs+0x140+12)==float_bits(1.f)&&lookup_cb(0x3300)!=int32_t(fake_blank));
+         // An unknown format keeps the page native.
+         put(state_addr+0x18,0);std::strcpy(reinterpret_cast<char*>(ram+0x001AB9D8),"%x %s");frame_cb(nullptr);
+         assert(!editor_source&&ram[0x001AB9C0]=='%'&&get(rs+0x100+12)==float_bits(1.f));
+         std::memcpy(ram+0x001AB9C0,formats_before.data(),formats_before.size());help_refused_source=0;
+         put(0x001AB9B0,0);put(0x001AB9B8,0);put(entry+8,0);put(entry+12,0);put(0x00188510u+12u,0);
+         std::memset(ram+pp,0,0x130);extra_lookup=nullptr;
+     }
      std::memcpy(ram+rt,table_before.data(),table_before.size());
      std::memset(ram+cp,0,0x130);std::memset(ram+sp,0,0x130);put(state_addr+0x14,mp);
      // Default + Classic leaves both native.
