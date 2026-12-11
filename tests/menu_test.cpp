@@ -1281,6 +1281,37 @@ int main(){
      overlay_callback(nullptr,&o);
      put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&get(ml+0x10)==1u);
      assert(lookup_cb(0x2d4f)==int32_t(fake_exit)&&lookup_cb(0x3111)!=int32_t(fake_blank));
+     // Controller: popup and picture stay drawn; title and Exit blanked.
+     constexpr uint32_t cp=0x0054A000,cw=0x0054B000,cv=0x0054B100;
+     put(cp+0xec,cw);put(cw,at("func_002D5048"));put(cw+4,at("func_002D50F0"));put(cw+0x10,1);
+     put(cp+0xec+4,cv);put(cv,at("func_002DAD18"));put(cv+4,at("func_002DAE90"));put(cv+0x10,9);
+     std::strcpy(reinterpret_cast<char*>(ram+0x00630A00),"Controller");
+     std::strcpy(reinterpret_cast<char*>(ram+0x00630A40),"Ship");std::strcpy(reinterpret_cast<char*>(ram+0x00630A80),"Help");std::strcpy(reinterpret_cast<char*>(ram+0x00630AC0),"Rotate");
+     extra_lookup=[](int32_t id)->int32_t{return id==0x2D62?0x00630900:id==0x2D61?0x00630A00:id==0x3213?0x00630A40:id==0x2D55?0x00630A80:id==0x3212?0x00630AC0:0;};
+     put(state_addr+0x18,0);put(state_addr+0x14,cp);frame_cb(nullptr);
+     assert(editor_source==cp&&snapshot.view==View::help_controller&&!snapshot.help_list.on);
+     assert(lookup_cb(0x2D61)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x2D62)!=int32_t(fake_blank));
+     {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Controller";}));}
+     assert(get(cw+0x10)==1u&&get(cv+0x10)==9u);
+     overlay_callback(nullptr,&o);
+     // Ship Help: page widget plus its help text label.
+     constexpr uint32_t sp=0x0054C000,sw=0x0054D000,sl=0x0054D100;
+     put(sp+0xec,sw);put(sw,at("func_002D36A0"));put(sw+4,at("func_002D3FA0"));put(sw+0x10,1);
+     put(sp+0xec+4,sl);put(sl,at("func_002CC490"));put(sl+4,at("func_002CC6B0"));put(sl+0x10,1);
+     put(sl+0x18,uint32_t(-100));put(sl+0x1c,250);put(sl+0x20,300);put(sl+0x24,60);put(sl+0x30,4);put(sl+0x34,0x3113);
+     put(0x001AA450u+1*4,1);
+     put(state_addr+0x14,sp);frame_cb(nullptr);
+     assert(editor_source==sp&&snapshot.view==View::help_ship&&snapshot.description.on&&get(sl+0x10)==(1u|4u));
+     assert(lookup_cb(0x3213)==int32_t(fake_blank)&&lookup_cb(0x3212)==int32_t(fake_blank)&&lookup_cb(0x2D55)==int32_t(fake_blank)&&lookup_cb(0x2D61)!=int32_t(fake_blank));
+     {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Ship Help";}));
+      assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Rotate";}));}
+     overlay_callback(nullptr,&o);
+     // Its text label in an unknown mode: the page stays native.
+     put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(get(sl+0x10)==1u);
+     put(sl+0x30,0x80);frame_cb(nullptr);assert(!editor_source&&get(sl+0x10)==1u&&lookup_cb(0x3213)!=int32_t(fake_blank));
+     put(sl+0x30,4);help_refused_source=0;
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&lookup_cb(0x2d4f)==int32_t(fake_exit));put(state_addr+0x18,0);
+     std::memset(ram+cp,0,0x130);std::memset(ram+sp,0,0x130);put(state_addr+0x14,mp);
      // Default + Classic leaves both native.
      put(state_addr+0x18,0);weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!editor_source);
      put(0x00254EC8u,0);put(0x00254EC8u+4,0);extra_lookup=nullptr;put(state_addr+0x14,ip);std::memset(ram+lp,0,0x130);std::memset(ram+mp,0,0x130);

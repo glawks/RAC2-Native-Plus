@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.98 Weapons Help and Gadgets Help themed
+
+- glawks asked for the Help tab's sub-pages next. The dev.95 survey identified them by widget (level 2): Weapons Help and Gadgets Help are one page (update 002D3400, draw item_menu_draw at gui+0x3C108 via L00_0034C8E8, plus the second-text label 002CC6B0 and the help video 002DA9A8). Help Log (menu_draw_frame, 0x3C440), Controller (002D50F0/002DAE90), Ship Help (002D36A0/002D3FA0) and Monsterpedia (DrawItemStatsMenu 002CDD88, resident sprites 0xAE-0xB1) stay native for now; Moves has not been surveyed yet.
+- On coloured Default these two pages get a Native+ window (src/help_shell.h, traced from glawks's captures) in the Gadgets style: window sprites recoloured through their colour words, native icon column (icons and selection box) and video in openings, title, Exit and paragraph in the Native+ font (paragraph hidden through its own visibility value, colour codes kept). The second text label uses the Items description path, now matched by level address. All or nothing: any unexpected widget or label keeps the page native (`Native+ Help page:` log line says why).
+- Tested: UBSan mock (identity by level address, fields hidden and restored byte for byte, refusal on a wrong Exit label or extra widget, Default+Classic native), real-SDK clang check. glawks to check: both pages with several items, colour words in the paragraph (Thermanator), long paragraphs, the lower panel, video framing, Exit and back.
+
 ## 2026-12-11 — 0.1.0-dev.97 Specials icons read as icon ids
 
 - glawks's dev.96 test: Help draws, Specials stayed native with `icons not ready 5/6`. One cause: `tab_menu_draw_icons` treats the records differently per tab. Help/Options records are frames of the tab's icon; Specials records are icon ids drawn at frame 0, and only the value 5 means icon 60062 frame 5. Native+ read every Specials record as a frame, so five keys were invalid: never preloaded, never found (the one ready icon was 60062/5). Preload and the page now read them as ids.

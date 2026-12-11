@@ -85,6 +85,53 @@ inline classic_weapons::Mask help_moves(){
     shape({{368,371},{381,358},{722,358},{732,368},{732,596},{709,620},{368,620}},panel);
     return mask;
 }
+// Controller (dev.103): the simple popup box (resident sprites 0x8B-0x8D)
+// keeps the game's controller picture (a texture with its own frame and
+// labels) native; the title plate and the Exit box are Native+.
+inline classic_weapons::Mask help_controller(){
+    using namespace classic_weapons;
+    constexpr int w=gadget_shell::w,h=gadget_shell::h;
+    Mask mask(w*h,clear);
+    const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
+    shape({{172,120},{199,86},{569,86},{596,120},{569,154},{482,154},{474,162},{290,162},{282,154},{199,154}},trim);
+    shape({{180,120},{203,92},{565,92},{588,120},{565,148},{479,148},{471,156},{293,156},{285,148},{203,148}},light);
+    shape({{186,120},{206,96},{562,96},{582,120},{562,144},{206,144}},panel);
+    shape({{254,478},{298,478},{308,490},{458,490},{468,478},{512,478},{512,608},{502,618},{264,618},{254,608}},trim);
+    shape({{260,484},{296,484},{306,496},{460,496},{470,484},{506,484},{506,605},{499,612},{267,612},{260,605}},panel);
+    return mask;
+}
+// Ship Help (dev.103): options_menu_draw's frame (resident sprites
+// 0xD0-0xD3). Openings keep the game's ship model, its grid, the controller
+// icon and the row of ship part choices with its selection box.
+inline classic_weapons::Mask help_ship(){
+    using namespace classic_weapons;
+    constexpr int w=gadget_shell::w,h=gadget_shell::h;
+    Mask mask(w*h,clear);
+    const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
+    shape({{12,60},{50,14},{420,14},{446,48},{722,48},{757,82},{757,352},{731,380},{731,524},{750,544},{750,630},{734,648},{42,648},{18,628},{18,548},{38,528},{38,390},{12,364}},trim);
+    shape({{18,62},{53,20},{417,20},{443,54},{719,54},{751,85},{751,349},{725,377},{725,527},{744,547},{744,627},{731,642},{45,642},{24,625},{24,551},{44,531},{44,387},{18,361}},panel);
+    // Title plate.
+    shape({{24,58},{56,24},{412,24},{440,58}},trim);
+    shape({{30,56},{58,28},{410,28},{434,56}},light);
+    shape({{34,54},{60,31},{408,31},{429,54}},panel);
+    // Ship model.
+    shape({{28,66},{596,66},{596,360},{28,360}},trim);
+    shape({{50,76},{574,76},{588,90},{588,336},{572,352},{52,352},{36,336},{36,90}},clear);
+    // Controller icon and "Rotate Ship".
+    shape({{600,70},{744,70},{744,264},{600,264}},trim);
+    shape({{606,76},{738,76},{738,258},{606,258}},panel);
+    shape({{608,80},{736,80},{736,168},{608,168}},clear);
+    // Exit.
+    shape({{600,270},{744,270},{744,358},{600,358}},trim);
+    shape({{606,276},{738,276},{738,352},{606,352}},panel);
+    // Help text.
+    shape({{38,376},{52,362},{702,362},{716,376},{716,506},{38,506}},trim);
+    shape({{44,379},{55,368},{699,368},{710,379},{710,500},{44,500}},panel);
+    // Ship part choices and the selection box.
+    shape({{30,514},{722,514},{740,532},{740,634},{30,634}},trim);
+    shape({{60,524},{708,524},{724,540},{724,608},{708,624},{60,624},{44,608},{44,540}},clear);
+    return mask;
+}
 // Canvas (768 x 672 over the centred 4:3 picture) to overlay reference units.
 constexpr float overlay_x(float x){return 64.f+x*.5f;}
 constexpr float overlay_y(float y){return y/1.5f;}

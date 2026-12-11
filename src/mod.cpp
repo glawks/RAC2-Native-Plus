@@ -46,13 +46,13 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.102";
+constexpr char version[] = "0.1.0-dev.103";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
 constexpr int chunk = 8;
 constexpr uint32_t reset_tag = 1;
-enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, video, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves };
+enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, video, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves, help_controller, help_ship };
 enum class Action { none, mod, prev, next, back, prefs, sort, defaults, reset, renderer, transparency, font, typeface, pause_style, weapon_theme, browse, appearance, diagnostics, help, hub };
 struct Row { std::string label; uint32_t kind; Action action; int arg; uint32_t choice; std::string value; std::string full_label; };
 struct Entry { int index; std::string id, name, version; int count; };
@@ -337,7 +337,7 @@ int font_images[2]={-1,-1};
 bool frame_registered = false;
 std::array<int,4> gadget_images{};
 std::array<int,3> items_images{};
-std::array<int,4> help_items_images{}, help_log_images{}, help_moves_images{};
+std::array<int,4> help_items_images{}, help_log_images{}, help_moves_images{}, help_controller_images{}, help_ship_images{};
 std::array<int,3> quick_select_images{};
 // Native-art washes: Gadgets, Items, Quick Select.
 // One Native+ slot border, drawn in place of the hidden native slot frame.
@@ -346,7 +346,7 @@ uint32_t editor_source=0;
 // Help Log and Moves (dev.100): texts the game still draws but Native+ shows
 // in its own font, blanked by the text hook while that page is current.
 std::vector<int32_t> help_list_ids;
-bool help_moves_texts=false;
+std::vector<int32_t> help_blank_ids; // texts the page prints itself
 uint32_t help_text_source=0;
 
 bool overlay_registered = false, under_registered = false, page_visible = false, asking = false;
@@ -1692,7 +1692,7 @@ void apply_editor_text(View view,uint32_t obj,Snapshot& next){
     auto& e=editor_text;
     if(e.object&&(e.object!=obj||e.view!=view||e.level!=st.level||e.loads!=st.loads))restore_editor_text();
     e.object=obj;e.view=view;e.level=st.level;e.loads=st.loads;
-    std::string sample=view==View::items?"Items":view==View::help_items?"Help":view==View::help_log?"Help Log":view==View::help_moves?"Moves":"Quick Select";
+    std::string sample=view==View::items?"Items":view==View::help_items?"Help":view==View::help_log?"Help Log":view==View::help_moves?"Moves":view==View::help_controller?"Controller":view==View::help_ship?"Ship Help":"Quick Select";
     for(const auto& spec:editor_labels(view)){
         const auto label=obj+spec.offset,field=label+0x40,pos=read_word(label);
         auto it=std::find_if(e.labels.begin(),e.labels.end(),[&](const WeaponText& w){return w.field==field;});
@@ -2015,13 +2015,13 @@ void apply_native_chrome(View view,uint32_t obj,Snapshot& next){
     if(sample!=native_chrome_sample){native_chrome_sample=sample;log(OPENRAC_LOG_INFO,"Native+ equipment chrome: "+sample);}
 }
 void restore_options() {
-    help_list_ids.clear();help_moves_texts=false;help_text_source=0;
+    help_list_ids.clear();help_blank_ids.clear();help_text_source=0;
     if(editor_source){
         editor_source=0;
         restore_native_chrome();
         restore_editor_text();
         std::lock_guard<std::mutex> lock(snapshot_mutex);
-        if(snapshot.view==View::items||snapshot.view==View::quick_select||snapshot.view==View::help_items||snapshot.view==View::help_log||snapshot.view==View::help_moves)snapshot={};
+        if(snapshot.view==View::items||snapshot.view==View::quick_select||snapshot.view==View::help_items||snapshot.view==View::help_log||snapshot.view==View::help_moves||snapshot.view==View::help_controller||snapshot.view==View::help_ship)snapshot={};
     }
     restore_gadgets();
     restore_weapons();
@@ -2780,7 +2780,7 @@ bool help_items_page(uint32_t source,int level){
 struct HelpTextPage{View view=View::list;uint32_t list=0,label=0;};
 HelpTextPage help_text_page(uint32_t source,int level){
     if(!guest_range(source,0x130))return {};
-    HelpTextPage out;bool frame=false,popup=false,video=false;unsigned lists=0;
+    HelpTextPage out;bool frame=false,popup=false,video=false,pad=false,picture=false,ship=false;unsigned lists=0;
     for(unsigned i=0;i<14;++i){
         const auto w=read_word(source+0xEC+4*i);if(!w)continue;
         if(!guest_range(w,0x48))return {};
@@ -2788,10 +2788,16 @@ HelpTextPage help_text_page(uint32_t source,int level){
         if(u&&level_function(u,level,"func_L00_0034C038")&&level_function(d,level,"func_L00_0034C060")){frame=true;continue;}
         if(!u&&level_function(d,level,"func_002D4E48")){popup=true;continue;}
         if(u&&level_function(u,level,"func_002D5EC0")&&level_function(d,level,"func_002D89D8")){out.list=w;++lists;continue;}
-        if(u&&level_function(d,level,"func_002CC6B0")&&(level_function(u,level,"func_002D8338")||level_function(u,level,"func_002D4FF0"))){if(out.label)return {};out.label=w;continue;}
+        if(u&&level_function(d,level,"func_002CC6B0")&&(level_function(u,level,"func_002D8338")||level_function(u,level,"func_002D4FF0")||level_function(u,level,"func_002CC490"))){if(out.label)return {};out.label=w;continue;}
+        if(u&&level_function(u,level,"func_002D5048")&&level_function(d,level,"func_002D50F0")){pad=true;continue;}
+        if(u&&level_function(u,level,"func_002DAD18")&&level_function(d,level,"func_002DAE90")){picture=true;continue;}
+        if(u&&level_function(u,level,"func_002D36A0")&&level_function(d,level,"func_002D3FA0")){ship=true;continue;}
         if(u&&level_function(u,level,"func_002DA328")&&level_function(d,level,"func_002DA9A8")){video=true;continue;}
         return {};
     }
+    // Controller: popup and picture only. Ship Help: its page and the text.
+    if(pad||picture){if(!pad||!picture||frame||popup||ship||video||lists||out.label)return {};out.view=View::help_controller;return out;}
+    if(ship){if(frame||popup||video||lists||!out.label)return {};out.view=View::help_ship;return out;}
     if(lists!=1||frame==popup||(frame&&video))return {};
     out.view=frame?View::help_log:View::help_moves;
     return out;
@@ -2809,7 +2815,7 @@ uint32_t help_label_text_id(uint32_t list){
 }
 bool help_text_blanked(int32_t text_id){
     if(!help_text_source||!equipment_page_current(help_text_source))return false;
-    if(help_moves_texts&&(text_id==0x2D62||text_id==0x2D4F))return true;
+    if(std::find(help_blank_ids.begin(),help_blank_ids.end(),text_id)!=help_blank_ids.end())return true;
     return std::find(help_list_ids.begin(),help_list_ids.end(),text_id)!=help_list_ids.end();
 }
 // The list stays the game's: it still draws (blank rows), so selection,
@@ -2881,7 +2887,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     const bool help=coloured_default()&&status_now(help_st)&&help_items_page(source,help_st.level);
     HelpTextPage text_page;
     if(!help&&coloured_default()&&status_now(help_st))text_page=help_text_page(source,help_st.level);
-    if(!help&&!text_page.list)help_refused_source=0;
+    if(!help&&text_page.view==View::list)help_refused_source=0;
     if(overhaul_quick_select&&editor_widget_matches(source,0x578u,0x90u)){
         // InitRadialMenu attaches this object to the resident UI root.
         // These fields identify the active editor independently of selection.
@@ -2901,7 +2907,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
         if(!read_word(obj+0x290)||read_word(obj+0x294)>2||(read_word(obj+0x1b0+0x40)&&read_word(obj+0x1b0+0x40)!=obj+0x120u)){
             help_log("native: object mode="+std::to_string(read_word(obj+0x294))+" title="+std::to_string(read_word(obj+0x1b0+0x40)));return false;}
         editor=View::help_items;
-    }else if(text_page.list){
+    }else if(text_page.view!=View::list){
         if(help_refused_source==source)return false;
         editor=text_page.view;
         obj=editor==View::help_log?gui+0x3C440u:source;
@@ -2911,7 +2917,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     if(editor_source!=source){
         restore_options();
         editor_source=source;
-        const char* name=editor==View::items?"Items":editor==View::help_items?"Help sub-page":editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":"Quick Select";
+        const char* name=editor==View::items?"Items":editor==View::help_items?"Help sub-page":editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":editor==View::help_ship?"Ship Help":"Quick Select";
         log(OPENRAC_LOG_INFO,std::string("Native+ ")+name+" overlay active page="+std::to_string(source));
     }
     read_weapon_style();
@@ -2921,9 +2927,9 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     apply_native_chrome(editor,obj,next);
     apply_editor_text(editor,obj,next);
     if(editor==View::items||editor==View::help_items)apply_item_description(source,next);
-    else if(editor==View::help_log||editor==View::help_moves)apply_item_description(source,next,true,text_page.list);
+    else if(editor==View::help_log||editor==View::help_moves||editor==View::help_ship)apply_item_description(source,next,true,text_page.list);
     else restore_item_description();
-    if(editor==View::help_log||editor==View::help_moves){
+    if(editor==View::help_log||editor==View::help_moves||editor==View::help_controller||editor==View::help_ship){
         // All or nothing, as on Weapons Help: every text under the Native+
         // window must be Native+ (or not drawn by the game).
         std::string why;
@@ -2931,22 +2937,45 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
             const auto& e=editor_text;
             const auto owned=[&](uint32_t off){return std::any_of(e.labels.begin(),e.labels.end(),[&](const WeaponText& l){return l.field==obj+off+0x40;});};
             if(!owned(0x1a0)||!owned(0x1e8))why="labels title="+std::to_string(owned(0x1a0))+" exit="+std::to_string(owned(0x1e8))+" ("+editor_text_sample+")";
-        }else{
-            // menu_popup_box_draw prints the title (0x2D62) and Exit (0x2D4F)
-            // itself every draw; the text hook blanks both on this page.
-            std::string title;
-            const auto t=original_text_lookup?uint32_t(original_text_lookup(0x2D62)):0u,x=original_text_lookup?uint32_t(original_text_lookup(0x2D4F)):0u;
-            if(!t||!weapon_text(t,48,title)||title.empty()||!x||!prompt_matches(x,"Exit"))why="Moves title/Exit texts";
+        }
+        // The other pages print their texts themselves every draw (Moves:
+        // menu_popup_box_draw 0x2D62; Controller: menu_popup_box_draw_simple
+        // 0x2D61; Ship Help: options_menu_draw "Ship Help" from 0x3213 and
+        // 0x2D55, "Rotate"/"Ship" 0x3212/0x3213; all Exit 0x2D4F): the text
+        // hook blanks those ids on the page and Native+ draws them.
+        std::vector<int32_t> blank;
+        const auto game=[&](int32_t id,std::string& text){
+            const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
+            blank.push_back(id);
+            return a&&weapon_text(a,48,text)&&!text.empty();
+        };
+        const auto exit_ok=[&]{
+            const auto a=original_text_lookup?uint32_t(original_text_lookup(0x2D4F)):0u;
+            blank.push_back(0x2D4F);
+            return a&&prompt_matches(a,"Exit");
+        };
+        std::string title,second,third;
+        if(editor==View::help_moves){
+            if(!game(0x2D62,title)||!exit_ok())why="Moves title/Exit texts";
+            else{next.editor_texts.push_back({153.5f,38.7f,20,0,editor_centre,title});next.editor_texts.push_back({398.f,398.7f,0,70,editor_prompt_exit,"Exit"});}
+        }else if(editor==View::help_controller){
+            if(!game(0x2D61,title)||!exit_ok())why="Controller title/Exit texts";
+            else{next.editor_texts.push_back({256.5f,78.f,20,0,editor_centre,title});next.editor_texts.push_back({256.5f,368.f,0,70,editor_prompt_exit,"Exit"});}
+        }else if(editor==View::help_ship){
+            if(!game(0x3213,title)||!game(0x2D55,second)||!game(0x3212,third)||!exit_ok())why="Ship Help texts";
             else{
-                next.editor_texts.push_back({153.5f,38.7f,20,0,editor_centre,title});
-                next.editor_texts.push_back({398.f,398.7f,0,70,editor_prompt_exit,"Exit"});
+                next.editor_texts.push_back({183.f,28.f,20,0,editor_centre,title+" "+second});
+                next.editor_texts.push_back({397.5f,133.3f,20,0,editor_centre,third});
+                next.editor_texts.push_back({397.5f,152.7f,20,0,editor_centre,title});
+                next.editor_texts.push_back({398.f,210.f,0,70,editor_prompt_exit,"Exit"});
             }
         }
         if(why.empty()&&text_page.label&&!(read_word(text_page.label+0x10)&hidden_bit))why="help text native ("+item_description_sample+")";
-        if(why.empty())apply_help_list(text_page.list,editor,next,why);
+        if(why.empty()&&text_page.list)apply_help_list(text_page.list,editor,next,why);
         if(!why.empty()){help_log("native: "+why);restore_options();help_refused_source=source;return false;}
-        help_moves_texts=editor==View::help_moves;help_text_source=source;
-        help_log(std::string("Native+ ")+(editor==View::help_log?"Help Log":"Moves")+" page="+std::to_string(source)+" level="+std::to_string(help_st.level));
+        if(editor!=View::help_log)help_blank_ids=std::move(blank);
+        help_text_source=source;
+        help_log(std::string("Native+ ")+(editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":"Ship Help")+" page="+std::to_string(source)+" level="+std::to_string(help_st.level));
     }
     if(editor==View::help_items){
         // All or nothing: the title, Exit and paragraph must all be Native+,
@@ -2990,6 +3019,14 @@ constexpr LevelFunction level_functions[]={
     {"func_002D5EC0",0x002D5EC0u,{0x0034F320,0x003456F8,0x00356298,0x003509F8,0x00372D70,0x00361878,0x003907A0,0x00345400,0x0035D858,0x0034C688,0x00363688,0x00363C38,0x00354D70,0x00358DC8,0x00359A48,0x00367FE8,0x00347200,0x00352930,0x0036B628,0x0034D350,0x003653A0,0,0x00352CB0,0x003573C8,0x00346988,0x0035B8B8,0x0034ED10,0,0,0,0x0034FD28}},
     {"func_002D8338",0x002D8338u,{0x00351798,0x00347B70,0x00358710,0x00352E70,0x003751E8,0x00363CF0,0x00392C18,0x00347878,0x0035FCD0,0x0034EB00,0x00365B00,0x003660B0,0x003571E8,0x0035B240,0x0035BEC0,0x0036A460,0x00349678,0x00354DA8,0x0036DAA0,0x0034F7C8,0x00367818,0,0x00355128,0x00359840,0x00348E00,0x0035DD30,0x00351188,0,0,0,0x003521A0}},
     {"func_002D89D8",0x002D89D8u,{0x00351E38,0x00348210,0x00358DB0,0x00353510,0x00375888,0x00364390,0x003932B8,0x00347F18,0x00360370,0x0034F1A0,0x003661A0,0x00366750,0x00357888,0x0035B8E0,0x0035C560,0x0036AB00,0x00349D18,0x00355448,0x0036E140,0x0034FE68,0x00367EB8,0,0x003557C8,0x00359EE0,0x003494A0,0x0035E3D0,0x00351828,0,0,0,0x00352840}},
+    // Controller and Ship Help (dev.103, glawks's dev.98 survey, level 2).
+    {"func_002CC490",0x002CC490u,{0x003458F0,0x0033BCC8,0x0034C868,0x00346FC8,0x00369340,0x00357E48,0x00386D70,0x0033B9D0,0x00353E28,0x00342C58,0x00359C58,0x0035A208,0x0034B340,0x0034F398,0x00350018,0x0035E5B8,0x0033D7D0,0x00348F00,0x00361BF8,0x00343920,0x0035B970,0,0x00349280,0x0034D998,0x0033CF58,0x00351E88,0x003452E0,0,0,0,0x003462F8}},
+    {"func_002D36A0",0x002D36A0u,{0x0034CB00,0x00342ED8,0x00353A78,0x0034E1D8,0x00370550,0x0035F058,0x0038DF80,0x00342BE0,0x0035B038,0x00349E68,0x00360E68,0x00361418,0x00352550,0x003565A8,0x00357228,0x003657C8,0x003449E0,0x00350110,0x00368E08,0x0034AB30,0x00362B80,0,0x00350490,0x00354BA8,0x00344168,0x00359098,0x0034C4F0,0,0,0,0x0034D508}},
+    {"func_002D3FA0",0x002D3FA0u,{0x0034D400,0x003437D8,0x00354378,0x0034EAD8,0x00370E50,0x0035F958,0x0038E880,0x003434E0,0x0035B938,0x0034A768,0x00361768,0x00361D18,0x00352E50,0x00356EA8,0x00357B28,0x003660C8,0x003452E0,0x00350A10,0x00369708,0x0034B430,0x00363480,0,0x00350D90,0x003554A8,0x00344A68,0x00359998,0x0034CDF0,0,0,0,0x0034DE08}},
+    {"func_002D5048",0x002D5048u,{0x0034E4A8,0x00344880,0x00355420,0x0034FB80,0x00371EF8,0x00360A00,0x0038F928,0x00344588,0x0035C9E0,0x0034B810,0x00362810,0x00362DC0,0x00353EF8,0x00357F50,0x00358BD0,0x00367170,0x00346388,0x00351AB8,0x0036A7B0,0x0034C4D8,0x00364528,0,0x00351E38,0x00356550,0x00345B10,0x0035AA40,0x0034DE98,0,0,0,0x0034EEB0}},
+    {"func_002D50F0",0x002D50F0u,{0x0034E550,0x00344928,0x003554C8,0x0034FC28,0x00371FA0,0x00360AA8,0x0038F9D0,0x00344630,0x0035CA88,0x0034B8B8,0x003628B8,0x00362E68,0x00353FA0,0x00357FF8,0x00358C78,0x00367218,0x00346430,0x00351B60,0x0036A858,0x0034C580,0x003645D0,0,0x00351EE0,0x003565F8,0x00345BB8,0x0035AAE8,0x0034DF40,0,0,0,0x0034EF58}},
+    {"func_002DAD18",0x002DAD18u,{0x00354178,0x0034A550,0x0035B0F0,0x00355850,0x00377BC8,0x003666D0,0x003955F8,0x0034A258,0x003626B0,0x003514E0,0x003684E0,0x00368A90,0x00359BC8,0x0035DC20,0x0035E8A0,0x0036CE40,0x0034C058,0x00357788,0x00370480,0x003521A8,0x0036A1F8,0,0x00357B08,0x0035C220,0x0034B7E0,0x00360710,0x00353B68,0,0,0,0x00354B80}},
+    {"func_002DAE90",0x002DAE90u,{0x003542F0,0x0034A6C8,0x0035B268,0x003559C8,0x00377D40,0x00366848,0x00395770,0x0034A3D0,0x00362828,0x00351658,0x00368658,0x00368C08,0x00359D40,0x0035DD98,0x0035EA18,0x0036CFB8,0x0034C1D0,0x00357900,0x003705F8,0x00352320,0x0036A370,0,0x00357C80,0x0035C398,0x0034B958,0x00360888,0x00353CE0,0,0,0,0x00354CF8}},
     {"func_002CC6B0",0x002CC6B0u,{0x00345B10,0x0033BEE8,0x0034CA88,0x003471E8,0x00369560,0x00358068,0x00386F90,0x0033BBF0,0x00354048,0x00342E78,0x00359E78,0x0035A428,0x0034B560,0x0034F5B8,0x00350238,0x0035E7D8,0x0033D9F0,0x00349120,0x00361E18,0x00343B40,0x0035BB90,0,0x003494A0,0x0034DBB8,0x0033D178,0x003520A8,0x00345500,0,0,0,0x00346518}},
 };
 bool level_function(uint32_t address,int level,const char* name){
@@ -3966,13 +4003,13 @@ void draw(void*,const openrac_overlay* o) {
         if(weapon_exit_replaced&&equipment_page_current(weapons.source))p.equipment_prompt(nx(394),398.5f,18,52*native_scale,white,OPENRAC_UI_TRIANGLE,"Exit");
         return;
     }
-    if(s.view==View::gadgets||s.view==View::items||s.view==View::quick_select||s.view==View::help_items||s.view==View::help_log||s.view==View::help_moves){
+    if(s.view==View::gadgets||s.view==View::items||s.view==View::quick_select||s.view==View::help_items||s.view==View::help_log||s.view==View::help_moves||s.view==View::help_controller||s.view==View::help_ship){
         const float native_scale=std::min(1.f,(4.f/3.f)/aspect)/.75f;
         const auto nx=[&](float x){return 256.f+(x-256.f)*native_scale;};
         const bool editor=s.view!=View::gadgets;
         const auto& editor_images=s.view==View::items?items_images:quick_select_images;
-        const bool help=s.view==View::help_items||s.view==View::help_log||s.view==View::help_moves;
-        const int* images=s.view==View::help_log?help_log_images.data():s.view==View::help_moves?help_moves_images.data():help?help_items_images.data():editor?editor_images.data():gadget_images.data();
+        const bool help=s.view==View::help_items||s.view==View::help_log||s.view==View::help_moves||s.view==View::help_controller||s.view==View::help_ship;
+        const int* images=s.view==View::help_log?help_log_images.data():s.view==View::help_moves?help_moves_images.data():s.view==View::help_controller?help_controller_images.data():s.view==View::help_ship?help_ship_images.data():help?help_items_images.data():editor?editor_images.data():gadget_images.data();
         const auto count=help?help_items_images.size():editor?editor_images.size():gadget_images.size();
         if(equipment_page_current(editor?s.equipment_source:gadgets.source)&&o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad&&
            std::all_of(images,images+count,[](int image){return image>0;})){
@@ -4357,6 +4394,8 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
             upload_equipment_images(help_shell::items_help(),help_items_images);
             upload_equipment_images(help_shell::help_log(),help_log_images);
             upload_equipment_images(help_shell::help_moves(),help_moves_images);
+            upload_equipment_images(help_shell::help_controller(),help_controller_images);
+            upload_equipment_images(help_shell::help_ship(),help_ship_images);
         }
         const auto native_mask=pause_row::artwork();
         for(size_t i=0;i<menu_art.size();++i){
@@ -4419,7 +4458,7 @@ OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     reset_hd_grid();hd_weapon_icons=false;
     for(auto& image:quick_select_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     for(auto& image:items_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
-    for(auto* images:{&help_items_images,&help_log_images,&help_moves_images})for(auto& image:*images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
+    for(auto* images:{&help_items_images,&help_log_images,&help_moves_images,&help_controller_images,&help_ship_images})for(auto& image:*images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     for(auto& image:gadget_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     if(native_ring_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,native_ring_image);
     native_ring_image=-1;
