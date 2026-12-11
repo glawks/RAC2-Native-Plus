@@ -45,7 +45,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.94";
+constexpr char version[] = "0.1.0-dev.95";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1882,6 +1882,7 @@ void restore_options() {
     if(was){options_log("restored");std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::pause_root||snapshot.view==View::options||snapshot.view==View::camera||snapshot.view==View::sound||snapshot.view==View::controls||snapshot.view==View::video||snapshot.view==View::toggles)snapshot={};}
 }
 // Pad reports are active-low little-endian. The left stick Y is byte 5.
+int native_tab_page(uint32_t source,int level);
 // Only intercept input on a validated Options page or our own overlay page.
 void options_pad(void*,int port,uint8_t* report,int size) {
     if(port!=0||!report||size<2)return;
@@ -2018,6 +2019,14 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         }
         // Left stick: discrete D-pad pulses in all four directions, with the
         // same deadzone and repeat as Weapons.
+        output(weapon_stick_input(report,size,in->tick,held,false));
+        return;
+    }
+    // Help or Specials left native (not validated for the redraw): the stick
+    // still moves like the D-pad.
+    if(!valid&&input_ok&&status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&
+       native_tab_page(read_word(state+0x14),st.level)>=0){
+        last_held=raw_held;
         output(weapon_stick_input(report,size,in->tick,held,false));
         return;
     }
@@ -2615,6 +2624,47 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     if(editor==View::items)apply_item_description(source,next);else restore_item_description();
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
+// The pause pages call the level program's own copy of each menu function,
+// not the executable's: a widget's callback is a level address, and the
+// SDK's function(name) does not name those copies (dev.94 log: Help and
+// Specials refused as "unknown widget slot=0"). Per-level addresses from
+// rac2-decomp config/levels/functions.tsv (NTSC-U; 0 = not in that level).
+struct LevelFunction{const char* name;uint32_t exe;uint32_t at[31];};
+constexpr LevelFunction level_functions[]={
+    {"func_002CDB30",0x002CDB30u,{0x00346F90,0x0033D368,0x0034DF08,0x00348668,0x0036A9E0,0x003594E8,0x00388410,0x0033D070,0x003554C8,0x003442F8,0x0035B2F8,0x0035B8A8,0x0034C9E0,0x00350A38,0x003516B8,0x0035FC58,0x0033EE70,0x0034A5A0,0x00363298,0x00344FC0,0x0035D010,0,0x0034A920,0x0034F038,0x0033E5F8,0x00353528,0x00346980,0,0,0,0x00347998}},
+    {"func_002CDA20",0x002CDA20u,{0x00346E80,0x0033D258,0x0034DDF8,0x00348558,0x0036A8D0,0x003593D8,0x00388300,0x0033CF60,0x003553B8,0x003441E8,0x0035B1E8,0x0035B798,0x0034C8D0,0x00350928,0x003515A8,0x0035FB48,0x0033ED60,0x0034A490,0x00363188,0x00344EB0,0x0035CF00,0,0x0034A810,0x0034EF28,0x0033E4E8,0x00353418,0x00346870,0,0,0,0x00347888}},
+    {"func_002CF5B0",0x002CF5B0u,{0x00348A10,0x0033EDE8,0x0034F988,0x0034A0E8,0x0036C460,0x0035AF68,0x00389E90,0x0033EAF0,0x00356F48,0x00345D78,0x0035CD78,0x0035D328,0x0034E460,0x003524B8,0x00353138,0x003616D8,0x003408F0,0x0034C020,0x00364D18,0x00346A40,0x0035EA90,0,0x0034C3A0,0x00350AB8,0x00340078,0x00354FA8,0x00348400,0,0,0,0x00349418}},
+    {"func_002CF2B8",0x002CF2B8u,{0x00348718,0x0033EAF0,0x0034F690,0x00349DF0,0x0036C168,0x0035AC70,0x00389B98,0x0033E7F8,0x00356C50,0x00345A80,0x0035CA80,0x0035D030,0x0034E168,0x003521C0,0x00352E40,0x003613E0,0x003405F8,0x0034BD28,0x00364A20,0x00346748,0x0035E798,0,0x0034C0A8,0x003507C0,0x0033FD80,0x00354CB0,0x00348108,0,0,0,0x00349120}},
+    {"func_002CC6B0",0x002CC6B0u,{0x00345B10,0x0033BEE8,0x0034CA88,0x003471E8,0x00369560,0x00358068,0x00386F90,0x0033BBF0,0x00354048,0x00342E78,0x00359E78,0x0035A428,0x0034B560,0x0034F5B8,0x00350238,0x0035E7D8,0x0033D9F0,0x00349120,0x00361E18,0x00343B40,0x0035BB90,0,0x003494A0,0x0034DBB8,0x0033D178,0x003520A8,0x00345500,0,0,0,0x00346518}},
+};
+bool level_function(uint32_t address,int level,const char* name){
+    for(const auto& f:level_functions){
+        if(std::strcmp(f.name,name))continue;
+        if(level>=0&&level<31&&f.at[level]&&address==f.at[level])return true;
+        return native_function(address,f.exe,name);
+    }
+    return native_function(address,0,name);
+}
+uint32_t level_function_address(int level,const char* name){
+    for(const auto& f:level_functions)if(!std::strcmp(f.name,name))return level>=0&&level<31?f.at[level]:0;
+    return 0;
+}
+// The page on screen is Help (tab 0) or Specials (tab 2) by its own widget,
+// whether Native+ draws it or it stays native. Returns the tab, or -1.
+int native_tab_page(uint32_t source,int level){
+    if(!api->relocate_data||!guest_range(source,0x130))return -1;
+    const auto gui_addr=api->relocate_data(0x001A8CFCu);
+    const auto gui=guest_range(gui_addr,4)?read_word(gui_addr):0;
+    if(!guest_range(gui,0x3C108u))return -1;
+    const auto list=gui+0x3BE08u,tab=read_word(list+0x2FC);
+    if((tab!=0&&tab!=2)||read_word(list+0x220)!=1||read_word(list+0x1CC)!=(tab==0?7u:6u))return -1;
+    for(unsigned i=0;i<14;++i){
+        const auto w=read_word(source+0xEC+4*i);
+        if(!guest_range(w,0x28))continue;
+        if(level_function(read_word(w),level,tab==0?"func_002CDB30":"func_002CF5B0")&&level_function(read_word(w+4),level,tab==0?"func_002CDA20":"func_002CF2B8"))return int(tab);
+    }
+    return -1;
+}
 // Help and Specials: tabs 0 and 2 of the shared tab menu (rac2-decomp
 // 0033F030-g8 tab_menu_switch_tab, 00341A88 tab_menu_draw_icons). Options is
 // tab 1. Same Default-theme redraw as Options; the row icons are the game's
@@ -2672,9 +2722,13 @@ bool sync_tab_page(const openrac_play_status& st,uint32_t source,uint32_t list){
         const auto u=read_word(w),d=read_word(w+4),f=read_word(w+0x10);
         if(!guest_range(u,4)||!guest_range(d,4)||!api->function_at(u)||!api->function_at(d)||f>0xffffu)return fail("widget callbacks");
         if(std::any_of(found.begin(),found.end(),[&](const HiddenPanel& p){return p.address==w;}))continue;
-        const bool page=native_function(u,0,update_name)&&native_function(d,0,draw_name);
-        const bool label=native_function(d,description_draw_fn,"func_002CC6B0");
-        if(!page&&!label)return fail("unknown widget slot="+std::to_string(i)+" update="+std::to_string(u)+" draw="+std::to_string(d));
+        const bool page=level_function(u,st.level,update_name)&&level_function(d,st.level,draw_name);
+        const bool label=level_function(d,st.level,"func_002CC6B0");
+        if(!page&&!label){
+            char msg[200];std::snprintf(msg,sizeof msg,"unknown widget slot=%u update=%08X draw=%08X expected %08X/%08X or label draw %08X (level %d)",i,u,d,
+                level_function_address(st.level,update_name),level_function_address(st.level,draw_name),level_function_address(st.level,"func_002CC6B0"),st.level);
+            return fail(msg);
+        }
         main_widget|=page;
         found.push_back({w,u,d,(f&hidden_bit)!=0});
     }

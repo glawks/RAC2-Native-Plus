@@ -2,6 +2,11 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-10 — 0.1.0-dev.90 Upscaled icons on Gadgets, Items and Quick Select grids
+
+- Those grids are drawn by DrawItemGrid (rac2-decomp 00337210.c) with one shared icon sprite (+0x258; Quick Select +0x7D0) and no Item_Colors call, so the Weapons approach does not apply. Preload now also generates the icons those grids show (`collect_page_icons`, the game's own cell tables and ownership rules), in icon slots 24-71 keyed by HUD icon and frame; weapon icons are reused. On the page, if every shown cell has its icon, the shared sprite is hidden by zeroing its scale (restored on exit) and Native+ draws each icon at iconStep*col + iconOrigin + origin, tinted as the game would (0x60F0F0B0, grey when disabled, Item_Colors colour on Quick Select's weapon grid). Otherwise the page stays native. Not covered: the eight Quick Select wheel icons.
+- Tested: UBSan mock (key collection, native until ready, hide + position/size/tint, all-or-nothing, restore, setting off), real-SDK clang check. glawks to check: the `Native+ equipment chrome:` line shows `icons=Native+ N scale=...`; native icons really disappear (if they double up, the scale hide does not work); icon size and position on each page; `Native+ Runtime page icon:` lines during the first run.
+
 ## 2026-12-10 — 0.1.0-dev.89 PLKSR frame-rate fix
 
 - glawks's dev.88 log: `plksr started` 4,929 times for one slot and one `Native+ PLKSR: ... ok` (182 ms, 4 threads). Preload restarted the running job on every poll (cancel + join on the game thread each frame), so the game fell to 10 fps and icons never finished. Now it restarts only if the slot's icon changed, and preload does not poll a running job.

@@ -47,7 +47,7 @@ int main(){
  assert(ram!=MAP_FAILED);
  runtime_fixture::Fixture fixture;icon_test_root=fixture.root.string();icon_cache_root=(fixture.root/"moddata").string();
  openrac_api a{}; openrac_mod m; a.api_minor=42;a.game="rac2";a.version="ntsc";
- a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_002CDB30"))return reinterpret_cast<void*>(uintptr_t(0x33D368));if(!strcmp(name,"func_002CDA20"))return reinterpret_cast<void*>(uintptr_t(0x33D258));if(!strcmp(name,"func_002CF5B0"))return reinterpret_cast<void*>(uintptr_t(0x33EDE8));if(!strcmp(name,"func_002CF2B8"))return reinterpret_cast<void*>(uintptr_t(0x33EAF0));if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
+ a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
  put(game_addr,3);put(state_addr+4,1);put(state_addr+0x14,source_addr);put(source_addr+0xec,widget_a);put(source_addr+0xf0,widget_b);put(widget_a,0x33c590);put(widget_a+4,0x33c738);put(widget_a+0x10,1);put(widget_b,0x33c590);put(widget_b+4,0x33c738);put(widget_b+0x10,2);
  a.log=[](openrac_mod*,int,const char* msg){logs.emplace_back(msg);};a.fail=[](openrac_mod*,const char*){};
  a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE);const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
@@ -1209,7 +1209,7 @@ int main(){
      for(unsigned i=0;i<14;++i)put(help_page+0xEC+4*i,0);
      put(help_page+0xEC,help_w);put(help_page+0xF0,label_w);
      put(help_w,0x0033D368u);put(help_w+4,0x0033D258u);put(help_w+0x10,1);
-     put(label_w,0x0033D400u);put(label_w+4,0x002CC6B0u);put(label_w+0x10,2);
+     put(label_w,0x0033D400u);put(label_w+4,0x0033BEE8u);put(label_w+0x10,2);
      put(0x001A8CFCu,gui);put(state_addr+4,1);put(state_addr+0x14,help_page);put(state_addr+0x18,0);
      const uint32_t saved_tab=get(list+0x2FC),saved_count=get(list+0x1CC);
      put(list+0x2FC,0);put(list+0x1CC,7);put(list+0x220,1);put(list+0x1B8,2);put(list+0x228+0x50,2);
@@ -1225,8 +1225,19 @@ int main(){
          else return 0;
          std::memcpy(ram+a,t.c_str(),t.size()+1);return int32_t(a);};
      clear_runtime_icons();
+     // The SDK names no level copies (function() is null here): identity comes
+     // from the per-level table. Level 2's copy on level 1 is refused, and the
+     // log names the expected addresses.
+     put(help_w,0x0034DF08u);tab_status.clear();frame_cb(nullptr);
+     assert(!tab_active&&tab_status.find("unknown widget slot=0 update=0034DF08")!=std::string::npos&&tab_status.find("expected 0033D368/0033D258")!=std::string::npos);
+     put(help_w,0x0033D368u);
      tab_status.clear();frame_cb(nullptr);
      assert(!tab_active&&get(help_w+0x10)==1&&get(label_w+0x10)==2&&tab_status.find("icons not ready 7/7")!=std::string::npos);
+     {   // Native fallback: the stick still gives D-pad pulses on the page.
+         uint8_t b[6]={0xff,0xff,128,128,250,128};++input_state.tick;pad_cb(nullptr,0,b,6);
+         assert(b[4]==128&&uint16_t(~(uint16_t(b[0])|(uint16_t(b[1])<<8)))==OPENRAC_PAD_RIGHT);
+         uint8_t c[6]={0xff,0xff,128,128,128,128};++input_state.tick;pad_cb(nullptr,0,c,6);
+     }
      std::vector<PageIcon> keys;collect_page_icons(keys);
      assert(std::find(keys.begin(),keys.end(),PageIcon{60055u,0u,0})!=keys.end());
      assert(std::find(keys.begin(),keys.end(),PageIcon{0xEA9Du,3u,0})!=keys.end());
