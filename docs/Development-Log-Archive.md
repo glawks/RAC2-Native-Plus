@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.96 Help and Specials: correct update callbacks
+
+- glawks's dev.95 log (level 2): the draw callbacks matched (Help 0034DDF8 = 002CDA20, Specials 0034F690 = 002CF2B8) and the description label too (0034CA88), but the updates did not: dev.94/95 guessed the input handlers. The pages really use `pad_update_input_callback_with_request` (func_L00_00346DB0, 0034DD28) for Help and `menu_handle_input_send_selection_or_refuse` (func_002CF1D0, 0034F5A8) for Specials. The table now uses those. Icons were ready (`page icons: complete wanted=32 ready=32`, incl. 60061/60066/60055/60062); the label widget is `menu_init_list_object` + 002CC6B0 as expected.
+- The same wrong name kept the native-fallback stick mapping off in dev.95; it uses the corrected identity too.
+- The dev.95 log shows Help rows opening native sub-pages (sources 2657672, 2644704 with tab still 0); these are refused by identity, so they stay native. Tested: UBSan mock with glawks's level-2 addresses, real-SDK clang check. glawks to check: `Native+ tab page: Help Native+` / `Specials Native+`, look of both pages, stick, rows opening, left/right, back.
+
 ## 2026-12-11 — 0.1.0-dev.95 Help and Specials identified by level address
 
 - glawks's dev.94 log: Help and Specials refused with `unknown widget slot=0`. Identification bug, not an unsupported widget or icons: the page widget calls the level program's own copy of each menu function (Help update/draw on level 1 at 0033D368/0033D258, not 002CDB30/002CDA20), and the SDK's `function(name)` does not name those copies, so the symbol match always failed. Now matched by a per-level address table from rac2-decomp `config/levels/functions.tsv` (also for the 002CC6B0 description label); executable address and symbol stay as fallbacks. A refusal now logs the found and expected addresses.

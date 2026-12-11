@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.100";
+constexpr char version[] = "0.1.0-dev.101";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2797,14 +2797,18 @@ bool help_text_blanked(int32_t text_id){
 // scrolling and input are native. Native+ draws the same rows where the game
 // puts them: rows +0x34 (6 shorts: [0] text, [1] enabled, [4] second text,
 // ending at text 0), +0x40 selected, +0x44 scroll, +0x30 flags (4 large font,
-// 16 fixed spacing, 0x400 centred), rect +0x18 x, +0x1C y, +0x20 w, +0x24 h
-// in HUD units. Large font: 14 high, rows 14 + 8 apart, the first at
-// y + spacing - 7 (spacing h / (rows + 1), or 17 with flag 16).
+// 0x40000 taller, 16 fixed spacing, 0x400 centred), rect +0x18 x, +0x1C y,
+// +0x20 w, +0x24 h in HUD units. Font height 12 (small) or 14 (large), +2
+// with 0x40000; rows height + 10 apart, the first at y + spacing - height/2
+// (spacing h / (rows + 1), or height + 3 with flag 16), centred on w / 2.
+// glawks's dev.100 log: both Help Log and Moves use flags 0x410 (small font,
+// fixed spacing), rects 0,62,276,310 and -35,65,270,310.
 std::string help_list_sample;
 bool apply_help_list(uint32_t list,View view,Snapshot& next,std::string& why){
     help_list_ids.clear();
     const auto flags=read_word(list+0x30),rows=read_word(list+0x34);
-    if((flags&(2u|4u|8u|0x200u|0x800u|0x40000u))!=4u||!(flags&0x400u)){why="list flags="+std::to_string(flags);return false;}
+    if((flags&(2u|8u|0x200u|0x800u))||!(flags&0x400u)){why="list flags="+std::to_string(flags);return false;}
+    const int32_t height=(flags&4u)?((flags&0x40000u)?18:14):((flags&0x40000u)?16:12);
     std::vector<std::pair<uint32_t,uint32_t>> entries;
     for(unsigned i=0;i<64;++i){
         const auto r=rows+12u*i;
@@ -2818,7 +2822,7 @@ bool apply_help_list(uint32_t list,View view,Snapshot& next,std::string& why){
     if(n==0||n>=64){why="list count="+std::to_string(n);return false;}
     const int32_t x=int32_t(read_word(list+0x18)),y=int32_t(read_word(list+0x1C)),w=int32_t(read_word(list+0x20)),h=int32_t(read_word(list+0x24));
     const int32_t sel=int32_t(read_word(list+0x40)),scroll=int32_t(read_word(list+0x44));
-    const int32_t spacing=(flags&16u)?17:h/(n+1),first=y+spacing-7;
+    const int32_t spacing=(flags&16u)?height+3:h/(n+1),first=y+spacing-height/2,pitch=height+10;
     // Traced from glawks's captures (canvas units): the list column and the
     // first row's centre with the list at its top.
     const bool log_page=view==View::help_log;
@@ -2827,16 +2831,19 @@ bool apply_help_list(uint32_t list,View view,Snapshot& next,std::string& why){
     const auto Y=[](float hud){return hud*448.f/416.f;};
     // The game's rect must sit inside the traced column; otherwise use the
     // traced first row (the scroll still comes from the game).
-    const bool native_rect=h>=40&&h<=416&&Y(float(y))>=column_top-24.f&&Y(float(y+h))<=column_bottom+24.f&&Y(float(first+7))<column_top+60.f;
+    const bool native_rect=h>=40&&h<=416&&Y(float(y))>=column_top-24.f&&Y(float(y+h))<=column_bottom+24.f&&Y(float(first+height/2))<column_top+60.f;
     ListDraw out;out.on=true;out.size=19.f;
-    out.x=help_shell::overlay_x(206.f);
+    // Across, the game centres the rows on w / 2 (Moves: x -35, w 270 puts
+    // them at 135, as the capture shows).
+    const float traced_x=help_shell::overlay_x(206.f),native_x=64.f+.75f*float(w/2);
+    out.x=std::abs(native_x-traced_x)<20.f?native_x:traced_x;
     out.top=native_rect?std::max(column_top,Y(float(y+4))):column_top;
     out.bottom=native_rect?std::min(column_bottom,Y(float(y+h-4))):column_bottom;
     std::string text;
     for(int i=0;i<n;++i){
         ListRowDraw r;
-        const float hud=float(i*22-scroll);
-        r.y=native_rect?Y(float(first+8)+hud):traced_first+Y(hud);
+        const float hud=float(i*pitch-scroll);
+        r.y=native_rect?Y(float(first)+float(height+2)*.5f+1.f+hud):traced_first+Y(hud);
         r.state=(i==sel?1:0)|(entries[size_t(i)].second?0:2);
         const auto a=uint32_t(original_text_lookup(int32_t(entries[size_t(i)].first)));
         r.text=raw_game_text(a,96);

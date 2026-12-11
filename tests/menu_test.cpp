@@ -1220,7 +1220,7 @@ int main(){
      put(lp+0xec+4,ll);put(ll,at("func_002D8338"));put(ll+4,at("func_002CC6B0"));put(ll+0x10,1);
      put(ll+0x18,uint32_t(-60));put(ll+0x1c,150);put(ll+0x20,200);put(ll+0x24,160);put(ll+0x30,0x1000);put(ll+0x34,0x3113);
      put(lp+0xec+12,li);put(li,at("func_002D5EC0"));put(li+4,at("func_002D89D8"));put(li+0x10,1);
-     put(li+0x18,20);put(li+0x1c,60);put(li+0x20,200);put(li+0x24,300);put(li+0x30,0x404);put(li+0x34,rows);put(li+0x40,1);put(li+0x44,0);
+     put(li+0x18,0);put(li+0x1c,62);put(li+0x20,276);put(li+0x24,310);put(li+0x30,0x410);put(li+0x34,rows);put(li+0x40,1);put(li+0x44,0);
      put(0x001AA450u+1*4,1);
      // Frame: prompt bar title (+0x1A0) and Exit (+0x1E8) screen elements.
      put(fo+0x298,1);
@@ -1235,6 +1235,8 @@ int main(){
      assert(snapshot.help_list.on&&snapshot.help_list.rows.size()==3&&snapshot.help_list.rows[0].text=="Missions Screen");
      assert(snapshot.help_list.rows[1].state==1&&snapshot.help_list.rows[0].state==0);
      assert(snapshot.help_list.rows[1].y>snapshot.help_list.rows[0].y);
+     // glawks's dev.100 rect: the rows land where his capture shows them.
+     assert(std::abs(snapshot.help_list.rows[0].y-help_shell::overlay_y(127.9f))<2.f&&std::abs(snapshot.help_list.x-help_shell::overlay_x(206.f))<2.f);
      // The game's rows are blanked; the help text and other texts are not.
      assert(lookup_cb(0x3110)==int32_t(fake_blank)&&lookup_cb(0x3112)==int32_t(fake_blank));
      assert(lookup_cb(0x3113)!=int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_exit));
@@ -1249,15 +1251,15 @@ int main(){
      assert(std::equal(frame_before.begin(),frame_before.end(),ram+fo)&&get(ll+0x10)==1u);
      assert(lookup_cb(0x3110)!=int32_t(fake_blank));
      // A list with check boxes stays native.
-     put(state_addr+0x18,0);put(li+0x30,0x604);frame_cb(nullptr);
+     put(state_addr+0x18,0);put(li+0x30,0x610);frame_cb(nullptr);
      assert(!editor_source&&get(fo+0x1a0+0x40)==ft+0x100&&get(ll+0x10)==1u&&lookup_cb(0x3110)!=int32_t(fake_blank));
-     put(li+0x30,0x404);help_refused_source=0;frame_cb(nullptr);assert(editor_source==lp);
+     put(li+0x30,0x410);help_refused_source=0;frame_cb(nullptr);assert(editor_source==lp);
      // Moves: popup box (no update), label, list and video.
      constexpr uint32_t mp=0x00548000,mw=0x00549000,ml=0x00549100,mi=0x00549200,mv=0x00549300;
      put(mp+0xec+4,mw);put(mw,0);put(mw+4,at("func_002D4E48"));put(mw+0x10,1);
      put(mp+0xec+8,ml);put(ml,at("func_002D4FF0"));put(ml+4,at("func_002CC6B0"));put(ml+0x10,1);
      put(ml+0x18,uint32_t(-60));put(ml+0x1c,200);put(ml+0x20,200);put(ml+0x24,100);put(ml+0x30,4);put(ml+0x34,0x3113);
-     put(mp+0xec+12,mi);for(uint32_t f=0;f<0x48;f+=4)put(mi+f,get(li+f));put(mi+0x40,0);
+     put(mp+0xec+12,mi);for(uint32_t f=0;f<0x48;f+=4)put(mi+f,get(li+f));put(mi+0x40,0);put(mi+0x44,0);put(mi+0x18,uint32_t(-35));put(mi+0x1c,65);put(mi+0x20,270);
      put(mp+0xec+16,mv);put(mv,at("func_002DA328"));put(mv+4,at("func_002DA9A8"));put(mv+0x10,9);
      put(0x001AA450u+2*4,1);
      std::strcpy(reinterpret_cast<char*>(ram+0x00630900),"Moves");
@@ -1268,6 +1270,7 @@ int main(){
      assert(lookup_cb(0x2D62)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x3111)==int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Moves";}));}
      assert(snapshot.help_list.rows[0].state==1&&get(ml+0x10)==(1u|4u)&&get(mv+0x10)==9u);
+     assert(std::abs(snapshot.help_list.rows[0].y-help_shell::overlay_y(131.6f))<2.f&&std::abs(snapshot.help_list.x-help_shell::overlay_x(206.f))<3.f);
      overlay_callback(nullptr,&o);
      put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&get(ml+0x10)==1u);
      assert(lookup_cb(0x2d4f)==int32_t(fake_exit)&&lookup_cb(0x3111)!=int32_t(fake_blank));
