@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.107";
+constexpr char version[] = "0.1.0-dev.108";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -3093,12 +3093,12 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
                 std::string size_line,planet_line;
                 if(!help_sprintf(line_fmt,0,size,size_line)||!help_sprintf(line_fmt,0,planet,planet_line))why="Monsterpedia line format "+line_fmt;
                 next.editor_texts.push_back({X(154),26*448.f/416.f+7.3f,20,0,editor_centre,heading});
-                next.editor_texts.push_back({X(31),Y(62),20,0,3,health});
-                next.editor_texts.push_back({X(31),Y(92),20,0,3,armor});
-                next.editor_texts.push_back({X(31),Y(122),20,0,3,tough});
-                next.editor_texts.push_back({X(31),Y(152),20,0,3,damage});
-                next.editor_texts.push_back({X(31),Y(184),20,0,3,size_line});
-                next.editor_texts.push_back({X(31),Y(201),20,0,3,planet_line});
+                next.editor_texts.push_back({X(31),Y(62),16,0,3,health});
+                next.editor_texts.push_back({X(31),Y(92),16,0,3,armor});
+                next.editor_texts.push_back({X(31),Y(122),16,0,3,tough});
+                next.editor_texts.push_back({X(31),Y(152),16,0,3,damage});
+                next.editor_texts.push_back({X(31),Y(184),16,0,3,size_line});
+                next.editor_texts.push_back({X(31),Y(201),16,0,3,planet_line});
                 // The rest only once the monster has been met (kill counts).
                 const auto met=read_word(kills+4u*cursor);
                 if(why.empty()&&met){
@@ -3109,15 +3109,15 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
                     else if(detail_id==0xFFFF?!help_sprintf(plain_fmt,0,"",detail):!text_of(detail_id,detail))why="Monsterpedia detail "+std::to_string(cursor);
                     else if(!help_sprintf(count_fmt,int(met&0xFFFFu),killed,count))why="Monsterpedia count format "+count_fmt;
                     else{
-                        if(cursor<read_word(next_at))next.editor_texts.push_back({X(432),Y(276),20,0,3,nextw});
-                        if(cursor>=2)next.editor_texts.push_back({X(55),Y(276),20,0,3,prev});
-                        next.editor_texts.push_back({256.f,Y(276),20,0,editor_centre,name});
-                        next.editor_texts.push_back({X(156),Y(185),20,0,3,value});
-                        next.editor_texts.push_back({X(156),Y(202),20,0,3,detail});
-                        next.editor_texts.push_back({X(152),Y(228),20,0,editor_centre,count});
+                        if(cursor<read_word(next_at))next.editor_texts.push_back({X(432),Y(276),16,0,3,nextw});
+                        if(cursor>=2)next.editor_texts.push_back({X(55),Y(276),16,0,3,prev});
+                        next.editor_texts.push_back({256.f,Y(276),16,0,editor_centre,name});
+                        next.editor_texts.push_back({X(156),Y(185),16,0,3,value});
+                        next.editor_texts.push_back({X(156),Y(202),16,0,3,detail});
+                        next.editor_texts.push_back({X(152),Y(228),16,0,editor_centre,count});
                     }
                 }
-                next.editor_texts.push_back({402.f,410.f,0,70,editor_prompt_exit,"Exit"});
+                next.editor_texts.push_back({394.f,410.f,0,70,editor_prompt_exit,"Exit"});
             }
         }
         if(why.empty()&&text_page.label&&!(read_word(text_page.label+0x10)&hidden_bit))why="help text native ("+item_description_sample+")";
