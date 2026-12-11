@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.108";
+constexpr char version[] = "0.1.0-dev.109";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2840,9 +2840,13 @@ std::vector<HiddenSprite> help_hidden_sprites;
 // first byte is 0 (an empty string); put back on leaving, like the sprites.
 struct FormatPatch{uint32_t at=0,original=0;std::string text;};
 std::vector<FormatPatch> help_format_patches;
-void restore_help_sprites(){
+void restore_hidden_sprites(){
     for(const auto& h:help_hidden_sprites)if(guest_range(h.scale,4)&&read_word(h.scale)==float_bits(0.f))write_word(h.scale,h.original);
     help_hidden_sprites.clear();
+}
+uint32_t help_frame_logged=0;
+void restore_help_sprites(){
+    restore_hidden_sprites();help_frame_logged=0;
     for(const auto& f:help_format_patches)if(guest_range(f.at,4)&&read_word(f.at)==(f.original&~0xFFu))write_word(f.at,f.original);
     help_format_patches.clear();
 }
@@ -3132,7 +3136,11 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
             // Monsterpedia: 0xB0/0xB1 are its light rims (0x55F0C070).
             std::string sprites;
             const bool hidden=editor==View::help_controller?hide_help_sprites(gui,{0x8C},sprites):editor==View::help_ship?hide_help_sprites(gui,{0xD2,0xD3},sprites):hide_help_sprites(gui,{0xB0,0xB1},sprites);
-            if(!hidden){restore_help_sprites();help_log("game frame kept: "+sprites);}
+            // dev.108: glawks's dev.107 log shows the scale test failing on
+            // all three pages (+12 holds ~3e-4, so it is not the scale): the
+            // frame stays drawn under the Native+ window (whose trims cover the
+            // rims). Log once per page, and keep the Monsterpedia formats.
+            if(!hidden){restore_hidden_sprites();if(help_frame_logged!=source){help_frame_logged=source;log(OPENRAC_LOG_INFO,"Native+ Help page: game frame kept: "+sprites);}}
         }
         help_text_source=source;
         help_log(std::string("Native+ ")+(editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":editor==View::help_ship?"Ship Help":"Monsterpedia")+" page="+std::to_string(source)+" level="+std::to_string(help_st.level));
@@ -3261,11 +3269,14 @@ std::string plain_game_text(int32_t id,size_t cap){
 }
 void tab_log(const std::string& msg){if(msg!=tab_status){tab_status=msg;log(OPENRAC_LOG_INFO,"Native+ tab page: "+msg);}}
 bool sync_tab_page(const openrac_play_status& st,uint32_t source,uint32_t list){
-    if(!coloured_default()||!original_text_lookup||!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons"))return false;
     if(!guest_range(source,0x130)||!guest_range(list,0x300))return false;
     const auto tab=read_word(list+0x2FC);
     if(tab!=0&&tab!=2)return false;
     const char* name=tab==0?"Help":"Specials";
+    // dev.108: these were silent (glawks's dev.107 log has no tab line).
+    if(!coloured_default()||!original_text_lookup||!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")){
+        tab_log(std::string(name)+" native: coloured="+std::to_string(coloured_default())+" text="+std::to_string(original_text_lookup!=nullptr)+
+                " hd_icons="+std::to_string(api->setting_bool&&api->setting_bool(self,"weapons_hd_icons")));return false;}
     const unsigned count=tab==0?7u:6u;
     const auto fail=[&](const std::string& why){tab_log(std::string(name)+" native: "+why);return false;};
     if(read_word(list+0x1CC)!=count||read_word(list+0x220)!=1)return fail("list count="+std::to_string(read_word(list+0x1CC))+" enabled="+std::to_string(read_word(list+0x220)));
@@ -3328,8 +3339,8 @@ bool sync_tab_page(const openrac_play_status& st,uint32_t source,uint32_t list){
         if(missing)return fail("icons not ready "+std::to_string(missing)+"/"+std::to_string(count));
     }
     if(tab_active){
-        if(st.loads!=options_loads||st.level!=options_level||source!=tab_source||list!=tab_list||int(tab)!=tab_index||found.size()!=options_panels.size())return false;
-        for(size_t i=0;i<found.size();++i)if(found[i].address!=options_panels[i].address||found[i].update!=options_panels[i].update||found[i].draw!=options_panels[i].draw)return false;
+        if(st.loads!=options_loads||st.level!=options_level||source!=tab_source||list!=tab_list||int(tab)!=tab_index||found.size()!=options_panels.size())return fail("page changed");
+        for(size_t i=0;i<found.size();++i)if(found[i].address!=options_panels[i].address||found[i].update!=options_panels[i].update||found[i].draw!=options_panels[i].draw)return fail("widgets changed");
     }else{
         restore_options();
         if(std::any_of(found.begin(),found.end(),[](const HiddenPanel& p){return p.was_hidden;}))return fail("hidden by the game");
