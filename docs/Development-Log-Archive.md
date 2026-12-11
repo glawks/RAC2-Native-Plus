@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.97 Specials icons read as icon ids
+
+- glawks's dev.96 test: Help draws, Specials stayed native with `icons not ready 5/6`. One cause: `tab_menu_draw_icons` treats the records differently per tab. Help/Options records are frames of the tab's icon; Specials records are icon ids drawn at frame 0, and only the value 5 means icon 60062 frame 5. Native+ read every Specials record as a frame, so five keys were invalid: never preloaded, never found (the one ready icon was 60062/5). Preload and the page now read them as ids.
+- The later `options probe: fallback: page identity ... linked=0` line is not a second fault: it is the generic line printed for any non-Options page that nothing claimed, after the tab-page refusal. `linked` is the Options table's parent check and is 0 for Help and Specials alike. The `tab page:` line is printed only when its text changes, which is why it did not repeat.
+- Tested: UBSan mock (Specials ids preloaded, refused with the old reading, drawn with ids at frame 0), real-SDK clang check. glawks to check: `Native+ Runtime page icon:` lines for the Specials ids during gameplay, then `Native+ tab page: Specials Native+`.
+
 ## 2026-12-11 — 0.1.0-dev.96 Help and Specials: correct update callbacks
 
 - glawks's dev.95 log (level 2): the draw callbacks matched (Help 0034DDF8 = 002CDA20, Specials 0034F690 = 002CF2B8) and the description label too (0034CA88), but the updates did not: dev.94/95 guessed the input handlers. The pages really use `pad_update_input_callback_with_request` (func_L00_00346DB0, 0034DD28) for Help and `menu_handle_input_send_selection_or_refuse` (func_002CF1D0, 0034F5A8) for Specials. The table now uses those. Icons were ready (`page icons: complete wanted=32 ready=32`, incl. 60061/60066/60055/60062); the label widget is `menu_init_list_object` + 002CC6B0 as expected.

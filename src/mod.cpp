@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.101";
+constexpr char version[] = "0.1.0-dev.102";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1507,7 +1507,8 @@ uint32_t ps2_rgba(uint32_t w){
 }
 // help_text: Help Log/Moves labels may name their text with +0x30 & 0x1000
 // (same text id at +0x34, 0xFFFF none) instead of 4.
-void apply_item_description(uint32_t source,Snapshot& next,bool help_text=false){
+uint32_t help_label_text_id(uint32_t list);
+void apply_item_description(uint32_t source,Snapshot& next,bool help_text=false,uint32_t help_list=0){
     const uint32_t id_flags=help_text?0x1004u:4u;
     openrac_play_status st{};
     if(!status_now(st)||!original_text_lookup||!api->relocate_data){restore_item_description();return;}
@@ -1545,6 +1546,13 @@ void apply_item_description(uint32_t source,Snapshot& next,bool help_text=false)
     if(!(panel_flags&hidden_bit)){write_word(widget+0x10,panel_flags|hidden_bit);d.hid=true;}
     const auto enabled=api->relocate_data(0x001AA450u)+4u*uint32_t(slot);
     if(guest_range(enabled,4)&&!read_word(enabled)){description_log("panel off");return;}
+    // Flag 0x1000 (Help Log): the game picks the text in the label's own
+    // draw, which is skipped while the label is hidden, so follow the list
+    // here the same way (glawks's dev.101: the text never changed).
+    if(help_text&&(flags&0x1000u)&&!(flags&4u)&&help_list){
+        const auto picked=help_label_text_id(help_list);
+        if(read_word(widget+0x34)!=picked)write_word(widget+0x34,picked);
+    }
     const auto id=read_word(widget+0x34);
     DescriptionDraw out;
     out.id=id;out.x=float(cx);out.y=float(cy);out.w=float(w);out.h=float(h);
@@ -2788,6 +2796,17 @@ HelpTextPage help_text_page(uint32_t source,int level){
     out.view=frame?View::help_log:View::help_moves;
     return out;
 }
+// render_configured_text_label, flag 0x1000: the selected row's text id
+// (list +0x34 rows, +0x40 selected) looked up as the first of a pair in
+// g_text_pair_table (00254EC8, 170 pairs of shorts); 0xFFFF when absent.
+uint32_t help_label_text_id(uint32_t list){
+    const auto rows=read_word(list+0x34),sel=read_word(list+0x40);
+    const auto table=api->relocate_data?api->relocate_data(0x00254EC8u):0u;
+    if(sel>=64||!guest_range(rows+12u*sel,2)||!guest_range(table,170u*4u))return 0xFFFFu;
+    const auto key=read_word(rows+12u*sel)&0xFFFFu;
+    for(uint32_t i=0;i<170;++i){const auto pair=read_word(table+4u*i);if((pair&0xFFFFu)==key)return pair>>16;}
+    return 0xFFFFu;
+}
 bool help_text_blanked(int32_t text_id){
     if(!help_text_source||!equipment_page_current(help_text_source))return false;
     if(help_moves_texts&&(text_id==0x2D62||text_id==0x2D4F))return true;
@@ -2902,7 +2921,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     apply_native_chrome(editor,obj,next);
     apply_editor_text(editor,obj,next);
     if(editor==View::items||editor==View::help_items)apply_item_description(source,next);
-    else if(editor==View::help_log||editor==View::help_moves)apply_item_description(source,next,true);
+    else if(editor==View::help_log||editor==View::help_moves)apply_item_description(source,next,true,text_page.list);
     else restore_item_description();
     if(editor==View::help_log||editor==View::help_moves){
         // All or nothing, as on Weapons Help: every text under the Native+

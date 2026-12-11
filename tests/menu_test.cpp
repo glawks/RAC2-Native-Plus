@@ -1227,6 +1227,8 @@ int main(){
      std::strcpy(reinterpret_cast<char*>(ram+ft+0x100),"Help Log");std::strcpy(reinterpret_cast<char*>(ram+ft+0x140),"Exit");
      put(fo+0x1a0,ft);put(ft,float_bits(127.f));put(ft+4,float_bits(25.f));put(fo+0x1a0+0x10,ft+0x10);put(ft+0x10,float_bits(1.f));put(fo+0x1a0+0x40,ft+0x100);put(fo+0x1a0+0x44,1);
      put(fo+0x1e8,ft+0x20);put(ft+0x20,float_bits(357.f));put(ft+0x24,float_bits(318.f));put(fo+0x1e8+0x10,ft+0x14);put(ft+0x14,float_bits(1.f));put(fo+0x1e8+0x40,ft+0x140);put(fo+0x1e8+0x44,1);
+     std::strcpy(reinterpret_cast<char*>(ram+0x00610000+0x14*128),"Use the map.");
+     put(0x00254EC8u,(0x3114u<<16)|0x3110u);put(0x00254EC8u+4,(0x3113u<<16)|0x3111u);
      std::vector<uint8_t> frame_before(ram+fo,ram+fo+0x2B0);
      put(state_addr+0x14,lp);frame_cb(nullptr);
      assert(editor_source==lp&&snapshot.view==View::help_log&&snapshot.visible);
@@ -1243,6 +1245,11 @@ int main(){
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Help Log";}));
       assert(std::count_if(t.begin(),t.end(),[](const EditorDraw& d){return d.kind==editor_prompt_exit;})==1);}
      drawn_text.clear();const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls>=before+4);
+     // Help Log's text follows the selection (flag 0x1000): row text id
+     // -> g_text_pair_table second half, though the hidden label never draws.
+     put(li+0x40,0);frame_cb(nullptr);assert(snapshot.description.text=="Use the map."&&get(ll+0x34)==0x3114u);
+     put(li+0x40,2);frame_cb(nullptr);assert(get(ll+0x34)==0xFFFFu&&snapshot.description.text.empty());
+     put(li+0x40,1);frame_cb(nullptr);assert(snapshot.description.text=="You can view your missions.");
      // Scrolling moves the rows with the game.
      const float y0=snapshot.help_list.rows[0].y;put(li+0x44,22);frame_cb(nullptr);
      assert(std::abs(snapshot.help_list.rows[0].y-(y0-22.f*448.f/416.f))<.01f);
@@ -1276,7 +1283,7 @@ int main(){
      assert(lookup_cb(0x2d4f)==int32_t(fake_exit)&&lookup_cb(0x3111)!=int32_t(fake_blank));
      // Default + Classic leaves both native.
      put(state_addr+0x18,0);weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!editor_source);
-     extra_lookup=nullptr;put(state_addr+0x14,ip);std::memset(ram+lp,0,0x130);std::memset(ram+mp,0,0x130);
+     put(0x00254EC8u,0);put(0x00254EC8u+4,0);extra_lookup=nullptr;put(state_addr+0x14,ip);std::memset(ram+lp,0,0x130);std::memset(ram+mp,0,0x130);
      put(0x001AA450u+1*4,0);put(0x001AA450u+2*4,0);put(fo+0x298,0);
      theme_pref=saved_theme;weapon_theme_pref=saved_weapon_theme;settings_cb(nullptr);frame_cb(nullptr);
  }

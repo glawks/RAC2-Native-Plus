@@ -2,6 +2,11 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-11 — 0.1.0-dev.102 Help Log text follows the selection
+
+- glawks's dev.101 test: Moves works; Help Log's list works but its help text stayed on the entry selected when the page opened. Cause: that label (+0x30 flag 0x1000) gets its text in its own draw (render_configured_text_label: selected row's id looked up in g_text_pair_table 00254EC8, written to +0x34), and the draw never runs while Native+ hides the label. Native+ now does the same lookup each frame and writes +0x34 as the game would.
+- Tested: UBSan mock (text changes with the selection, 0xFFFF for a row with no pair), real-SDK clang check. glawks to check: Help Log text changes with every entry.
+
 ## 2026-12-11 — 0.1.0-dev.101 Help Log and Moves: small-font lists
 
 - glawks's dev.100 log: both pages were found and their title, Exit and help text taken over, but the list was refused (`list flags=1040`): both lists use the small font with fixed spacing (0x410), not the large font dev.100 assumed. Now any font size is accepted (height 12/14, +2 with 0x40000; rows height + 10 apart; first row y + spacing - height/2).
@@ -25,9 +30,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks asked for the Help tab's sub-pages next. The dev.95 survey identified them by widget (level 2): Weapons Help and Gadgets Help are one page (update 002D3400, draw item_menu_draw at gui+0x3C108 via L00_0034C8E8, plus the second-text label 002CC6B0 and the help video 002DA9A8). Help Log (menu_draw_frame, 0x3C440), Controller (002D50F0/002DAE90), Ship Help (002D36A0/002D3FA0) and Monsterpedia (DrawItemStatsMenu 002CDD88, resident sprites 0xAE-0xB1) stay native for now; Moves has not been surveyed yet.
 - On coloured Default these two pages get a Native+ window (src/help_shell.h, traced from glawks's captures) in the Gadgets style: window sprites recoloured through their colour words, native icon column (icons and selection box) and video in openings, title, Exit and paragraph in the Native+ font (paragraph hidden through its own visibility value, colour codes kept). The second text label uses the Items description path, now matched by level address. All or nothing: any unexpected widget or label keeps the page native (`Native+ Help page:` log line says why).
 - Tested: UBSan mock (identity by level address, fields hidden and restored byte for byte, refusal on a wrong Exit label or extra widget, Default+Classic native), real-SDK clang check. glawks to check: both pages with several items, colour words in the paragraph (Thermanator), long paragraphs, the lower panel, video framing, Exit and back.
-
-## 2026-12-11 — 0.1.0-dev.97 Specials icons read as icon ids
-
-- glawks's dev.96 test: Help draws, Specials stayed native with `icons not ready 5/6`. One cause: `tab_menu_draw_icons` treats the records differently per tab. Help/Options records are frames of the tab's icon; Specials records are icon ids drawn at frame 0, and only the value 5 means icon 60062 frame 5. Native+ read every Specials record as a frame, so five keys were invalid: never preloaded, never found (the one ready icon was 60062/5). Preload and the page now read them as ids.
-- The later `options probe: fallback: page identity ... linked=0` line is not a second fault: it is the generic line printed for any non-Options page that nothing claimed, after the tab-page refusal. `linked` is the Options table's parent check and is 0 for Help and Specials alike. The `tab page:` line is printed only when its text changes, which is why it did not repeat.
-- Tested: UBSan mock (Specials ids preloaded, refused with the old reading, drawn with ids at frame 0), real-SDK clang check. glawks to check: `Native+ Runtime page icon:` lines for the Specials ids during gameplay, then `Native+ tab page: Specials Native+`.
