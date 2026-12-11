@@ -1125,6 +1125,60 @@ int main(){
  for(auto pt:std::initializer_list<classic_weapons::Point>{{64,125},{525,205},{185,460},{620,500},{420,451},{440,588}}){
      assert(items_art[int(pt.y)*gadget_shell::w+int(pt.x)]==classic_weapons::clear);
  }
+ {
+     // Weapons/Gadgets Help (dev.98): the Help tab row page, drawn by the
+     // game's item menu at gui+0x3C108. Coloured Default only; the window is
+     // Native+, the title, Exit and paragraph are Native+ text, the icon
+     // column and help video stay native. Leaving restores every field.
+     const std::string saved_theme=theme_pref;const auto saved_weapon_theme=weapon_theme_pref;
+     theme_pref="default";weapon_theme_pref=2;settings_cb(nullptr);assert(coloured_default());
+     constexpr uint32_t hp=0x00544000,hw=0x00545000,hl=0x00545100,hv=0x00545200,ho=gui+0x3C108u,ht=0x0057A000;
+     const auto at=[&](const char* n){return level_function_address(level_now,n);};
+     assert(at("func_002D3400")&&at("func_L00_0034C8E8"));
+     put(hp+0xec,hw);put(hw,at("func_002D3400"));put(hw+4,at("func_L00_0034C8E8"));put(hw+0x10,1);
+     put(hp+0xec+4,hl);put(hl,at("func_002D35B8"));put(hl+4,at("func_002CC6B0"));put(hl+0x10,1);
+     put(hl+0x18,uint32_t(-60));put(hl+0x1c,190);put(hl+0x20,200);put(hl+0x24,100);put(hl+0x30,4);put(hl+0x34,0x3200);
+     put(hp+0xec+8*4,hv);put(hv,at("func_002DA328"));put(hv+4,at("func_002DA9A8"));put(hv+0x10,9);
+     put(ho+0x290,1);put(ho+0x294,0);
+     std::strcpy(reinterpret_cast<char*>(ram+ho+0x120),"Weapons Help");
+     put(ho+0x1b0,ht);put(ht,float_bits(150.f));put(ht+4,float_bits(30.f));put(ho+0x1b0+0x10,ht+0x10);put(ht+0x10,float_bits(1.f));put(ho+0x1b0+0x40,ho+0x120);put(ho+0x1b0+0x44,1);
+     std::strcpy(reinterpret_cast<char*>(ram+ht+0x100),"Exit");
+     put(ho+0x240,ht+0x20);put(ht+0x20,float_bits(380.f));put(ht+0x24,float_bits(390.f));put(ho+0x240+0x10,ht+0x14);put(ht+0x14,float_bits(1.f));put(ho+0x240+0x40,ht+0x100);put(ho+0x240+0x44,1);
+     const char para[]="This plasma launcher fires \x09searing\x08 balls of plasma.";
+     std::memcpy(ram+ht+0x200,para,sizeof para);
+     put(ho+0x1f8,ht+0x30);put(ht+0x30,float_bits(90.f));put(ht+0x34,float_bits(70.f));put(ho+0x1f8+0x10,ht+0x18);put(ht+0x18,float_bits(1.f));put(ho+0x1f8+0x40,ht+0x200);
+     put(0x001AA450u+1*4,1);
+     std::vector<uint8_t> original(ram+ho,ram+ho+help_items_size);
+     put(state_addr+0x14,hp);frame_cb(nullptr);
+     assert(editor_source==hp&&snapshot.view==View::help_items&&snapshot.visible);
+     assert(get(ho+0x1b0+0x40)==0&&get(ho+0x240+0x40)==0&&get(ht+0x18)==float_bits(0.f));
+     assert(get(hl+0x10)==(1u|4u));
+     assert(snapshot.paragraph.on&&snapshot.paragraph.text==para&&snapshot.description.on&&snapshot.description.id==0x3200);
+     auto has=[&](const char* t){return std::any_of(snapshot.editor_texts.begin(),snapshot.editor_texts.end(),[&](const EditorDraw& d){return d.text==t;});};
+     assert(has("Weapons Help"));
+     assert(std::count_if(snapshot.editor_texts.begin(),snapshot.editor_texts.end(),[](const EditorDraw& d){return d.kind==editor_prompt_exit;})==1);
+     // Window sprites keep their resources; native icons and video untouched.
+     assert(get(hw+0x10)==1&&get(hv+0x10)==9);
+     drawn_text.clear();const int before=image_calls;overlay_callback(nullptr,&o);
+     assert(image_calls>=before+4);
+     assert(std::find(drawn_text.begin(),drawn_text.end(),"Weapons Help")!=drawn_text.end()||std::find(drawn_text.begin(),drawn_text.end(),"W")!=drawn_text.end());
+     // Leaving the page puts every native field back.
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source);
+     assert(get(ho+0x1b0+0x40)==ho+0x120&&get(ho+0x240+0x40)==ht+0x100&&get(ht+0x18)==float_bits(1.f)&&get(hl+0x10)==1u);
+     assert(std::equal(original.begin(),original.end(),ram+ho));
+     // An unexpected Exit label: the whole page stays native.
+     put(state_addr+0x18,0);std::strcpy(reinterpret_cast<char*>(ram+ht+0x100),"Something else");
+     frame_cb(nullptr);assert(!editor_source&&snapshot.view!=View::help_items);
+     assert(get(ho+0x1b0+0x40)==ho+0x120&&get(ht+0x18)==float_bits(1.f)&&get(hl+0x10)==1u);
+     // An unknown widget on the page: native.
+     std::strcpy(reinterpret_cast<char*>(ram+ht+0x100),"Exit");help_refused_source=0;
+     put(hp+0xec+9*4,widget_a);frame_cb(nullptr);assert(!editor_source);
+     put(hp+0xec+9*4,0);frame_cb(nullptr);assert(editor_source==hp);
+     // Default + Classic (no colour) leaves it native.
+     weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!editor_source&&get(ho+0x1b0+0x40)==ho+0x120);
+     put(state_addr+0x14,ip);std::memset(ram+hp,0,0x130);put(0x001AA450u+1*4,0);
+     theme_pref=saved_theme;weapon_theme_pref=saved_weapon_theme;settings_cb(nullptr);frame_cb(nullptr);
+ }
  // Quick Select shares the palette while the native editor owns assignment.
  constexpr uint32_t qp=0x00542000,qw=0x00543000,qo=gui+0x3a388;
  put(qp+0xe0,wr);put(qp+0xec+6*4,qw);put(qw,root_update+0x578);put(qw+4,root_update+0x608);
