@@ -1204,6 +1204,79 @@ int main(){
      put(state_addr+0x14,ip);std::memset(ram+hp,0,0x130);put(0x001AA450u+1*4,0);
      theme_pref=saved_theme;weapon_theme_pref=saved_weapon_theme;settings_cb(nullptr);frame_cb(nullptr);
  }
+ {
+     // Help Log and Moves (dev.100): text list pages. The list keeps
+     // drawing (rows blanked by the text hook) and Native+ draws its rows,
+     // title, Exit and help text in the traced window. Coloured Default only.
+     const std::string saved_theme=theme_pref;const auto saved_weapon_theme=weapon_theme_pref;
+     theme_pref="default";weapon_theme_pref=3;settings_cb(nullptr);assert(coloured_default());
+     const auto at=[&](const char* n){return level_function_address(level_now,n);};
+     constexpr uint32_t lp=0x00546000,lw=0x00547000,ll=0x00547100,li=0x00547200,rows=0x00547400,fo=gui+0x3C440u,ft=0x0057B000;
+     const char* names[]={"Missions Screen","Prime Controls","Use Map"};
+     for(unsigned i=0;i<3;++i)std::strcpy(reinterpret_cast<char*>(ram+0x00610000+(0x10+i)*128),names[i]);
+     std::strcpy(reinterpret_cast<char*>(ram+0x00610000+0x13*128),"You can view your missions.");
+     for(unsigned i=0;i<3;++i)put(rows+12*i,(1u<<16)|(0x3110u+i));
+     put(lp+0xec,lw);put(lw,at("func_L00_0034C038"));put(lw+4,at("func_L00_0034C060"));put(lw+0x10,1);
+     put(lp+0xec+4,ll);put(ll,at("func_002D8338"));put(ll+4,at("func_002CC6B0"));put(ll+0x10,1);
+     put(ll+0x18,uint32_t(-60));put(ll+0x1c,150);put(ll+0x20,200);put(ll+0x24,160);put(ll+0x30,0x1000);put(ll+0x34,0x3113);
+     put(lp+0xec+12,li);put(li,at("func_002D5EC0"));put(li+4,at("func_002D89D8"));put(li+0x10,1);
+     put(li+0x18,20);put(li+0x1c,60);put(li+0x20,200);put(li+0x24,300);put(li+0x30,0x404);put(li+0x34,rows);put(li+0x40,1);put(li+0x44,0);
+     put(0x001AA450u+1*4,1);
+     // Frame: prompt bar title (+0x1A0) and Exit (+0x1E8) screen elements.
+     put(fo+0x298,1);
+     std::strcpy(reinterpret_cast<char*>(ram+ft+0x100),"Help Log");std::strcpy(reinterpret_cast<char*>(ram+ft+0x140),"Exit");
+     put(fo+0x1a0,ft);put(ft,float_bits(127.f));put(ft+4,float_bits(25.f));put(fo+0x1a0+0x10,ft+0x10);put(ft+0x10,float_bits(1.f));put(fo+0x1a0+0x40,ft+0x100);put(fo+0x1a0+0x44,1);
+     put(fo+0x1e8,ft+0x20);put(ft+0x20,float_bits(357.f));put(ft+0x24,float_bits(318.f));put(fo+0x1e8+0x10,ft+0x14);put(ft+0x14,float_bits(1.f));put(fo+0x1e8+0x40,ft+0x140);put(fo+0x1e8+0x44,1);
+     std::vector<uint8_t> frame_before(ram+fo,ram+fo+0x2B0);
+     put(state_addr+0x14,lp);frame_cb(nullptr);
+     assert(editor_source==lp&&snapshot.view==View::help_log&&snapshot.visible);
+     assert(get(fo+0x1a0+0x40)==0&&get(fo+0x1e8+0x40)==0&&get(ll+0x10)==(1u|4u)&&get(li+0x10)==1u);
+     assert(snapshot.description.on&&snapshot.description.text=="You can view your missions.");
+     assert(snapshot.help_list.on&&snapshot.help_list.rows.size()==3&&snapshot.help_list.rows[0].text=="Missions Screen");
+     assert(snapshot.help_list.rows[1].state==1&&snapshot.help_list.rows[0].state==0);
+     assert(snapshot.help_list.rows[1].y>snapshot.help_list.rows[0].y);
+     // The game's rows are blanked; the help text and other texts are not.
+     assert(lookup_cb(0x3110)==int32_t(fake_blank)&&lookup_cb(0x3112)==int32_t(fake_blank));
+     assert(lookup_cb(0x3113)!=int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_exit));
+     {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Help Log";}));
+      assert(std::count_if(t.begin(),t.end(),[](const EditorDraw& d){return d.kind==editor_prompt_exit;})==1);}
+     drawn_text.clear();const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls>=before+4);
+     // Scrolling moves the rows with the game.
+     const float y0=snapshot.help_list.rows[0].y;put(li+0x44,22);frame_cb(nullptr);
+     assert(std::abs(snapshot.help_list.rows[0].y-(y0-22.f*448.f/416.f))<.01f);
+     // Leaving restores everything and stops blanking.
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source);
+     assert(std::equal(frame_before.begin(),frame_before.end(),ram+fo)&&get(ll+0x10)==1u);
+     assert(lookup_cb(0x3110)!=int32_t(fake_blank));
+     // A list with check boxes stays native.
+     put(state_addr+0x18,0);put(li+0x30,0x604);frame_cb(nullptr);
+     assert(!editor_source&&get(fo+0x1a0+0x40)==ft+0x100&&get(ll+0x10)==1u&&lookup_cb(0x3110)!=int32_t(fake_blank));
+     put(li+0x30,0x404);help_refused_source=0;frame_cb(nullptr);assert(editor_source==lp);
+     // Moves: popup box (no update), label, list and video.
+     constexpr uint32_t mp=0x00548000,mw=0x00549000,ml=0x00549100,mi=0x00549200,mv=0x00549300;
+     put(mp+0xec+4,mw);put(mw,0);put(mw+4,at("func_002D4E48"));put(mw+0x10,1);
+     put(mp+0xec+8,ml);put(ml,at("func_002D4FF0"));put(ml+4,at("func_002CC6B0"));put(ml+0x10,1);
+     put(ml+0x18,uint32_t(-60));put(ml+0x1c,200);put(ml+0x20,200);put(ml+0x24,100);put(ml+0x30,4);put(ml+0x34,0x3113);
+     put(mp+0xec+12,mi);for(uint32_t f=0;f<0x48;f+=4)put(mi+f,get(li+f));put(mi+0x40,0);
+     put(mp+0xec+16,mv);put(mv,at("func_002DA328"));put(mv+4,at("func_002DA9A8"));put(mv+0x10,9);
+     put(0x001AA450u+2*4,1);
+     std::strcpy(reinterpret_cast<char*>(ram+0x00630900),"Moves");
+     extra_lookup=[](int32_t id)->int32_t{return id==0x2D62?0x00630900:0;};
+     put(state_addr+0x14,mp);frame_cb(nullptr);
+     assert(editor_source==mp&&snapshot.view==View::help_moves);
+     assert(get(fo+0x1a0+0x40)==ft+0x100); // the Help Log frame is not touched
+     assert(lookup_cb(0x2D62)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x3111)==int32_t(fake_blank));
+     {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Moves";}));}
+     assert(snapshot.help_list.rows[0].state==1&&get(ml+0x10)==(1u|4u)&&get(mv+0x10)==9u);
+     overlay_callback(nullptr,&o);
+     put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&get(ml+0x10)==1u);
+     assert(lookup_cb(0x2d4f)==int32_t(fake_exit)&&lookup_cb(0x3111)!=int32_t(fake_blank));
+     // Default + Classic leaves both native.
+     put(state_addr+0x18,0);weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!editor_source);
+     extra_lookup=nullptr;put(state_addr+0x14,ip);std::memset(ram+lp,0,0x130);std::memset(ram+mp,0,0x130);
+     put(0x001AA450u+1*4,0);put(0x001AA450u+2*4,0);put(fo+0x298,0);
+     theme_pref=saved_theme;weapon_theme_pref=saved_weapon_theme;settings_cb(nullptr);frame_cb(nullptr);
+ }
  // Quick Select shares the palette while the native editor owns assignment.
  constexpr uint32_t qp=0x00542000,qw=0x00543000,qo=gui+0x3a388;
  put(qp+0xe0,wr);put(qp+0xec+6*4,qw);put(qw,root_update+0x578);put(qw+4,root_update+0x608);

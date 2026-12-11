@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.95 Help and Specials identified by level address
+
+- glawks's dev.94 log: Help and Specials refused with `unknown widget slot=0`. Identification bug, not an unsupported widget or icons: the page widget calls the level program's own copy of each menu function (Help update/draw on level 1 at 0033D368/0033D258, not 002CDB30/002CDA20), and the SDK's `function(name)` does not name those copies, so the symbol match always failed. Now matched by a per-level address table from rac2-decomp `config/levels/functions.tsv` (also for the 002CC6B0 description label); executable address and symbol stay as fallbacks. A refusal now logs the found and expected addresses.
+- The stick-as-D-pad mapping also applies while Help or Specials stays native.
+- dev.94 changed nothing on these pages in game (it refused before hiding or writing anything), so row opening, left/right and back were native there. Tested: UBSan mock (SDK naming no level copies, wrong-level address refused with expected addresses logged, native-fallback stick), real-SDK clang check. glawks to check: `Native+ tab page: Help Native+` / `Specials Native+` lines; if `icons not ready`, return to gameplay for the preload and reopen; every row opens, left/right and back as native.
+
 ## 2026-12-11 — 0.1.0-dev.94 Help and Specials redrawn like Options
 
 - glawks: Options has the Default-theme redraw, Help and Specials did not. They are tabs 0 and 2 of the same tab menu as Options (rac2-decomp `tab_menu_switch_tab`, list at gui+0x3BE08: tab +0x2FC, rows +0x1CC, per-tab cursor +0x1B8+4*tab). On the coloured Default theme each page is now drawn with the Options banner, rows, icon boxes and description panel. Labels, title and description are the game's own text (row text ids, 0x2D55/0x31FE, `g_tab_menu_values`), so locked Specials rows still read `????`. Row icons are the game's own HUD icons (`tab_menu_draw_icons`: icon +0x1C4, frames at +0x1C8, Ship 60055, Specials frame 5 60062) upscaled by the runtime pipeline and drawn in their native colours; preload collects them. Identity: the page widget must be Help 002CDB30/002CDA20 or Specials 002CF5B0/002CF2B8 by symbol, plus at most the 002CC6B0 description label. If anything differs or any icon is not ready the page stays native (`Native+ tab page:` log line says why).
