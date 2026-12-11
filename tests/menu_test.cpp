@@ -35,7 +35,8 @@ static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){put(a,fak
 static uint32_t drawn_shadow=0;
 static std::array<uint32_t,4> drawn_gadget_colors{};
 static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
-static int32_t fake_lookup(int32_t text_id){if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;case 0x3200:return 0x00611000;default:return 0;}}
+static int32_t(*extra_lookup)(int32_t)=nullptr;static bool extra_lookup2=false;
+static int32_t fake_lookup(int32_t text_id){if(extra_lookup){if(extra_lookup2&&text_id==0x31FE){std::memcpy(ram+0x00630800,"Specials Menu",14);return 0x00630800;}if(const auto r=extra_lookup(text_id))return r;}if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;case 0x3200:return 0x00611000;default:return 0;}}
 
 static std::string title_now;
 static std::vector<std::string> labels, footer_now;
@@ -46,7 +47,7 @@ int main(){
  assert(ram!=MAP_FAILED);
  runtime_fixture::Fixture fixture;icon_test_root=fixture.root.string();icon_cache_root=(fixture.root/"moddata").string();
  openrac_api a{}; openrac_mod m; a.api_minor=42;a.game="rac2";a.version="ntsc";
- a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
+ a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_002CDB30"))return reinterpret_cast<void*>(uintptr_t(0x33D368));if(!strcmp(name,"func_002CDA20"))return reinterpret_cast<void*>(uintptr_t(0x33D258));if(!strcmp(name,"func_002CF5B0"))return reinterpret_cast<void*>(uintptr_t(0x33EDE8));if(!strcmp(name,"func_002CF2B8"))return reinterpret_cast<void*>(uintptr_t(0x33EAF0));if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
  put(game_addr,3);put(state_addr+4,1);put(state_addr+0x14,source_addr);put(source_addr+0xec,widget_a);put(source_addr+0xf0,widget_b);put(widget_a,0x33c590);put(widget_a+4,0x33c738);put(widget_a+0x10,1);put(widget_b,0x33c590);put(widget_b+4,0x33c738);put(widget_b+0x10,2);
  a.log=[](openrac_mod*,int,const char* msg){logs.emplace_back(msg);};a.fail=[](openrac_mod*,const char*){};
  a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE);const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
@@ -1196,6 +1197,76 @@ int main(){
  const auto quick_art=quick_select_shell::artwork();
  for(int row=0;row<6;++row)for(int col=0;col<4;++col)
      assert(quick_art[(140+int(77.6f*row))*gadget_shell::w+84+int(80.7f*col)]==classic_weapons::clear);
+ // dev.94: Help (tab 0) and Specials (tab 2) of the shared tab menu redraw
+ // like Options, with the game's own row icons upscaled; native until every
+ // icon is ready. The left stick gives D-pad pulses in all four directions.
+ {
+     restore_options();
+     theme_pref="default";weapon_theme_pref=2;hd_pref=true;transparency_pref=true;renderer_pref=true;font_pref=false;settings_cb(nullptr);read_prefs();
+     phase=OPENRAC_PLAY_MENU;level_now=1;
+     constexpr uint32_t help_page=0x00286000u,help_w=0x00292000u,label_w=0x00293000u,help_table=0x00262000u,records=0x002652F0u,values=0x00265290u;
+     const uint32_t list=gui+0x3BE08u;
+     for(unsigned i=0;i<14;++i)put(help_page+0xEC+4*i,0);
+     put(help_page+0xEC,help_w);put(help_page+0xF0,label_w);
+     put(help_w,0x0033D368u);put(help_w+4,0x0033D258u);put(help_w+0x10,1);
+     put(label_w,0x0033D400u);put(label_w+4,0x002CC6B0u);put(label_w+0x10,2);
+     put(0x001A8CFCu,gui);put(state_addr+4,1);put(state_addr+0x14,help_page);put(state_addr+0x18,0);
+     const uint32_t saved_tab=get(list+0x2FC),saved_count=get(list+0x1CC);
+     put(list+0x2FC,0);put(list+0x1CC,7);put(list+0x220,1);put(list+0x1B8,2);put(list+0x228+0x50,2);
+     put(list+0x2F0,help_table);put(list+0x1C4,0xEA9Du);put(list+0x1C8,records);
+     for(unsigned i=0;i<7;++i){put(help_table+20*i+4,0x3300+i);put(help_table+20*i+8,3);put(records+4*i,i);put(values+4*i,0x3320+i);}
+     put(0x001AE0C8u,0xEA9Du);
+     extra_lookup=[](int32_t id)->int32_t{
+         static const char* names[]={"Monsterpedia","Help Log","Controller","Moves","Weapons","Gadgets","Ship"};
+         uint32_t a=0;std::string t;
+         if(id==0x2D55){a=0x00630000;t="Help";}
+         else if(id>=0x3300&&id<0x3307){a=0x00630100+(id-0x3300)*64;t=names[id-0x3300];}
+         else if(id>=0x3320&&id<0x3327){a=0x00630400+(id-0x3320)*64;t=std::string("Review\x01")+names[id-0x3320]+".";}
+         else return 0;
+         std::memcpy(ram+a,t.c_str(),t.size()+1);return int32_t(a);};
+     clear_runtime_icons();
+     tab_status.clear();frame_cb(nullptr);
+     assert(!tab_active&&get(help_w+0x10)==1&&get(label_w+0x10)==2&&tab_status.find("icons not ready 7/7")!=std::string::npos);
+     std::vector<PageIcon> keys;collect_page_icons(keys);
+     assert(std::find(keys.begin(),keys.end(),PageIcon{60055u,0u,0})!=keys.end());
+     assert(std::find(keys.begin(),keys.end(),PageIcon{0xEA9Du,3u,0})!=keys.end());
+     for(unsigned i=0;i<7;++i){const int slot=weapon_icon_slots+int(i);const auto k=tab_icon(0,0xEA9Du,i);hd_weapon_images[slot]=next_image++;hd_weapon_ids[slot]=k.icon;hd_icon_frames[slot]=k.frame;hd_weapon_items[slot]=0;}
+     frame_cb(nullptr);
+     assert(tab_active&&snapshot.view==View::options&&snapshot.title=="Help"&&snapshot.rows.size()==7&&snapshot.cursor==2);
+     assert(snapshot.rows[0].label=="Monsterpedia"&&snapshot.rows[2].full_label=="Review Controller."&&snapshot.icon_draws.size()==7);
+     assert(snapshot.icon_draws[6].icon==60055u&&snapshot.icon_draws[2].tint==guest_to_overlay(0x70FFFEEDu));
+     assert(get(help_w+0x10)==5&&get(label_w+0x10)==6);
+     drawn_text.clear();image_calls=0;overlay_callback(nullptr,&o);
+     assert(std::find(drawn_text.begin(),drawn_text.end(),"Ship")!=drawn_text.end()||image_calls>7);
+     // Stick right and up become D-pad pulses; the raw axes are neutralised.
+     ++input_state.tick;press(0);
+     auto stick_xy=[&](uint8_t x,uint8_t y){uint16_t raw=0xffff;uint8_t b[6]={uint8_t(raw),uint8_t(raw>>8),128,128,x,y};pad_cb(nullptr,0,b,6);assert(b[4]==128&&b[5]==128);return uint16_t(~(uint16_t(b[0])|(uint16_t(b[1])<<8)));};
+     ++input_state.tick;assert(stick_xy(250,128)==OPENRAC_PAD_RIGHT);
+     ++input_state.tick;assert(stick_xy(250,128)==0);
+     ++input_state.tick;assert(stick_xy(128,128)==0);
+     ++input_state.tick;assert(stick_xy(128,5)==OPENRAC_PAD_UP);
+     ++input_state.tick;assert(stick_xy(128,128)==0);
+     ++input_state.tick;assert(stick_xy(5,128)==OPENRAC_PAD_LEFT);
+     ++input_state.tick;assert(stick_xy(128,128)==0);
+     // Mouse: hovering a row moves both native cursors.
+     {   const float step=(default_rows_bottom-default_rows_top)/7;
+         input_state.pointer_inside=1;input_state.pointer_x=.5f+(158.f-256.f)/(512.f*.75f);input_state.pointer_y=(default_rows_top+step*5+step*.4f)/448.f;input_state.mouse_dx=1;
+         ++input_state.tick;press(0);assert(get(list+0x1B8)==5&&get(list+0x228+0x50)==5);
+         input_state.mouse_dx=0;input_state.pointer_inside=0;
+     }
+     // Switching to the Options tab restores the native flags.
+     put(list+0x2FC,1);frame_cb(nullptr);assert(!tab_active&&get(help_w+0x10)==1&&get(label_w+0x10)==2);
+     // Specials: tab 2, six rows, frame 5 uses icon 60062.
+     put(list+0x2FC,2);put(list+0x1CC,6);put(list+0x1C0,0);put(list+0x228+0x50,0);
+     put(help_w,0x0033EDE8u);put(help_w+4,0x0033EAF0u);
+     frame_cb(nullptr);assert(!tab_active); // Specials table and icons not set up yet
+     put(list+0x2F8,help_table);put(list+0x1C8,records+0x40);for(unsigned i=0;i<6;++i)put(records+0x40+4*i,i);
+     extra_lookup2=true;
+     for(unsigned i=0;i<6;++i){const int slot=weapon_icon_slots+8+int(i);const auto k=tab_icon(2,0xEA9Du,i);hd_weapon_images[slot]=next_image++;hd_weapon_ids[slot]=k.icon;hd_icon_frames[slot]=k.frame;}
+     frame_cb(nullptr);assert(tab_active&&snapshot.title=="Specials Menu"&&snapshot.rows.size()==6&&snapshot.icon_draws[5].icon==60062u);
+     put(state_addr+0x14,source_addr);frame_cb(nullptr);assert(!tab_active&&get(help_w+0x10)==1);
+     put(list+0x2FC,saved_tab);put(list+0x1CC,saved_count);extra_lookup=nullptr;hd_pref=false;
+ }
  #ifdef NATIVEPLUS_WITH_PLKSR
  // dev.92: a finished PLKSR icon is written to the disk cache, so the next
  // load reads it back instead of running the network again.

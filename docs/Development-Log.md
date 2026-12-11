@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-11 — 0.1.0-dev.94 Help and Specials redrawn like Options
+
+- glawks: Options has the Default-theme redraw, Help and Specials did not. They are tabs 0 and 2 of the same tab menu as Options (rac2-decomp `tab_menu_switch_tab`, list at gui+0x3BE08: tab +0x2FC, rows +0x1CC, per-tab cursor +0x1B8+4*tab). On the coloured Default theme each page is now drawn with the Options banner, rows, icon boxes and description panel. Labels, title and description are the game's own text (row text ids, 0x2D55/0x31FE, `g_tab_menu_values`), so locked Specials rows still read `????`. Row icons are the game's own HUD icons (`tab_menu_draw_icons`: icon +0x1C4, frames at +0x1C8, Ship 60055, Specials frame 5 60062) upscaled by the runtime pipeline and drawn in their native colours; preload collects them. Identity: the page widget must be Help 002CDB30/002CDA20 or Specials 002CF5B0/002CF2B8 by symbol, plus at most the 002CC6B0 description label. If anything differs or any icon is not ready the page stays native (`Native+ tab page:` log line says why).
+- Left stick on Help and Specials gives D-pad pulses in all four directions (Weapons deadzone and repeat); mouse hover, click and wheel follow the redrawn rows.
+- Tested: UBSan menu mock (native until icons ready, labels/description/icons, hide and restore, stick up/left/right, mouse row, tab switch, Specials), real-SDK clang check. glawks to check: Help and Specials look like Options with their native icons; stick moves like the D-pad; selecting each row still opens it; left/right and back behave as before; the `Native+ tab page:` line in the log if a page stays native.
+
 ## 2026-12-10 — 0.1.0-dev.93 PLKSR icons saved to the disk cache
 
 - glawks: icons regenerated after every return to menu or restart. Since dev.88 a finished PLKSR icon went straight to the GPU; the disk save sat in the non-PLKSR branch only, so every load ran the network again. Every fresh result is now saved (`disk saved` on the `Native+ Runtime` line) and later loads read it back (`disk hit uploaded`).
@@ -22,9 +28,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 
 - Those grids are drawn by DrawItemGrid (rac2-decomp 00337210.c) with one shared icon sprite (+0x258; Quick Select +0x7D0) and no Item_Colors call, so the Weapons approach does not apply. Preload now also generates the icons those grids show (`collect_page_icons`, the game's own cell tables and ownership rules), in icon slots 24-71 keyed by HUD icon and frame; weapon icons are reused. On the page, if every shown cell has its icon, the shared sprite is hidden by zeroing its scale (restored on exit) and Native+ draws each icon at iconStep*col + iconOrigin + origin, tinted as the game would (0x60F0F0B0, grey when disabled, Item_Colors colour on Quick Select's weapon grid). Otherwise the page stays native. Not covered: the eight Quick Select wheel icons.
 - Tested: UBSan mock (key collection, native until ready, hide + position/size/tint, all-or-nothing, restore, setting off), real-SDK clang check. glawks to check: the `Native+ equipment chrome:` line shows `icons=Native+ N scale=...`; native icons really disappear (if they double up, the scale hide does not work); icon size and position on each page; `Native+ Runtime page icon:` lines during the first run.
-
-## 2026-12-10 — 0.1.0-dev.89 PLKSR frame-rate fix
-
-- glawks's dev.88 log: `plksr started` 4,929 times for one slot and one `Native+ PLKSR: ... ok` (182 ms, 4 threads). Preload restarted the running job on every poll (cancel + join on the game thread each frame), so the game fell to 10 fps and icons never finished. Now it restarts only if the slot's icon changed, and preload does not poll a running job.
-- The worker now runs one thread in Windows background mode and sleeps as long as each layer took (about half of one core; roughly 1 s per icon, about 25 s for the first run, cached afterwards). Log adds `idle=`.
-- Tested: PLKSR test, menu mock, real-SDK clang check. glawks to check: steady fps during the first-run preload, one `Native+ PLKSR:` line per weapon, then the icons.
