@@ -1288,7 +1288,14 @@ int main(){
      std::strcpy(reinterpret_cast<char*>(ram+0x00630A00),"Controller");
      std::strcpy(reinterpret_cast<char*>(ram+0x00630A40),"Ship");std::strcpy(reinterpret_cast<char*>(ram+0x00630A80),"Help");std::strcpy(reinterpret_cast<char*>(ram+0x00630AC0),"Rotate");
      extra_lookup=[](int32_t id)->int32_t{return id==0x2D62?0x00630900:id==0x2D61?0x00630A00:id==0x3213?0x00630A40:id==0x2D55?0x00630A80:id==0x3212?0x00630AC0:0;};
+     // Resident sprite table (gui+0x8710): rim sprites hidden by scale 0.
+     constexpr uint32_t rt=gui+0x8710u,rs=0x0054E000;
+     std::vector<uint8_t> table_before(ram+rt,ram+rt+0x40);
+     put(rt+0x18,4);
+     const uint32_t ids[]={0x8B,0x8C,0xD2,0xD3};
+     for(uint32_t i=0;i<4;++i){put(rt+0x1C+8*i,ids[i]);put(rt+0x1C+8*i+4,rs+0x40*i);put(rs+0x40*i+12,float_bits(1.f));}
      put(state_addr+0x18,0);put(state_addr+0x14,cp);frame_cb(nullptr);
+     assert(get(rs+0x40+12)==float_bits(0.f)&&get(rs+12)==float_bits(1.f)&&get(rs+0x80+12)==float_bits(1.f));
      assert(editor_source==cp&&snapshot.view==View::help_controller&&!snapshot.help_list.on);
      assert(lookup_cb(0x2D61)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x2D62)!=int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Controller";}));}
@@ -1301,6 +1308,7 @@ int main(){
      put(sl+0x18,uint32_t(-100));put(sl+0x1c,250);put(sl+0x20,300);put(sl+0x24,60);put(sl+0x30,4);put(sl+0x34,0x3113);
      put(0x001AA450u+1*4,1);
      put(state_addr+0x14,sp);frame_cb(nullptr);
+     assert(get(rs+0x40+12)==float_bits(1.f)&&get(rs+0x80+12)==float_bits(0.f)&&get(rs+0xC0+12)==float_bits(0.f));
      assert(editor_source==sp&&snapshot.view==View::help_ship&&snapshot.description.on&&get(sl+0x10)==(1u|4u));
      assert(lookup_cb(0x3213)==int32_t(fake_blank)&&lookup_cb(0x3212)==int32_t(fake_blank)&&lookup_cb(0x2D55)==int32_t(fake_blank)&&lookup_cb(0x2D61)!=int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Ship Help";}));
@@ -1311,6 +1319,12 @@ int main(){
      put(sl+0x30,0x80);frame_cb(nullptr);assert(!editor_source&&get(sl+0x10)==1u&&lookup_cb(0x3213)!=int32_t(fake_blank));
      put(sl+0x30,4);help_refused_source=0;
      put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&lookup_cb(0x2d4f)==int32_t(fake_exit));put(state_addr+0x18,0);
+     for(uint32_t i=0;i<4;++i)assert(get(rs+0x40*i+12)==float_bits(1.f));
+     // A sprite missing from the table: the game frame stays, page still Native+.
+     put(rt+0x18,3);put(state_addr+0x14,sp);frame_cb(nullptr);
+     assert(editor_source==sp&&get(rs+0x80+12)==float_bits(1.f)&&get(rs+0xC0+12)==float_bits(1.f));
+     put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+     std::memcpy(ram+rt,table_before.data(),table_before.size());
      std::memset(ram+cp,0,0x130);std::memset(ram+sp,0,0x130);put(state_addr+0x14,mp);
      // Default + Classic leaves both native.
      put(state_addr+0x18,0);weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!editor_source);

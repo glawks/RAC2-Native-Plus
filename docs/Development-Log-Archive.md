@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.99 Upscaled icons on Weapons Help and Gadgets Help
+
+- glawks's dev.98 test: both pages work but kept the game's icons. The icon column is the item menu's list (+0x298, menu_list_draw_entries): each visible entry's record icon (+0x3C, frame 0) at position + rowHeight*i + scroll, iconSize 32, cut to g_menu_clip_rect rows 63..340. Native+ now zeroes iconSize (the selection box does not use it; restored on leaving) and draws the upscaled icons in the list's own colour, cropped at the clip rows while scrolling. If any visible icon is not ready the game's icons stay (`icons=native(missing ...)` on the `Native+ editor text: Help` line).
+- Preload now also collects the owned entries of both help lists (g_menu_item_table_first/second, 00259F58/00259CE0). dev.98 log also surveyed Moves (popup 002D4E48, label 002D4FF0, text list 002D89D8, video): still native.
+- Tested: UBSan mock (icons replaced only when all ready, crop at the clip, iconSize restored, page fields byte for byte), real-SDK clang check. glawks to check: icons on both pages, scrolling through a long Weapons list, the selection box, first visit after loading (icons may need one return to gameplay to generate).
+
 ## 2026-12-11 — 0.1.0-dev.98 Weapons Help and Gadgets Help themed
 
 - glawks asked for the Help tab's sub-pages next. The dev.95 survey identified them by widget (level 2): Weapons Help and Gadgets Help are one page (update 002D3400, draw item_menu_draw at gui+0x3C108 via L00_0034C8E8, plus the second-text label 002CC6B0 and the help video 002DA9A8). Help Log (menu_draw_frame, 0x3C440), Controller (002D50F0/002DAE90), Ship Help (002D36A0/002D3FA0) and Monsterpedia (DrawItemStatsMenu 002CDD88, resident sprites 0xAE-0xB1) stay native for now; Moves has not been surveyed yet.

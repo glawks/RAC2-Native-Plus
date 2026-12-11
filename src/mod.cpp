@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.103";
+constexpr char version[] = "0.1.0-dev.104";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -348,6 +348,7 @@ uint32_t editor_source=0;
 std::vector<int32_t> help_list_ids;
 std::vector<int32_t> help_blank_ids; // texts the page prints itself
 uint32_t help_text_source=0;
+void restore_help_sprites();
 
 bool overlay_registered = false, under_registered = false, page_visible = false, asking = false;
 bool font_faulted=false;
@@ -2015,7 +2016,7 @@ void apply_native_chrome(View view,uint32_t obj,Snapshot& next){
     if(sample!=native_chrome_sample){native_chrome_sample=sample;log(OPENRAC_LOG_INFO,"Native+ equipment chrome: "+sample);}
 }
 void restore_options() {
-    help_list_ids.clear();help_blank_ids.clear();help_text_source=0;
+    help_list_ids.clear();help_blank_ids.clear();help_text_source=0;restore_help_sprites();
     if(editor_source){
         editor_source=0;
         restore_native_chrome();
@@ -2813,6 +2814,38 @@ uint32_t help_label_text_id(uint32_t list){
     for(uint32_t i=0;i<170;++i){const auto pair=read_word(table+4u*i);if((pair&0xFFFFu)==key)return pair>>16;}
     return 0xFFFFu;
 }
+// Controller and Ship Help draw their frames from the resident sprite table
+// (gui+0x8710: count +0x18, (id, record) pairs from +0x1C, records already
+// absolute). gfx_draw_scaled_object multiplies by the record's scale (+12),
+// so a zero scale draws nothing; put back on leaving. Only the light rims
+// are hidden: the dark fills stay under the openings (the model, icon and
+// part row need them) and under the Native+ panels.
+struct HiddenSprite{uint32_t scale=0,original=0;};
+std::vector<HiddenSprite> help_hidden_sprites;
+void restore_help_sprites(){
+    for(const auto& h:help_hidden_sprites)if(guest_range(h.scale,4)&&read_word(h.scale)==float_bits(0.f))write_word(h.scale,h.original);
+    help_hidden_sprites.clear();
+}
+bool hide_help_sprites(uint32_t gui,std::initializer_list<uint32_t> ids,std::string& sample){
+    const auto table=gui+0x8710u;
+    const auto count=guest_range(table,0x1C)?read_word(table+0x18):0u;
+    if(!count||count>1024||!guest_range(table+0x1C,8u*count)){sample="sprite table count="+std::to_string(count);return false;}
+    std::vector<HiddenSprite> found;
+    for(const auto id:ids){
+        uint32_t record=0;
+        for(uint32_t i=0;i<count;++i)if(read_word(table+0x1C+8*i)==id){record=read_word(table+0x1C+8*i+4);break;}
+        if(!guest_range(record,0x10)){sample="sprite "+std::to_string(id)+" missing";return false;}
+        const auto at=record+12;
+        const auto mine=std::find_if(help_hidden_sprites.begin(),help_hidden_sprites.end(),[&](const HiddenSprite& h){return h.scale==at;});
+        if(mine!=help_hidden_sprites.end()){found.push_back(*mine);continue;}
+        float scale;const auto bits=read_word(at);std::memcpy(&scale,&bits,4);
+        if(!std::isfinite(scale)||scale<.01f||scale>100.f){sample="sprite "+std::to_string(id)+" scale "+std::to_string(bits);return false;}
+        found.push_back({at,bits});
+    }
+    for(const auto& h:found)write_word(h.scale,float_bits(0.f));
+    help_hidden_sprites=std::move(found);
+    return true;
+}
 bool help_text_blanked(int32_t text_id){
     if(!help_text_source||!equipment_page_current(help_text_source))return false;
     if(std::find(help_blank_ids.begin(),help_blank_ids.end(),text_id)!=help_blank_ids.end())return true;
@@ -2974,6 +3007,13 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
         if(why.empty()&&text_page.list)apply_help_list(text_page.list,editor,next,why);
         if(!why.empty()){help_log("native: "+why);restore_options();help_refused_source=source;return false;}
         if(editor!=View::help_log)help_blank_ids=std::move(blank);
+        if(editor==View::help_controller||editor==View::help_ship){
+            // The game's rim sprites; if they cannot be found the frame
+            // stays drawn under the Native+ window as in dev.103.
+            std::string sprites;
+            const bool hidden=editor==View::help_controller?hide_help_sprites(gui,{0x8C},sprites):hide_help_sprites(gui,{0xD2,0xD3},sprites);
+            if(!hidden){restore_help_sprites();help_log("game frame kept: "+sprites);}
+        }
         help_text_source=source;
         help_log(std::string("Native+ ")+(editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":"Ship Help")+" page="+std::to_string(source)+" level="+std::to_string(help_st.level));
     }
@@ -4017,9 +4057,10 @@ void draw(void*,const openrac_overlay* o) {
             const float xy[]={left,0,right,0,left,448,right,448};
             constexpr float uv[]={0,0,1,0,0,1,1,1};
             const auto& palette=weapon_palettes[s.weapon_theme];
+            // Controller: its shadow ink is the solid title plate (dev.104).
             const uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
                                      (palette.classic_edge<<8)|255u,(palette.light<<8)|255u,
-                                     (palette.classic_fill<<8)|((s.weapon_fill&255u)/3)};
+                                     (palette.classic_fill<<8)|(s.view==View::help_controller?255u:(s.weapon_fill&255u)/3)};
             for(unsigned i=0;i<count;++i)o->image_quad(o->context,images[i],xy,uv,colors[i]);
             // Native+ slot borders where the game's slot frames were hidden.
             // Centres come from the game's own grid layout; the selected

@@ -87,15 +87,20 @@ inline classic_weapons::Mask help_moves(){
 }
 // Controller (dev.103): the simple popup box (resident sprites 0x8B-0x8D)
 // keeps the game's controller picture (a texture with its own frame and
-// labels) native; the title plate and the Exit box are Native+.
+// labels) native; the title plate and the Exit box are Native+. dev.104:
+// the game's rims (0x8C) are hidden, so Native+ rims the picture, and the
+// title plate is solid (shadow ink, drawn opaque on this page) because the
+// streamed picture carries its own "Controller" title underneath.
 inline classic_weapons::Mask help_controller(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
     Mask mask(w*h,clear);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
+    shape({{30,157},{738,157},{761,180},{761,444},{740,467},{28,467},{7,446},{7,180}},trim);
+    shape({{34,163},{734,163},{755,184},{755,440},{736,461},{32,461},{13,442},{13,184}},clear);
     shape({{172,120},{199,86},{569,86},{596,120},{569,154},{482,154},{474,162},{290,162},{282,154},{199,154}},trim);
     shape({{180,120},{203,92},{565,92},{588,120},{565,148},{479,148},{471,156},{293,156},{285,148},{203,148}},light);
-    shape({{186,120},{206,96},{562,96},{582,120},{562,144},{206,144}},panel);
+    shape({{186,120},{206,96},{562,96},{582,120},{562,144},{206,144}},shadow);
     shape({{254,478},{298,478},{308,490},{458,490},{468,478},{512,478},{512,608},{502,618},{264,618},{254,608}},trim);
     shape({{260,484},{296,484},{306,496},{460,496},{470,484},{506,484},{506,605},{499,612},{267,612},{260,605}},panel);
     return mask;
