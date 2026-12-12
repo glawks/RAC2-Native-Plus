@@ -46,7 +46,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.111";
+constexpr char version[] = "0.1.0-dev.112";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -369,7 +369,8 @@ struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; 
 struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=0,y=0,w=0,h=0,line=14; uint32_t id=0; std::array<uint32_t,8> colours{}; std::string text; };
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
-struct Snapshot { std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
+struct BarDraw { float x0=0,x1=0,y0=0,y1=0; };
+struct Snapshot { std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false, equipment_tint=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
 Snapshot menu_snapshot(){
     Snapshot s;
     s.weapon_theme=weapon_theme_index;
@@ -2833,6 +2834,8 @@ uint32_t help_label_text_id(uint32_t list){
 // Controller and Ship Help draw their frames from the resident sprite table
 // (gui+0x8710: count +0x18, (id, record) pairs from +0x1C, records already
 // absolute). gfx_draw_scaled_object multiplies by the record's scale (+12),
+// which is small (dev.107 log: ~3.8e-4 to 4e-4, the sprites' own units);
+// dev.103-110 refused anything under 0.01, so nothing was ever hidden.
 // so a zero scale draws nothing; put back on leaving. Only the light rims
 // are hidden: the dark fills stay under the openings (the model, icon and
 // part row need them) and under the Native+ panels.
@@ -2899,7 +2902,7 @@ bool hide_help_sprites(uint32_t gui,std::initializer_list<uint32_t> ids,std::str
         const auto mine=std::find_if(help_hidden_sprites.begin(),help_hidden_sprites.end(),[&](const HiddenSprite& h){return h.scale==at;});
         if(mine!=help_hidden_sprites.end()){found.push_back(*mine);continue;}
         float scale;const auto bits=read_word(at);std::memcpy(&scale,&bits,4);
-        if(!std::isfinite(scale)||scale<.01f||scale>100.f){sample="sprite "+std::to_string(id)+" scale "+std::to_string(bits);return false;}
+        if(!std::isfinite(scale)||scale<=0.f||scale>100.f){sample="sprite "+std::to_string(id)+" scale "+std::to_string(bits);return false;}
         found.push_back({at,bits});
     }
     for(const auto& h:found)write_word(h.scale,float_bits(0.f));
@@ -3125,6 +3128,17 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
                         next.editor_texts.push_back({X(156),Y(185),16,0,3,value});
                         next.editor_texts.push_back({X(156),Y(202),16,0,3,detail});
                         next.editor_texts.push_back({X(152),Y(228),16,0,editor_centre,count});
+                        // dev.112: the game's frame (and the dark tracks under
+                        // its bars) is hidden, so Native+ draws the four bars on
+                        // its own tracks: width stat * 2.44 HUD units, at most
+                        // 244, from x 31, as DrawItemStatsMenu does.
+                        constexpr float tops[]={125.5f,173.5f,223.5f,272.5f};
+                        for(unsigned b=0;b<4;++b){
+                            const auto word=read_word(entry+16+4*(b/2));
+                            const auto stat=int16_t((b&1)?word>>16:word&0xFFFFu);
+                            const float w=std::min(244.f,std::max(0.f,float(int(float(stat)*2.44f))));
+                            if(w>0)next.help_bars.push_back({X(31),X(31+w),tops[b]/1.5f,(tops[b]+12.f)/1.5f});
+                        }
                     }
                 }
                 next.editor_texts.push_back({394.f,410.f,0,70,editor_prompt_exit,"Exit"});
@@ -3139,9 +3153,10 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
         if(editor==View::help_controller||editor==View::help_ship||editor==View::help_monsterpedia){
             // The game's rim sprites; if they cannot be found the frame
             // stays drawn under the Native+ window as in dev.103.
-            // Monsterpedia: 0xB0/0xB1 are its light rims (0x55F0C070).
+            // Monsterpedia: 0xAE/0xAF its dark fills, 0xB0/0xB1 its light
+            // rims; all four go (dev.112), the bars are drawn by Native+.
             std::string sprites;
-            const bool hidden=editor==View::help_controller?hide_help_sprites(gui,{0x8C},sprites):editor==View::help_ship?hide_help_sprites(gui,{0xD2,0xD3},sprites):hide_help_sprites(gui,{0xB0,0xB1},sprites);
+            const bool hidden=editor==View::help_controller?hide_help_sprites(gui,{0x8C},sprites):editor==View::help_ship?hide_help_sprites(gui,{0xD2,0xD3},sprites):hide_help_sprites(gui,{0xAE,0xAF,0xB0,0xB1},sprites);
             // dev.108: glawks's dev.107 log shows the scale test failing on
             // all three pages (+12 holds ~3e-4, so it is not the scale): the
             // frame stays drawn under the Native+ window (whose trims cover the
@@ -4219,8 +4234,9 @@ void draw(void*,const openrac_overlay* o) {
             // Controller: its shadow ink is the solid title plate (dev.104).
             const uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
                                      (palette.classic_edge<<8)|255u,(palette.light<<8)|255u,
-                                     (palette.classic_fill<<8)|(s.view==View::help_controller?255u:(s.weapon_fill&255u)/3)};
+                                     (palette.classic_fill<<8)|(s.view==View::help_controller||s.view==View::help_monsterpedia?255u:(s.weapon_fill&255u)/3)};
             for(unsigned i=0;i<count;++i)o->image_quad(o->context,images[i],xy,uv,colors[i]);
+            for(const auto& b:s.help_bars)o->rect(o->context,nx(b.x0),b.y0,nx(b.x1)-nx(b.x0),b.y1-b.y0,(palette.light<<8)|255u);
             // Native+ slot borders where the game's slot frames were hidden.
             // Centres come from the game's own grid layout; the selected
             // cell keeps only the native cursor.

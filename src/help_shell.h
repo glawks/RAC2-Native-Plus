@@ -155,13 +155,14 @@ inline classic_weapons::Mask help_monsterpedia(){
     shape({{32,58},{60,36},{422,36},{422,70},{32,70}},panel);
     shape({{24,78},{430,78},{430,84},{24,84}},trim);
     // Stat bar tracks: the game's bars (HUD x 31..275) show through.
-    // dev.111: openings only over the bar and its dark track (canvas x 45.5
+    // dev.111 (openings) / dev.112 (Native+ tracks): only over the bar and its dark track (canvas x 45.5
     // to 410.5, track top to top + 12, measured in glawks's dev.110 capture):
     // the game's light track rims sit inside the bar's rect (left x 43-45,
     // right 410.5-414, bottom band top + 12..16) and cannot be hidden.
     for(const float top:{125.5f,173.5f,223.5f,272.5f}){
         shape({{38,top-5},{420,top-5},{420,top+21},{38,top+21}},trim);
-        shape({{45.5f,top},{410.5f,top},{410.5f,top+12},{45.5f,top+12}},clear);
+        // dev.112: an opaque dark track (shadow ink) for the Native+ bar.
+        shape({{45.f,top},{413.f,top},{413.f,top+12},{45.f,top+12}},shadow);
     }
     shape({{24,352},{430,352},{430,358},{24,358}},trim);
     // Monster picture, over the game's light backdrop around it (dev.108:
