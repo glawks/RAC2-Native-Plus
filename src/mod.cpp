@@ -2,6 +2,7 @@
 // Copyright (c) 2026 glawks
 #include <openrac/openrac_mod.h>
 #include <algorithm>
+#include <functional>
 #include <atomic>
 #include <cmath>
 #include "font_atlas.h"
@@ -34,6 +35,7 @@
 #include "items_shell.h"
 #include "quick_select_shell.h"
 #include "help_shell.h"
+#include "specials_shell.h"
 #include "native_menu.h"
 #include "hd_weapons.h"
 #include "rac2_disc_icons.hpp"
@@ -46,13 +48,17 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.112";
+constexpr char version[] = "0.1.0-dev.113";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
 constexpr int chunk = 8;
 constexpr uint32_t reset_tag = 1;
-enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, video, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves, help_controller, help_ship, help_monsterpedia };
+enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, video, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves, help_controller, help_ship, help_monsterpedia, special_cheats, special_random, special_first_person, special_skill_points, special_movies, special_short_cuts, special_movie_list };
+// The Help sub-pages and the Specials sub-pages (dev.113) share one path.
+constexpr bool specials_list_view(View v){return v==View::special_skill_points||v==View::special_movies||v==View::special_short_cuts||v==View::special_movie_list;}
+constexpr bool specials_view(View v){return v==View::special_cheats||v==View::special_random||v==View::special_first_person||specials_list_view(v);}
+constexpr bool help_page_view(View v){return v==View::help_items||v==View::help_log||v==View::help_moves||v==View::help_controller||v==View::help_ship||v==View::help_monsterpedia||specials_view(v);}
 enum class Action { none, mod, prev, next, back, prefs, sort, defaults, reset, renderer, transparency, font, typeface, pause_style, weapon_theme, browse, appearance, diagnostics, help, hub };
 struct Row { std::string label; uint32_t kind; Action action; int arg; uint32_t choice; std::string value; std::string full_label; };
 struct Entry { int index; std::string id, name, version; int count; };
@@ -363,7 +369,10 @@ struct SlotMark { float x=0,y=0; bool equipped=false; };
 // A page grid icon Native+ draws in place of the native one (dev.90):
 // overlay units, the icon slot to draw and the colour the game would use.
 struct IconDraw { float x=0,y=0,hw=0,hh=0; int slot=-1; unsigned icon=0,frame=0; uint32_t tint=0xffffffffu; float v0=0,v1=1; };
-struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; };
+// ink (dev.113): low byte 0 white, 1 the theme's light colour (selected or
+// earned), 2 grey (locked); bits 8..15 an alpha in place of the colour's own
+// (0 keeps it): the five-row Specials lists fade their outer rows.
+struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; int ink=0; };
 // The Items description panel, in the game's 512 x 448 picture. `text` is the
 // game's own bytes: 0x01 breaks a line, 0x08..0x0F pick colour 0..7.
 struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=0,y=0,w=0,h=0,line=14; uint32_t id=0; std::array<uint32_t,8> colours{}; std::string text; };
@@ -972,6 +981,23 @@ bool prompt_matches(uint32_t addr,const char* word){
             return true;
         }raw+=char(c);
     }return false;
+}
+// The word of a prompt text (dev.113): up to 8 leading bytes (the button
+// glyph and spaces) without letters, then the word itself ("Toggle").
+bool prompt_word(uint32_t addr,std::string& word){
+    word.clear();if(!addr)return false;
+    std::string raw;
+    for(unsigned i=0;i<40;++i){
+        const auto a=addr+i;if(!page_range(a&~3u,4))return false;
+        const auto c=api->memory[a];if(c){raw+=char(c);continue;}
+        size_t start=0;
+        while(start<raw.size()&&!((raw[start]>='A'&&raw[start]<='Z')||(raw[start]>='a'&&raw[start]<='z')))++start;
+        if(start>8||start==raw.size())return false;
+        while(!raw.empty()&&raw.back()==' ')raw.pop_back();
+        for(size_t j=start;j<raw.size();++j)if(raw[j]<32||raw[j]>126)return false;
+        word=raw.substr(start);return !word.empty();
+    }
+    return false;
 }
 bool equipment_page_current(uint32_t source){
     if(!source||!api->relocate_data||!custom_renderer||!transparency_test||page_visible)return false;
@@ -1699,7 +1725,7 @@ void apply_editor_text(View view,uint32_t obj,Snapshot& next){
     auto& e=editor_text;
     if(e.object&&(e.object!=obj||e.view!=view||e.level!=st.level||e.loads!=st.loads))restore_editor_text();
     e.object=obj;e.view=view;e.level=st.level;e.loads=st.loads;
-    std::string sample=view==View::items?"Items":view==View::help_items?"Help":view==View::help_log?"Help Log":view==View::help_moves?"Moves":view==View::help_controller?"Controller":view==View::help_ship?"Ship Help":view==View::help_monsterpedia?"Monsterpedia":"Quick Select";
+    std::string sample=view==View::items?"Items":view==View::help_items?"Help":view==View::help_log?"Help Log":view==View::help_moves?"Moves":view==View::help_controller?"Controller":view==View::help_ship?"Ship Help":view==View::help_monsterpedia?"Monsterpedia":specials_view(view)?"Specials":"Quick Select";
     for(const auto& spec:editor_labels(view)){
         const auto label=obj+spec.offset,field=label+0x40,pos=read_word(label);
         auto it=std::find_if(e.labels.begin(),e.labels.end(),[&](const WeaponText& w){return w.field==field;});
@@ -2028,7 +2054,7 @@ void restore_options() {
         restore_native_chrome();
         restore_editor_text();
         std::lock_guard<std::mutex> lock(snapshot_mutex);
-        if(snapshot.view==View::items||snapshot.view==View::quick_select||snapshot.view==View::help_items||snapshot.view==View::help_log||snapshot.view==View::help_moves||snapshot.view==View::help_controller||snapshot.view==View::help_ship||snapshot.view==View::help_monsterpedia)snapshot={};
+        if(snapshot.view==View::items||snapshot.view==View::quick_select||help_page_view(snapshot.view))snapshot={};
     }
     restore_gadgets();
     restore_weapons();
@@ -2795,7 +2821,7 @@ bool help_items_page(uint32_t source,int level){
 struct HelpTextPage{View view=View::list;uint32_t list=0,label=0;};
 HelpTextPage help_text_page(uint32_t source,int level){
     if(!guest_range(source,0x130))return {};
-    HelpTextPage out;bool frame=false,popup=false,video=false,pad=false,picture=false,ship=false,stats=false;unsigned lists=0;
+    HelpTextPage out;bool frame=false,popup=false,video=false,pad=false,picture=false,ship=false,stats=false,cheats=false,extras=false,toggle=false;unsigned lists=0;View special=View::list;
     for(unsigned i=0;i<14;++i){
         const auto w=read_word(source+0xEC+4*i);if(!w)continue;
         if(!guest_range(w,0x48))return {};
@@ -2809,7 +2835,32 @@ HelpTextPage help_text_page(uint32_t source,int level){
         if(u&&level_function(u,level,"func_002D36A0")&&level_function(d,level,"func_002D3FA0")){ship=true;continue;}
         if(u&&level_function(u,level,"func_002CDB30")&&level_function(d,level,"func_002CDD88")){stats=true;continue;}
         if(u&&level_function(u,level,"func_002DA328")&&level_function(d,level,"func_002DA9A8")){video=true;continue;}
+        // Specials sub-pages (dev.113).
+        if(u&&level_function(u,level,"func_002CF5B0")&&level_function(d,level,"func_002CF7F0")){cheats=true;continue;}
+        if(u&&level_function(u,level,"func_002D16C8")&&level_function(d,level,"func_002D1970")){extras=true;continue;}
+        if(u&&level_function(u,level,"func_002D2838")&&level_function(d,level,"func_002D2918")){toggle=true;continue;}
+        const View found=u&&level_function(u,level,"func_002CFBE8")&&level_function(d,level,"func_002CFDA8")?View::special_skill_points:
+                         u&&level_function(u,level,"func_002D01D0")&&level_function(d,level,"func_002D0568")?View::special_movies:
+                         u&&level_function(u,level,"func_002D0FA0")&&level_function(d,level,"func_002D1228")?View::special_short_cuts:
+                         u&&level_function(u,level,"func_002D0930")&&level_function(d,level,"func_002D0B98")?View::special_movie_list:View::list;
+        if(found!=View::list){if(special!=View::list)return {};special=found;continue;}
         return {};
+    }
+    // Cheats and First Person Mode: their page widget alone. Random Stuff
+    // may add its picture (a texture or video widget; not yet surveyed).
+    // Skill Points (glawks's dev.95 log): page, help text label, preview.
+    // Movies (same log): page and preview. Short Cuts, movie list: page and
+    // at most the preview.
+    if(special!=View::list){
+        if(cheats||extras||toggle||frame||popup||pad||picture||ship||stats||lists)return {};
+        if((special==View::special_skill_points)!=(out.label!=0))return {};
+        out.view=special;return out;
+    }
+    if(cheats||extras||toggle){
+        if(int(cheats)+int(extras)+int(toggle)!=1||frame||popup||pad||ship||stats||lists||out.label)return {};
+        if((cheats||toggle)&&(picture||video))return {};
+        out.view=cheats?View::special_cheats:extras?View::special_random:View::special_first_person;
+        return out;
     }
     // Controller: popup and picture only. Ship Help: its page and the text.
     if(pad||picture){if(!pad||!picture||frame||popup||ship||video||lists||out.label)return {};out.view=View::help_controller;return out;}
@@ -2977,6 +3028,200 @@ bool apply_help_list(uint32_t list,View view,Snapshot& next,std::string& why){
     next.help_list=std::move(out);
     return true;
 }
+// Specials sub-pages (dev.113): every text is printed by the page's draw
+// itself, in HUD units (text x, top y). Native+ draws them at the same
+// places: x 64 + .75x; centre y*448/416 + 8.5 (small font) or + 9.7
+// (medium). Text ids and tables from rac2-decomp:
+// DrawUnlockableOptionsMenu (Cheats): title 0x2E12, Toggle 0x2D4E, Exit
+//   0x2D4F; g_unlockable_shop_table (001ABCD0, 12 x {short text, u8 index,
+//   u8 limit}), limit 100 = absent, 90 = needs g_item_enabled_flags[0],
+//   else that many skill points (g_item_enabled_flags 001A7A60, 32 bytes);
+//   on/off by g_unlocked_item_flags[index] (001A7A40) 0x2DC6 / 0x2DC7;
+//   locked rows "????" 0x2DC0 and "N <0x2E10>" (g_str_count_fmt) or 0x2E28.
+//   Rows medium font, x 43 (values centred on 405), y 112 + 19 per shown
+//   row; cursor g_unlockable_options_cursor (001AB9EC).
+// extras_menu_draw (Random Stuff): title 0x320C, Select 0x2D75, five rows
+//   centred on x 165, y 125 + 31 i, small font; text g_extras_menu_text_ids
+//   (001ABD28) or 0x2DC0 if g_extras_menu_enabled_flags (001ABA40) is 0;
+//   cursor g_extras_menu_cursor (001ABA3C).
+// menu_toggle_option_draw (First Person Mode): title 0x323F, Toggle, Exit;
+//   "<0x323F>:" (g_str_menu_line_fmt) left at 134,186 and the value
+//   (g_str_localized_text_fmt) centred on 349,186 by g_menu_toggle_option
+//   (001A7908).
+// The five-row lists (dev.113): Skill Points (DrawFiveRowProgressMenu),
+// Movies (menu_draw_extras_page_list), Short Cuts (menu_entry_list_draw) and
+// the movie list (movie_list_draw). Rows centred on x 256, y 274 + 20 i
+// (medium font), entry (i + cursor - 2) wrapped round the list; the outer
+// rows fade (alpha 0x10, 0x50, 0x70 of 0x80). Title, Select and Exit small
+// font at y 27 / 375. Skill Points: title 0x2E10 at 185, "N of 30" from the
+// format text 0x2F2F at 146, Exit at 429, the level name (entry [2]) at
+// 416,224; rows g_skill_text_entries (0026CF18, short[30][3]) in orange
+// when earned (g_item_enabled_flags 001A7A60), cursor 001AB9FC. Movies:
+// title 0x31FF, 5 rows: text ids 001ABD00 (short, every other), unlocked
+// 001ABA08 (int), cursor 001ABA04. Short Cuts: title 0x3202, 8 rows: text
+// ids 001ABD18 (short), collected 001ABA30 (byte), cursor 001ABA28. Movie
+// list: title 0x2E13, 33 rows g_movie_entries (00261858, short[33][3],
+// [2] available), cursor 001ABA20. Title 179, Select 0x2D75 181, Exit 353.
+void apply_specials_list(View editor,std::vector<int32_t>& blank,Snapshot& next,std::string& why){
+    const auto X=[](float x){return 64.f+.75f*x;};
+    const auto Ys=[](float y){return y*448.f/416.f+8.5f;};
+    const auto Ym=[](float y){return y*448.f/416.f+9.7f;};
+    const auto data=[&](uint32_t a){return api->relocate_data?api->relocate_data(a):0u;};
+    const auto text_of=[&](int32_t id,std::string& text){
+        const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
+        if(std::find(blank.begin(),blank.end(),id)==blank.end())blank.push_back(id);
+        return id>0&&id<0xFFFF&&a&&weapon_text(a,64,text)&&!text.empty();
+    };
+    const auto word_of=[&](int32_t id,std::string& word){
+        const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
+        if(std::find(blank.begin(),blank.end(),id)==blank.end())blank.push_back(id);
+        return prompt_word(a,word);
+    };
+    const bool skill=editor==View::special_skill_points;
+    std::string title,exit_word,select;
+    const int32_t title_id=skill?0x2E10:editor==View::special_movies?0x31FF:editor==View::special_short_cuts?0x3202:0x2E13;
+    if(!text_of(title_id,title)||!word_of(0x2D4F,exit_word)||(!skill&&!word_of(0x2D75,select))){why="Specials list title/prompt texts";return;}
+    next.editor_texts.push_back({X(skill?185.f:179.f),Ys(27),20,0,editor_centre,title});
+    next.editor_texts.push_back({X(skill?429.f:353.f),Ys(375),0,70,editor_prompt_exit,"Exit"});
+    if(!skill)next.editor_texts.push_back({X(181),Ys(375),0,90,editor_prompt_equip,select});
+    std::string locked;
+    if(!skill&&!text_of(0x2DC0,locked)){why="Specials list locked text";return;}
+    // Each row: its text id and whether it shows in the earned colour.
+    unsigned count=0;uint32_t cursor_at=0;
+    std::function<bool(unsigned,int32_t&,bool&)> row;
+    if(skill){
+        const auto entries=data(0x0026CF18u),earned=data(0x001A7A60u);
+        count=30;cursor_at=data(0x001AB9FCu);
+        if(!guest_range(entries,6*30)||!guest_range(earned,32)){why="Skill Points tables";return;}
+        row=[=](unsigned i,int32_t& id,bool& lit){id=int32_t(read_half(entries+6*i));lit=api->memory[earned+i]!=0;return true;};
+    }else if(editor==View::special_movies){
+        const auto ids=data(0x001ABD00u),open=data(0x001ABA08u);
+        count=5;cursor_at=data(0x001ABA04u);
+        if(!guest_range(ids,20)||!guest_range(open,20)){why="Movies tables";return;}
+        row=[=](unsigned i,int32_t& id,bool& lit){id=read_word(open+4*i)?int32_t(read_half(ids+4*i)):0x2DC0;lit=false;return true;};
+    }else if(editor==View::special_short_cuts){
+        const auto ids=data(0x001ABD18u),got=data(0x001ABA30u);
+        count=8;cursor_at=data(0x001ABA28u);
+        if(!guest_range(ids,16)||!guest_range(got,8)){why="Short Cuts tables";return;}
+        row=[=](unsigned i,int32_t& id,bool& lit){id=api->memory[got+i]?int32_t(read_half(ids+2*i)):0x2DC0;lit=false;return true;};
+    }else{
+        const auto entries=data(0x00261858u);
+        count=33;cursor_at=data(0x001ABA20u);
+        if(!guest_range(entries,6*33)){why="movie list table";return;}
+        row=[=](unsigned i,int32_t& id,bool& lit){id=read_half(entries+6*i+4)?int32_t(read_half(entries+6*i)):0x2DC0;lit=false;return true;};
+    }
+    const auto cursor=guest_range(cursor_at,4)?read_word(cursor_at):~0u;
+    if(cursor>=count){why="Specials list cursor="+std::to_string(cursor);return;}
+    constexpr int alpha[]={0x20,0xA0,0xFF,0xA0,0x20};
+    for(unsigned i=0;i<5;++i){
+        const unsigned index=(i+cursor+count-2)%count;
+        int32_t id=0;bool lit=false;std::string text;
+        row(index,id,lit);
+        if(!text_of(id,text)){why="Specials list row "+std::to_string(index)+" text="+std::to_string(id);return;}
+        EditorDraw d{256.f,Ym(274.f+20.f*float(i)),19,0,editor_centre,text};d.ink=(alpha[i]<<8)|(lit?1:0);
+        next.editor_texts.push_back(std::move(d));
+    }
+    if(!skill)return;
+    // "N of 30 Skill Points": the game prints the format text with the
+    // earned count (save_count_nonzero_flags: g_item_enabled_flags, 32
+    // bytes, at most 30) and 30.
+    std::string format,line,level;
+    if(!text_of(0x2F2F,format)){why="Skill Points count text";return;}
+    int earned=0;for(unsigned i=0;i<32;++i)if(api->memory[data(0x001A7A60u)+i])++earned;
+    earned=std::min(earned,30);
+    unsigned numbers=0;
+    for(size_t i=0;i<format.size();++i){
+        if(format[i]!='%'){line+=format[i];continue;}
+        if(++i>=format.size()){why="Skill Points count format";return;}
+        if(format[i]=='%')line+='%';
+        else if(format[i]=='d'&&numbers<2)line+=std::to_string(numbers++?30:earned);
+        else{why="Skill Points count format "+format;return;}
+    }
+    next.editor_texts.push_back({X(146),Ys(375),19,0,editor_centre,line});
+    const int32_t level_id=int32_t(int16_t(read_half(data(0x0026CF18u)+6*cursor+4)));
+    if(level_id!=-1){
+        if(!text_of(level_id&0xFFFF,level)){why="Skill Points level text "+std::to_string(level_id);return;}
+        next.editor_texts.push_back({X(416),Ys(224),19,0,editor_centre,level});
+    }
+}
+void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next,std::string& why){
+    const auto X=[](float x){return 64.f+.75f*x;};
+    const auto Ys=[](float y){return y*448.f/416.f+8.5f;};
+    const auto Ym=[](float y){return y*448.f/416.f+9.7f;};
+    const auto data=[&](uint32_t a){return api->relocate_data?api->relocate_data(a):0u;};
+    const auto text_of=[&](int32_t id,std::string& text){
+        const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
+        if(std::find(blank.begin(),blank.end(),id)==blank.end())blank.push_back(id);
+        return a&&weapon_text(a,64,text)&&!text.empty();
+    };
+    const auto word_of=[&](int32_t id,std::string& word){
+        const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
+        if(std::find(blank.begin(),blank.end(),id)==blank.end())blank.push_back(id);
+        return prompt_word(a,word);
+    };
+    if(specials_list_view(editor)){apply_specials_list(editor,blank,next,why);return;}
+    const bool cheats=editor==View::special_cheats,random=editor==View::special_random;
+    std::string title,action,exit_word;
+    if(!text_of(cheats?0x2E12:random?0x320C:0x323F,title)||!word_of(random?0x2D75:0x2D4E,action)||!word_of(0x2D4F,exit_word)){why="Specials title/prompt texts";return;}
+    next.editor_texts.push_back({256.f,Ys(65),20,0,editor_centre,title});
+    next.editor_texts.push_back({256.f,Ys(321),0,90,editor_prompt_equip,action});
+    next.editor_texts.push_back({256.f,Ys(346),0,70,editor_prompt_exit,"Exit"});
+    std::string on,off,locked;
+    if(!random&&(!text_of(0x2DC6,on)||!text_of(0x2DC7,off))){why="Specials on/off texts";return;}
+    if(!random&&!cheats){
+        std::string line_fmt,value_fmt,line,value;
+        const auto flag=data(0x001A7908u);
+        if(!help_format_text(data(0x001AB9C0u),line_fmt)||!help_format_text(data(0x001AB9F8u),value_fmt)){why="First Person Mode formats";return;}
+        if(!guest_range(flag,4)){why="First Person Mode flag";return;}
+        if(!help_sprintf(line_fmt,0,title,line)||!help_sprintf(value_fmt,0,read_word(flag)?on:off,value)){why="First Person Mode format "+line_fmt+" / "+value_fmt;return;}
+        next.editor_texts.push_back({X(134),Ys(186),19,0,3,line});
+        next.editor_texts.push_back({X(349),Ys(186),19,0,editor_centre,value});
+        return;
+    }
+    if(!text_of(0x2DC0,locked)){why="Specials locked text";return;}
+    if(random){
+        const auto ids=data(0x001ABD28u),flags=data(0x001ABA40u),cursor_at=data(0x001ABA3Cu);
+        if(!guest_range(ids,20)||!guest_range(flags,20)||!guest_range(cursor_at,4)){why="Random Stuff tables";return;}
+        const auto cursor=read_word(cursor_at);
+        for(unsigned i=0;i<5;++i){
+            std::string row;
+            const auto id=read_word(flags+4*i)?int32_t(read_word(ids+4*i)):0x2DC0;
+            if(id<=0||id>=0xFFFF||!text_of(id,row)){why="Random Stuff row "+std::to_string(i);return;}
+            EditorDraw d{X(165),Ys(125.f+31.f*float(i)),19,0,editor_centre,row};d.ink=i==cursor?1:0;
+            next.editor_texts.push_back(std::move(d));
+        }
+        return;
+    }
+    // Cheats.
+    const auto table=data(0x001ABCD0u),enabled=data(0x001A7A60u),unlocked=data(0x001A7A40u),cursor_at=data(0x001AB9ECu);
+    if(!guest_range(table,48)||!guest_range(enabled,32)||!guest_range(unlocked,32)||!guest_range(cursor_at,4)){why="Cheats tables";return;}
+    std::string count_fmt,value_fmt,needed,special;
+    if(!help_format_text(data(0x001AB9D8u),count_fmt)||!help_format_text(data(0x001AB9F8u),value_fmt)){why="Cheats formats";return;}
+    if(!text_of(0x2E10,needed)||!text_of(0x2E28,special)){why="Cheats locked texts";return;}
+    int available=0;for(unsigned i=0;i<32;++i)if(api->memory[enabled+i])++available;
+    available=std::min(available,30);
+    const auto cursor=read_word(cursor_at);
+    float y=112.f;
+    for(unsigned i=0;i<12;++i){
+        const auto entry=read_word(table+4*i);
+        const int32_t id=int32_t(entry&0xFFFFu);const unsigned index=(entry>>16)&0xFFu,limit=entry>>24;
+        if(limit==100)continue;
+        const bool open=limit==90?api->memory[enabled]!=0:available>=int(limit);
+        std::string name,value;
+        if(open){
+            if(index>=32||id<=0||id>=0xFFFF||!text_of(id,name)){why="Cheats row "+std::to_string(i);return;}
+            value=api->memory[unlocked+index]?on:off;
+        }else{
+            name=locked;
+            if(limit==90?!help_sprintf(value_fmt,0,special,value):!help_sprintf(count_fmt,int(limit),needed,value)){why="Cheats format "+count_fmt;return;}
+        }
+        const int ink=i==cursor?1:open?0:2;
+        EditorDraw a{X(43),Ym(y),19,0,3,name};a.ink=ink;
+        EditorDraw b{X(405),Ym(y),19,0,editor_centre,value};b.ink=ink;
+        next.editor_texts.push_back(std::move(a));next.editor_texts.push_back(std::move(b));
+        y+=19.f;
+    }
+}
 bool sync_equipment_editor(uint32_t source,uint32_t gui){
     View editor;uint32_t obj=0;
     openrac_play_status help_st{};
@@ -3013,7 +3258,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     if(editor_source!=source){
         restore_options();
         editor_source=source;
-        const char* name=editor==View::items?"Items":editor==View::help_items?"Help sub-page":editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":editor==View::help_ship?"Ship Help":editor==View::help_monsterpedia?"Monsterpedia":"Quick Select";
+        const char* name=editor==View::items?"Items":editor==View::help_items?"Help sub-page":editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":editor==View::help_ship?"Ship Help":editor==View::help_monsterpedia?"Monsterpedia":editor==View::special_cheats?"Cheats":editor==View::special_random?"Random Stuff":editor==View::special_first_person?"First Person Mode":editor==View::special_skill_points?"Skill Points":editor==View::special_movies?"Movies":editor==View::special_short_cuts?"Short Cuts":editor==View::special_movie_list?"Movie list":"Quick Select";
         log(OPENRAC_LOG_INFO,std::string("Native+ ")+name+" overlay active page="+std::to_string(source));
     }
     read_weapon_style();
@@ -3024,9 +3269,9 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     apply_native_chrome(editor,obj,next);
     apply_editor_text(editor,obj,next);
     if(editor==View::items||editor==View::help_items)apply_item_description(source,next);
-    else if(editor==View::help_log||editor==View::help_moves||editor==View::help_ship||editor==View::help_monsterpedia)apply_item_description(source,next,true,text_page.list);
+    else if(editor==View::help_log||editor==View::help_moves||editor==View::help_ship||editor==View::help_monsterpedia||editor==View::special_skill_points)apply_item_description(source,next,true,text_page.list);
     else restore_item_description();
-    if(editor==View::help_log||editor==View::help_moves||editor==View::help_controller||editor==View::help_ship||editor==View::help_monsterpedia){
+    if(editor==View::help_log||editor==View::help_moves||editor==View::help_controller||editor==View::help_ship||editor==View::help_monsterpedia||specials_view(editor)){
         // All or nothing, as on Weapons Help: every text under the Native+
         // window must be Native+ (or not drawn by the game).
         std::string why;
@@ -3144,12 +3389,32 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
                 next.editor_texts.push_back({394.f,410.f,0,70,editor_prompt_exit,"Exit"});
             }
         }
+        else if(specials_view(editor))apply_specials_texts(editor,blank,next,why);
         if(why.empty()&&text_page.label&&!(read_word(text_page.label+0x10)&hidden_bit))why="help text native ("+item_description_sample+")";
         if(why.empty()&&text_page.list)apply_help_list(text_page.list,editor,next,why);
         if(!why.empty()){help_log("native: "+why);restore_options();help_refused_source=source;return false;}
         if(editor!=View::help_log)help_blank_ids=std::move(blank);
         if(editor==View::help_monsterpedia&&!blank_help_formats({api->relocate_data(0x001AB9C0u),api->relocate_data(0x001AB9C8u),api->relocate_data(0x001AB9D8u)})){
             help_log("native: Monsterpedia formats not blanked");restore_options();help_refused_source=source;return false;}
+        // Cheats and First Person Mode print their row line and value
+        // through sprintf formats (count, "%s:" line, plain value): blank
+        // them like Monsterpedia's while the page is on screen.
+        if(editor==View::special_cheats||editor==View::special_first_person){
+            const auto fmt_ok=editor==View::special_cheats?blank_help_formats({api->relocate_data(0x001AB9D8u),api->relocate_data(0x001AB9F8u)}):
+                                                           blank_help_formats({api->relocate_data(0x001AB9C0u),api->relocate_data(0x001AB9F8u)});
+            if(!fmt_ok){help_log("native: Specials formats not blanked");restore_options();help_refused_source=source;return false;}
+        }
+        if(specials_view(editor)){
+            // The popup frame (0x8B fill, 0x8C rims, 0x8D banner): all three
+            // go, the Native+ window replaces them. If they cannot be found
+            // the frame stays under the window, as on the Help pages.
+            std::string sprites;
+            // dev.113: the preview pages keep their dark fills (0xD7/0xD8)
+            // under the openings and lose only their light rims.
+            const bool hidden=editor==View::special_skill_points?hide_help_sprites(gui,{0xD9,0xDA},sprites):
+                              specials_list_view(editor)?hide_help_sprites(gui,{0xD9,0xDD},sprites):hide_help_sprites(gui,{0x8B,0x8C,0x8D},sprites);
+            if(!hidden){restore_hidden_sprites();if(help_frame_logged!=source){help_frame_logged=source;log(OPENRAC_LOG_INFO,"Native+ Specials page: game frame kept: "+sprites);}}
+        }
         if(editor==View::help_controller||editor==View::help_ship||editor==View::help_monsterpedia){
             // The game's rim sprites; if they cannot be found the frame
             // stays drawn under the Native+ window as in dev.103.
@@ -3164,7 +3429,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
             if(!hidden){restore_hidden_sprites();if(help_frame_logged!=source){help_frame_logged=source;log(OPENRAC_LOG_INFO,"Native+ Help page: game frame kept: "+sprites);}}
         }
         help_text_source=source;
-        help_log(std::string("Native+ ")+(editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":editor==View::help_ship?"Ship Help":"Monsterpedia")+" page="+std::to_string(source)+" level="+std::to_string(help_st.level));
+        help_log(std::string("Native+ ")+(editor==View::help_log?"Help Log":editor==View::help_moves?"Moves":editor==View::help_controller?"Controller":editor==View::help_ship?"Ship Help":editor==View::special_cheats?"Cheats":editor==View::special_random?"Random Stuff":editor==View::special_first_person?"First Person Mode":editor==View::special_skill_points?"Skill Points":editor==View::special_movies?"Movies":editor==View::special_short_cuts?"Short Cuts":editor==View::special_movie_list?"Movie list":"Monsterpedia")+" page="+std::to_string(source)+" level="+std::to_string(help_st.level));
     }
     if(editor==View::help_items){
         // All or nothing: the title, Exit and paragraph must all be Native+,
@@ -3219,6 +3484,25 @@ constexpr LevelFunction level_functions[]={
     {"func_002D50F0",0x002D50F0u,{0x0034E550,0x00344928,0x003554C8,0x0034FC28,0x00371FA0,0x00360AA8,0x0038F9D0,0x00344630,0x0035CA88,0x0034B8B8,0x003628B8,0x00362E68,0x00353FA0,0x00357FF8,0x00358C78,0x00367218,0x00346430,0x00351B60,0x0036A858,0x0034C580,0x003645D0,0,0x00351EE0,0x003565F8,0x00345BB8,0x0035AAE8,0x0034DF40,0,0,0,0x0034EF58}},
     {"func_002DAD18",0x002DAD18u,{0x00354178,0x0034A550,0x0035B0F0,0x00355850,0x00377BC8,0x003666D0,0x003955F8,0x0034A258,0x003626B0,0x003514E0,0x003684E0,0x00368A90,0x00359BC8,0x0035DC20,0x0035E8A0,0x0036CE40,0x0034C058,0x00357788,0x00370480,0x003521A8,0x0036A1F8,0,0x00357B08,0x0035C220,0x0034B7E0,0x00360710,0x00353B68,0,0,0,0x00354B80}},
     {"func_002DAE90",0x002DAE90u,{0x003542F0,0x0034A6C8,0x0035B268,0x003559C8,0x00377D40,0x00366848,0x00395770,0x0034A3D0,0x00362828,0x00351658,0x00368658,0x00368C08,0x00359D40,0x0035DD98,0x0035EA18,0x0036CFB8,0x0034C1D0,0x00357900,0x003705F8,0x00352320,0x0036A370,0,0x00357C80,0x0035C398,0x0034B958,0x00360888,0x00353CE0,0,0,0,0x00354CF8}},
+    // Specials sub-pages (dev.113). Cheats: glawks's dev.95 log (level 2,
+    // 0034F988/0034FBC8). Random Stuff and First Person Mode from rac2-decomp
+    // (extras_menu_*, menu_handle_page_toggle_input/menu_toggle_option_draw).
+    {"func_002CF5B0",0x002CF5B0u,{0x00348A10,0x0033EDE8,0x0034F988,0x0034A0E8,0x0036C460,0x0035AF68,0x00389E90,0x0033EAF0,0x00356F48,0x00345D78,0x0035CD78,0x0035D328,0x0034E460,0x003524B8,0x00353138,0x003616D8,0x003408F0,0x0034C020,0x00364D18,0x00346A40,0x0035EA90,0,0x0034C3A0,0x00350AB8,0x00340078,0x00354FA8,0x00348400,0,0,0,0x00349418}},
+    {"func_002CF7F0",0x002CF7F0u,{0x00348C50,0x0033F028,0x0034FBC8,0x0034A328,0x0036C6A0,0x0035B1A8,0x0038A0D0,0x0033ED30,0x00357188,0x00345FB8,0x0035CFB8,0x0035D568,0x0034E6A0,0x003526F8,0x00353378,0x00361918,0x00340B30,0x0034C260,0x00364F58,0x00346C80,0x0035ECD0,0,0x0034C5E0,0x00350CF8,0x003402B8,0x003551E8,0x00348640,0,0,0,0x00349658}},
+    {"func_002D16C8",0x002D16C8u,{0x0034AB28,0x00340F00,0x00351AA0,0x0034C200,0x0036E578,0x0035D080,0x0038BFA8,0x00340C08,0x00359060,0x00347E90,0x0035EE90,0x0035F440,0x00350578,0x003545D0,0x00355250,0x003637F0,0x00342A08,0x0034E138,0x00366E30,0x00348B58,0x00360BA8,0,0x0034E4B8,0x00352BD0,0x00342190,0x003570C0,0x0034A518,0,0,0,0x0034B530}},
+    {"func_002D1970",0x002D1970u,{0x0034ADD0,0x003411A8,0x00351D48,0x0034C4A8,0x0036E820,0x0035D328,0x0038C250,0x00340EB0,0x00359308,0x00348138,0x0035F138,0x0035F6E8,0x00350820,0x00354878,0x003554F8,0x00363A98,0x00342CB0,0x0034E3E0,0x003670D8,0x00348E00,0x00360E50,0,0x0034E760,0x00352E78,0x00342438,0x00357368,0x0034A7C0,0,0,0,0x0034B7D8}},
+    {"func_002D2838",0x002D2838u,{0x0034BC98,0x00342070,0x00352C10,0x0034D370,0x0036F6E8,0x0035E1F0,0x0038D118,0x00341D78,0x0035A1D0,0x00349000,0x00360000,0x003605B0,0x003516E8,0x00355740,0x003563C0,0x00364960,0x00343B78,0x0034F2A8,0x00367FA0,0x00349CC8,0x00361D18,0,0x0034F628,0x00353D40,0x00343300,0x00358230,0x0034B688,0,0,0,0x0034C6A0}},
+    {"func_002D2918",0x002D2918u,{0x0034BD78,0x00342150,0x00352CF0,0x0034D450,0x0036F7C8,0x0035E2D0,0x0038D1F8,0x00341E58,0x0035A2B0,0x003490E0,0x003600E0,0x00360690,0x003517C8,0x00355820,0x003564A0,0x00364A40,0x00343C58,0x0034F388,0x00368080,0x00349DA8,0x00361DF8,0,0x0034F708,0x00353E20,0x003433E0,0x00358310,0x0034B768,0,0,0,0x0034C780}},
+    // Skill Points and Movies: glawks's dev.95 log (level 2, 0034FFC0/00350180
+    // and 003505A8/00350940). Short Cuts and the movie list from rac2-decomp.
+    {"func_002CFBE8",0x002CFBE8u,{0x00349048,0x0033F420,0x0034FFC0,0x0034A720,0x0036CA98,0x0035B5A0,0x0038A4C8,0x0033F128,0x00357580,0x003463B0,0x0035D3B0,0x0035D960,0x0034EA98,0x00352AF0,0x00353770,0x00361D10,0x00340F28,0x0034C658,0x00365350,0x00347078,0x0035F0C8,0,0x0034C9D8,0x003510F0,0x003406B0,0x003555E0,0x00348A38,0,0,0,0x00349A50}},
+    {"func_002CFDA8",0x002CFDA8u,{0x00349208,0x0033F5E0,0x00350180,0x0034A8E0,0x0036CC58,0x0035B760,0x0038A688,0x0033F2E8,0x00357740,0x00346570,0x0035D570,0x0035DB20,0x0034EC58,0x00352CB0,0x00353930,0x00361ED0,0x003410E8,0x0034C818,0x00365510,0x00347238,0x0035F288,0,0x0034CB98,0x003512B0,0x00340870,0x003557A0,0x00348BF8,0,0,0,0x00349C10}},
+    {"func_002D01D0",0x002D01D0u,{0x00349630,0x0033FA08,0x003505A8,0x0034AD08,0x0036D080,0x0035BB88,0x0038AAB0,0x0033F710,0x00357B68,0x00346998,0x0035D998,0x0035DF48,0x0034F080,0x003530D8,0x00353D58,0x003622F8,0x00341510,0x0034CC40,0x00365938,0x00347660,0x0035F6B0,0,0x0034CFC0,0x003516D8,0x00340C98,0x00355BC8,0x00349020,0,0,0,0x0034A038}},
+    {"func_002D0568",0x002D0568u,{0x003499C8,0x0033FDA0,0x00350940,0x0034B0A0,0x0036D418,0x0035BF20,0x0038AE48,0x0033FAA8,0x00357F00,0x00346D30,0x0035DD30,0x0035E2E0,0x0034F418,0x00353470,0x003540F0,0x00362690,0x003418A8,0x0034CFD8,0x00365CD0,0x003479F8,0x0035FA48,0,0x0034D358,0x00351A70,0x00341030,0x00355F60,0x003493B8,0,0,0,0x0034A3D0}},
+    {"func_002D0FA0",0x002D0FA0u,{0x0034A400,0x003407D8,0x00351378,0x0034BAD8,0x0036DE50,0x0035C958,0x0038B880,0x003404E0,0x00358938,0x00347768,0x0035E768,0x0035ED18,0x0034FE50,0x00353EA8,0x00354B28,0x003630C8,0x003422E0,0x0034DA10,0x00366708,0x00348430,0x00360480,0,0x0034DD90,0x003524A8,0x00341A68,0x00356998,0x00349DF0,0,0,0,0x0034AE08}},
+    {"func_002D1228",0x002D1228u,{0x0034A688,0x00340A60,0x00351600,0x0034BD60,0x0036E0D8,0x0035CBE0,0x0038BB08,0x00340768,0x00358BC0,0x003479F0,0x0035E9F0,0x0035EFA0,0x003500D8,0x00354130,0x00354DB0,0x00363350,0x00342568,0x0034DC98,0x00366990,0x003486B8,0x00360708,0,0x0034E018,0x00352730,0x00341CF0,0x00356C20,0x0034A078,0,0,0,0x0034B090}},
+    {"func_002D0930",0x002D0930u,{0x00349D90,0x00340168,0x00350D08,0x0034B468,0x0036D7E0,0x0035C2E8,0x0038B210,0x0033FE70,0x003582C8,0x003470F8,0x0035E0F8,0x0035E6A8,0x0034F7E0,0x00353838,0x003544B8,0x00362A58,0x00341C70,0x0034D3A0,0x00366098,0x00347DC0,0x0035FE10,0,0x0034D720,0x00351E38,0x003413F8,0x00356328,0x00349780,0,0,0,0x0034A798}},
+    {"func_002D0B98",0x002D0B98u,{0x00349FF8,0x003403D0,0x00350F70,0x0034B6D0,0x0036DA48,0x0035C550,0x0038B478,0x003400D8,0x00358530,0x00347360,0x0035E360,0x0035E910,0x0034FA48,0x00353AA0,0x00354720,0x00362CC0,0x00341ED8,0x0034D608,0x00366300,0x00348028,0x00360078,0,0x0034D988,0x003520A0,0x00341660,0x00356590,0x003499E8,0,0,0,0x0034AA00}},
     {"func_002CC6B0",0x002CC6B0u,{0x00345B10,0x0033BEE8,0x0034CA88,0x003471E8,0x00369560,0x00358068,0x00386F90,0x0033BBF0,0x00354048,0x00342E78,0x00359E78,0x0035A428,0x0034B560,0x0034F5B8,0x00350238,0x0035E7D8,0x0033D9F0,0x00349120,0x00361E18,0x00343B40,0x0035BB90,0,0x003494A0,0x0034DBB8,0x0033D178,0x003520A8,0x00345500,0,0,0,0x00346518}},
 };
 bool level_function(uint32_t address,int level,const char* name){
@@ -3725,6 +4009,11 @@ bool ensure_help_images(View view){
         case View::help_controller:upload_equipment_images(help_shell::help_controller(),help_page_images);break;
         case View::help_ship:upload_equipment_images(help_shell::help_ship(),help_page_images);break;
         case View::help_monsterpedia:upload_equipment_images(help_shell::help_monsterpedia(),help_page_images);break;
+        case View::special_cheats:upload_equipment_images(specials_shell::popup(specials_shell::cheats_left),help_page_images);break;
+        case View::special_random:upload_equipment_images(specials_shell::popup(specials_shell::random_left,true),help_page_images);break;
+        case View::special_first_person:upload_equipment_images(specials_shell::popup(specials_shell::first_person_left),help_page_images);break;
+        case View::special_skill_points:upload_equipment_images(specials_shell::preview(true),help_page_images);break;
+        case View::special_movies:case View::special_short_cuts:case View::special_movie_list:upload_equipment_images(specials_shell::preview(false),help_page_images);break;
         default:return false;
     }
     const bool ok=std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
@@ -4051,8 +4340,8 @@ struct Paint {
         const float baseline_center=cy-h*.035f;
         draw_string(x-width(s,h)*.5f,baseline_center-ink_midpoint("H",h),h,c,s,cy-h*.5f);
     }
-    void gadget_prompt(float x,float cy,float maxw,uint32_t color,bool exit) const {
-        const char* word=exit?"Exit":"Equip";
+    void gadget_prompt(float x,float cy,float maxw,uint32_t color,bool exit,const std::string& custom={}) const {
+        const std::string word=!custom.empty()?custom:exit?"Exit":"Equip";
         auto binding=input_label(exit?OPENRAC_PAD_TRIANGLE:OPENRAC_PAD_CROSS,exit?OPENRAC_UI_TRIANGLE:OPENRAC_UI_CROSS);
         if(binding=="[BACKSPACE]"||binding=="[BACK SPACE]"||binding=="[Backspace]")binding="[Bksp]";
         if(binding=="[ENTER]")binding="[Enter]";
@@ -4217,12 +4506,12 @@ void draw(void*,const openrac_overlay* o) {
         if(weapon_exit_replaced&&equipment_page_current(weapons.source))p.equipment_prompt(nx(394),398.5f,18,52*native_scale,white,OPENRAC_UI_TRIANGLE,"Exit");
         return;
     }
-    if(s.view==View::gadgets||s.view==View::items||s.view==View::quick_select||s.view==View::help_items||s.view==View::help_log||s.view==View::help_moves||s.view==View::help_controller||s.view==View::help_ship||s.view==View::help_monsterpedia){
+    if(s.view==View::gadgets||s.view==View::items||s.view==View::quick_select||help_page_view(s.view)){
         const float native_scale=std::min(1.f,(4.f/3.f)/aspect)/.75f;
         const auto nx=[&](float x){return 256.f+(x-256.f)*native_scale;};
         const bool editor=s.view!=View::gadgets;
         const auto& editor_images=s.view==View::items?items_images:quick_select_images;
-        const bool help=s.view==View::help_items||s.view==View::help_log||s.view==View::help_moves||s.view==View::help_controller||s.view==View::help_ship||s.view==View::help_monsterpedia;
+        const bool help=help_page_view(s.view);
         const int* images=help?s.help_images.data():editor?editor_images.data():gadget_images.data();
         const auto count=help?s.help_images.size():editor?editor_images.size():gadget_images.size();
         if(equipment_page_current(editor?s.equipment_source:gadgets.source)&&o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad&&
@@ -4234,7 +4523,7 @@ void draw(void*,const openrac_overlay* o) {
             // Controller: its shadow ink is the solid title plate (dev.104).
             const uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
                                      (palette.classic_edge<<8)|255u,(palette.light<<8)|255u,
-                                     (palette.classic_fill<<8)|(s.view==View::help_controller||s.view==View::help_monsterpedia?255u:(s.weapon_fill&255u)/3)};
+                                     (palette.classic_fill<<8)|(s.view==View::help_controller||s.view==View::help_monsterpedia||specials_view(s.view)?255u:(s.weapon_fill&255u)/3)};
             for(unsigned i=0;i<count;++i)o->image_quad(o->context,images[i],xy,uv,colors[i]);
             for(const auto& b:s.help_bars)o->rect(o->context,nx(b.x0),b.y0,nx(b.x1)-nx(b.x0),b.y1-b.y0,(palette.light<<8)|255u);
             // Native+ slot borders where the game's slot frames were hidden.
@@ -4260,10 +4549,12 @@ void draw(void*,const openrac_overlay* o) {
         }
         if(editor){
             for(const auto& t:s.editor_texts){
-                if(t.kind==editor_prompt_equip||t.kind==editor_prompt_exit)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,white,t.kind==editor_prompt_exit);
-                else if(t.kind==3)p.equipment_label(nx(t.x)+p.width(t.text,t.size)*.5f,t.y,t.size,white,t.text);
-                else if(t.kind==4)p.equipment_label(nx(t.x)-p.width(t.text,t.size)*.5f,t.y,t.size,white,t.text);
-                else p.equipment_label(nx(t.x),t.y,t.size,white,t.text);
+                uint32_t ink=(t.ink&0xFF)==1?((weapon_palettes[s.weapon_theme].light<<8)|255u):(t.ink&0xFF)==2?0x8A8A8AFFu:white;
+                if(t.ink>>8)ink=(ink&~0xFFu)|(uint32_t(t.ink>>8)&0xFFu);
+                if(t.kind==editor_prompt_equip||t.kind==editor_prompt_exit)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,ink,t.kind==editor_prompt_exit,specials_view(s.view)&&t.kind==editor_prompt_equip?t.text:std::string());
+                else if(t.kind==3)p.equipment_label(nx(t.x)+p.width(t.text,t.size)*.5f,t.y,t.size,ink,t.text);
+                else if(t.kind==4)p.equipment_label(nx(t.x)-p.width(t.text,t.size)*.5f,t.y,t.size,ink,t.text);
+                else p.equipment_label(nx(t.x),t.y,t.size,ink,t.text);
             }
             const auto draw_description=[&](const DescriptionDraw& d,DescriptionScroll& scroll_state){
             if(d.on&&!d.text.empty()&&equipment_page_current(s.equipment_source)){

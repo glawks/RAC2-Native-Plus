@@ -1373,6 +1373,120 @@ int main(){
          put(0x001AB9B0,0);put(0x001AB9B8,0);put(entry+8,0);put(entry+12,0);put(0x00188510u+12u,0);
          std::memset(ram+pp,0,0x130);extra_lookup=nullptr;
      }
+     // Specials sub-pages (dev.113): Cheats, Random Stuff, First Person Mode.
+     {
+         constexpr uint32_t xp=0x00558000,xw=0x00559000,xv=0x00559100;
+         put(rt+0x18,9);put(rt+0x1C+8*8,0x8D);put(rt+0x1C+8*8+4,rs+0x40*8);put(rs+0x40*8+12,float_bits(4e-4f));
+         put(rs+12,float_bits(4e-4f));put(rs+0x40+12,float_bits(4e-4f));
+         std::vector<uint8_t> small_before(ram+0x001AB9C0,ram+0x001ABA60),tables_before(ram+0x001ABCD0,ram+0x001ABD40),flags_before(ram+0x001A7A40,ram+0x001A7A80);
+         std::strcpy(reinterpret_cast<char*>(ram+0x001AB9C0),"%s:");std::strcpy(reinterpret_cast<char*>(ram+0x001AB9F8),"%s");
+         std::strcpy(reinterpret_cast<char*>(ram+0x001AB9D8),"%d %s");
+         static const std::pair<int32_t,const char*> words[]={{0x2E12,"Cheats"},{0x2D4E,"\x10 Toggle"},{0x2DC6,"on"},{0x2DC7,"off"},{0x2DC0,"????"},
+             {0x2E10,"Skill Points"},{0x2E28,"Beat the game"},{0x3400,"Big Head"},{0x3401,"Mirror"},{0x320C,"Random Stuff"},{0x2D75,"\x10 Select"},
+             {0x3402,"Sheep Blasters"},{0x3403,"Paintings"},{0x323F,"First Person Mode"}};
+         for(uint32_t i=0;i<14;++i)std::strcpy(reinterpret_cast<char*>(ram+0x00632000+0x40*i),words[i].second);
+         extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<14;++i)if(words[i].first==id)return int32_t(0x00632000+0x40*i);return 0;};
+         const auto has=[&](const char* text,int ink=-1){const auto& t=snapshot.editor_texts;return std::any_of(t.begin(),t.end(),[&](const EditorDraw& d){return d.text==text&&(ink<0||d.ink==ink);});};
+         // Cheats: row 0 open (limit 2), row 1 absent (100), row 2 locked (25), row 3 needs the game beaten (90).
+         put(0x001ABCD0,0x3400u|(0u<<16)|(2u<<24));put(0x001ABCD4,0x3401u|(1u<<16)|(100u<<24));
+         put(0x001ABCD8,0x3401u|(2u<<16)|(25u<<24));put(0x001ABCDC,0x3401u|(3u<<16)|(90u<<24));
+         for(uint32_t i=4;i<12;++i)put(0x001ABCD0+4*i,100u<<24);
+         ram[0x001A7A60+5]=1;ram[0x001A7A60+6]=1;ram[0x001A7A40]=1;put(0x001AB9EC,0);
+         put(xp+0xec,xw);put(xw,at("func_002CF5B0"));put(xw+4,at("func_002CF7F0"));put(xw+0x10,1);
+         put(state_addr+0x18,0);put(state_addr+0x14,xp);frame_cb(nullptr);
+         assert(editor_source==xp&&snapshot.view==View::special_cheats);
+         assert(get(rs+12)==float_bits(0.f)&&get(rs+0x40+12)==float_bits(0.f)&&get(rs+0x200+12)==float_bits(0.f));
+         assert(has("Cheats")&&has("Big Head",1)&&has("on",1)&&has("????",2)&&has("25 Skill Points",2)&&has("Beat the game",2)&&!has("Mirror"));
+         {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.kind==editor_prompt_equip&&d.text=="Toggle";}));
+          // Rows keep the game's spacing: the absent row takes no line.
+          float y0=0,y2=0;for(const auto& d:t){if(d.text=="Big Head")y0=d.y;if(d.text=="????"&&!y2)y2=d.y;}assert(std::abs(y2-y0-19.f*448.f/416.f)<.01f);}
+         assert(ram[0x001AB9D8]==0&&ram[0x001AB9F8]==0&&ram[0x001AB9C0]=='%');
+         for(const int32_t id:{0x2E12,0x2D4E,0x2D4F,0x3400,0x2DC0,0x2DC6})assert(lookup_cb(id)==int32_t(fake_blank));
+         frame_cb(nullptr);assert(has("25 Skill Points",2));
+         overlay_callback(nullptr,&o);
+         put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+         assert(!editor_source&&get(rs+12)==float_bits(4e-4f)&&get(rs+0x200+12)==float_bits(4e-4f)&&ram[0x001AB9D8]=='%'&&lookup_cb(0x3400)!=int32_t(fake_blank));
+         // An extra widget keeps Cheats native.
+         put(xp+0xec+4,xv);put(xv,at("func_002DA328"));put(xv+4,at("func_002DA9A8"));put(xv+0x10,9);frame_cb(nullptr);
+         assert(!editor_source&&get(rs+12)==float_bits(4e-4f));
+         // Random Stuff, with a picture widget.
+         put(xw,at("func_002D16C8"));put(xw+4,at("func_002D1970"));
+         put(0x001ABD28,0x3402);put(0x001ABD2C,0x3403);put(0x001ABA40,1);put(0x001ABA44,0);put(0x001ABA48,1);put(0x001ABA4C,0);put(0x001ABA50,0);put(0x001ABA3C,2);
+         put(0x001ABD30,0x3403);
+         help_refused_source=0;frame_cb(nullptr);
+         assert(editor_source==xp&&snapshot.view==View::special_random&&get(xv+0x10)==9u);
+         assert(has("Random Stuff")&&has("Sheep Blasters",0)&&has("Paintings",1)&&has("????",0));
+         {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.kind==editor_prompt_equip&&d.text=="Select";}));}
+         assert(ram[0x001AB9F8]=='%'); // Random Stuff prints no formats
+         overlay_callback(nullptr,&o);
+         put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);std::memset(ram+xv,0,0x20);put(xp+0xec+4,0);
+         // First Person Mode.
+         put(xw,at("func_002D2838"));put(xw+4,at("func_002D2918"));put(0x001A7908,1);
+         help_refused_source=0;frame_cb(nullptr);
+         assert(editor_source==xp&&snapshot.view==View::special_first_person);
+         assert(has("First Person Mode")&&has("First Person Mode:")&&has("on")&&ram[0x001AB9C0]==0&&ram[0x001AB9F8]==0);
+         put(0x001A7908,0);frame_cb(nullptr);assert(has("off")&&!has("on"));
+         overlay_callback(nullptr,&o);
+         put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+         assert(!std::strcmp(reinterpret_cast<char*>(ram+0x001AB9C0),"%s:")&&!std::strcmp(reinterpret_cast<char*>(ram+0x001AB9F8),"%s")&&lookup_cb(0x323F)!=int32_t(fake_blank));
+         // Skill Points: page, help text label and preview; rims 0xD9/0xDA
+         // hidden, the dark fills 0xD7/0xD8 kept.
+         {
+             put(rt+0x18,14);put(rt+0x1C+8*13,0xDD);put(rt+0x1C+8*13+4,rs+0x40*13);put(rs+0x40*13+12,float_bits(4e-4f));
+             for(uint32_t i=9;i<13;++i){put(rt+0x1C+8*i,0xD7u+(i-9));put(rt+0x1C+8*i+4,rs+0x40*i);put(rs+0x40*i+12,float_bits(4e-4f));}
+             std::vector<uint8_t> skill_before(ram+0x0026CF18,ram+0x0026CF18+6*30),movies_before(ram+0x001ABD00,ram+0x001ABD30);
+             constexpr uint32_t xl=0x00559200;
+             put(xw,at("func_002CFBE8"));put(xw+4,at("func_002CFDA8"));
+             put(xp+0xec+4,xl);put(xl,at("func_002CC490"));put(xl+4,at("func_002CC6B0"));put(xl+0x10,1);
+             put(xl+0x18,uint32_t(-100));put(xl+0x1c,250);put(xl+0x20,300);put(xl+0x24,60);put(xl+0x30,4);put(xl+0x34,0x3113);
+             put(xp+0xec+8,xv);put(xv,at("func_002DA328"));put(xv+4,at("func_002DA9A8"));put(xv+0x10,9);
+             static const std::pair<int32_t,const char*> more[]={{0x3500,"Nice Ride"},{0x3501,"Speed demon"},{0x3502,"Joba"},{0x2F2F,"%d of %d Skill Points"},
+                 {0x31FF,"Movies"},{0x3503,"Sketchbook"},{0x3202,"Short Cuts"}};
+             for(uint32_t i=0;i<7;++i)std::strcpy(reinterpret_cast<char*>(ram+0x00633000+0x40*i),more[i].second);
+             extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<14;++i)if(words[i].first==id)return int32_t(0x00632000+0x40*i);
+                                                  for(uint32_t i=0;i<7;++i)if(more[i].first==id)return int32_t(0x00633000+0x40*i);return 0;};
+             for(uint32_t i=0;i<30;++i){const uint32_t e=0x0026CF18+6*i;ram[e]=i==1?0x00:0x01;ram[e+1]=0x35;ram[e+4]=0xFF;ram[e+5]=0xFF;}
+             ram[0x0026CF18+6*1]=0x00;ram[0x0026CF18+6*1+4]=0x02;ram[0x0026CF18+6*1+5]=0x35; // entry 1: Nice Ride, level Joba
+             put(0x001AB9FC,1);std::memset(ram+0x001A7A60,0,32);ram[0x001A7A60+1]=1;ram[0x001A7A60+2]=1;
+             help_refused_source=0;frame_cb(nullptr);
+             assert(editor_source==xp&&snapshot.view==View::special_skill_points&&snapshot.description.on&&get(xl+0x10)==(1u|4u)&&get(xv+0x10)==9u);
+             assert(get(rs+0x40*9+12)==float_bits(4e-4f)&&get(rs+0x40*10+12)==float_bits(4e-4f)&&get(rs+0x40*11+12)==float_bits(0.f)&&get(rs+0x40*12+12)==float_bits(0.f));
+             assert(has("Skill Points")&&has("Joba")&&has("2 of 30 Skill Points"));
+             {const auto& t=snapshot.editor_texts;
+              // Centre row: entry 1 (earned, light colour, full alpha); the outer rows fade.
+              assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Nice Ride"&&d.ink==((0xFF<<8)|1);}));
+              assert(std::count_if(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Speed demon";})==4);
+              assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Speed demon"&&d.ink==(0x20<<8);}));}
+             for(const int32_t id:{0x3500,0x3501,0x3502,0x2F2F,0x2E10})assert(lookup_cb(id)==int32_t(fake_blank));
+             overlay_callback(nullptr,&o);
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+             assert(!editor_source&&get(rs+0x40*11+12)==float_bits(4e-4f)&&get(xl+0x10)==1u);
+             // Without its label Skill Points stays native.
+             put(xp+0xec+4,0);help_refused_source=0;frame_cb(nullptr);assert(!editor_source);
+             // Movies: page and preview, 5 rows.
+             put(xw,at("func_002D01D0"));put(xw+4,at("func_002D0568"));
+             for(uint32_t i=0;i<5;++i){put(0x001ABA08+4*i,i==1);put(0x001ABD00+4*i,0x3503);}
+             put(0x001ABA04,1);
+             help_refused_source=0;frame_cb(nullptr);
+             assert(editor_source==xp&&snapshot.view==View::special_movies&&get(rs+0x40*11+12)==float_bits(0.f)&&get(rs+0x40*12+12)==float_bits(4e-4f)&&get(rs+0x40*13+12)==float_bits(0.f));
+             assert(has("Movies")&&has("Sketchbook",0xFF<<8)&&has("????",0xA0<<8));
+             {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.kind==editor_prompt_equip&&d.text=="Select";}));}
+             overlay_callback(nullptr,&o);
+             // Short Cuts: nothing collected.
+             put(xw,at("func_002D0FA0"));put(xw+4,at("func_002D1228"));put(0x001ABA28,0);
+             help_refused_source=0;frame_cb(nullptr);
+             assert(editor_source==xp&&snapshot.view==View::special_short_cuts&&has("Short Cuts")&&has("????",0xFF<<8));
+             // A bad cursor keeps the page native.
+             put(0x001ABA28,9);put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);help_refused_source=0;frame_cb(nullptr);
+             assert(!editor_source&&lookup_cb(0x3202)!=int32_t(fake_blank));
+             put(0x001ABA28,0);put(0x001ABA04,0);put(0x001AB9FC,0);for(uint32_t i=0;i<5;++i)put(0x001ABA08+4*i,0);
+             std::memcpy(ram+0x0026CF18,skill_before.data(),skill_before.size());std::memcpy(ram+0x001ABD00,movies_before.data(),movies_before.size());
+             std::memset(ram+xl,0,0x40);std::memset(ram+xv,0,0x20);
+         }
+         std::memcpy(ram+0x001AB9C0,small_before.data(),small_before.size());std::memcpy(ram+0x001ABCD0,tables_before.data(),tables_before.size());
+         std::memcpy(ram+0x001A7A40,flags_before.data(),flags_before.size());put(0x001A7908,0);
+         std::memset(ram+xp,0,0x130);help_refused_source=0;extra_lookup=nullptr;
+     }
      std::memcpy(ram+rt,table_before.data(),table_before.size());
      std::memset(ram+cp,0,0x130);std::memset(ram+sp,0,0x130);put(state_addr+0x14,mp);
      // Default + Classic leaves both native.

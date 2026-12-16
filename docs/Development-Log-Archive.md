@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-11 — 0.1.0-dev.108 Monsterpedia backdrop and text sizes
+
+- glawks's dev.107 screenshot: Monsterpedia works in game (texts, bars, arrows, picture, help text). Left over: a light-blue backdrop around the picture (not one of the page's sprites; it comes with the picture panel) and light bits left of the gap between the stats column and the help text box.
+- The Native+ picture block now covers that backdrop (x 434..756, y 22..412, picture opening unchanged) and the help text box starts at x 16; texts are drawn at size 16 (title 20) to sit closer to the game's medium font, and Exit moves in from the box's corner.
+- Tested: UBSan mock, real-SDK clang check, mask previewed over the dev.107 screenshot. glawks to check: no light blue left around the picture or on the left, labels clear of the bar tracks.
+
 ## 2026-12-11 — 0.1.0-dev.107 Monsterpedia themed
 
 - Monsterpedia (menu_handle_item_list_input 002CDB30 / DrawItemStatsMenu 002CDD88 + help text label 002CC490 + picture) now uses a traced Native+ window (help_shell::help_monsterpedia) on coloured Default. The picture, the four stat bars and the prev/next arrows stay the game's, through openings; the light rim sprites 0xB0/0xB1 are hidden by scale as on Ship Help.
