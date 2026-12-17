@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-17 — 0.1.0-dev.114 Weapons page icons for level-5 names
+
+- glawks's dev.113 log: Ultra Megaturret, Ultra Mega Rocket and Mega Decoy were drawn with the game's small icons on the Weapons page (`result=unmatched name`), although their upscaled icons were preloaded (items 41, 27, 17). The page finds a weapon's slot by its shown name, and the name table only knew "Megaturret Glove", "Mega Rocket Cannon" and "Decoy Glove".
+- hd_weapons::slot now also knows Megaturret, Mini-Turret, Mega Rocket, Mini-Rocket and Decoy; when a name is still unknown, hd_item_slot falls back to the preload's item-to-slot table.
+- Tested: UBSan mock (new name asserts), real-SDK clang check. glawks to check: all 24 `Native+ Runtime icon:` lines say `preloaded cache`, and the three icons look upscaled.
+
 ## 2026-12-16 — 0.1.0-dev.113 Specials sub-pages themed
 
 - glawks asked for the Specials sub-menus next. Cheats (DrawUnlockableOptionsMenu), Skill Points (DrawFiveRowProgressMenu + help text + preview) and Movies (menu_draw_extras_page_list + preview) are identified from glawks's dev.95 log; Random Stuff (extras_menu_*), First Person Mode (menu_handle_page_toggle_input / menu_toggle_option_draw), Short Cuts (menu_entry_list_draw) and the Cinematics movie list (movie_list_draw) by rac2-decomp level addresses only, not yet seen in a log.
@@ -26,9 +32,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks's dev.109 log: `Help native: icons not ready 7/7`, and every page icon from slot 27 on logged `upload failed`. The SDK keeps at most 256 pictures or 128 MB of them a mod (OPENRAC_HOOK_FULL past that); dev.107's Monsterpedia window added 4 more 768x672 images (8 MB) and crossed it, so the Help tab's icons (and two Gadgets Help icons) could not upload.
 - The six Help sub-page windows no longer each keep 4 images (48 MB): one set of 4 is made for the page on screen and replaced when another Help sub-page opens (ensure_help_images; the ids travel in the snapshot). Saves 40 MB.
 - Tested: UBSan mock, real-SDK clang check. glawks to check: Help tab drawn by Native+ again with its icons, Gadgets Help icons upscaled, every Help sub-page still shows its window.
-
-## 2026-12-11 — 0.1.0-dev.109 Help sub-page log spam, Help tab diagnostics
-
-- glawks's dev.107 log: the frame sprite test failed on Controller, Ship Help and Monsterpedia every frame (record +12 holds ~3e-4, so it is not the scale; nothing was ever written). The failure path restored and re-logged each frame (2,400 lines) and also put the Monsterpedia formats back, so the game's "7 " was only hidden under the Native+ text. Now the game frame is simply kept (the Native+ trims cover its rims), logged once per page, and the formats stay blanked.
-- glawks: the Help tab itself stopped being drawn by Native+ on dev.107. The log has no `Native+ tab page:` line at all, so sync_tab_page returned before any of its logged checks; those early checks (theme, text hook, HD icons setting) and a changed page now log why.
-- Tested: UBSan mock, real-SDK clang check. glawks to check: the `Native+ tab page:` line on the Help tab.

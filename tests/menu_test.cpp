@@ -798,6 +798,7 @@ int main(){
  weapon_theme_pref=0;frame_cb(nullptr);item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_c)==fake_icon_color);drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x082D42F5u);assert(snapshot.weapons_underlay&&get(wo+0x40)==sprite_data+0x40);
  // HD assets and mapping: preserve the XP outputs and native icon fallback.
  assert(hd_weapons::slot("Heavy Lancer")==0&&hd_weapons::slot("Mega Heavy Lancer")==0&&hd_weapons::slot("RYNO II")==22&&hd_weapons::slot("Zodiac")==21&&hd_weapons::slot("Other Mod Weapon")==-1);
+ assert(hd_weapons::slot("Ultra Megaturret ")==5&&hd_weapons::slot("Megaturret")==5&&hd_weapons::slot("Ultra Mega Rocket")==11&&hd_weapons::slot("Mega Rocket")==11&&hd_weapons::slot("Mega Decoy")==20);
  for(const char* name:{"Synthenoid","Synthenoids","Kilonoid","Kilonoids","Mega Synthenoid","Mega Kilonoid","Ultra Kilonoid"})assert(hd_weapons::slot(name)==8);
  for(int i=0;i<24;++i)assert(hd_weapon_images[i]<=0); // no bundled textures
  hd_pref=true;frame_cb(nullptr);assert(!hd_weapon_icons); // enabled during an open visit: native until next visit

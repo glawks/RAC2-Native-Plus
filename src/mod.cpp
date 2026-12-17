@@ -48,7 +48,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.113";
+constexpr char version[] = "0.1.0-dev.114";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1028,7 +1028,12 @@ int hd_item_slot(int32_t item,std::string* observed=nullptr,unsigned* hud_id=nul
     const auto text_id=read_word(field);if(!text_id)return -1;
     std::string name;if(!weapon_text(uint32_t(original_text_lookup(int32_t(text_id))),96,name))return -1;
     if(observed)*observed=name;
-    return hd_weapons::slot(name);
+    const int by_name=hd_weapons::slot(name);
+    if(by_name>=0)return by_name;
+    // Level-5 names (Ultra Megaturret, Ultra Mega Rocket, Mega Decoy) differ
+    // from the base names; the preload already maps these item ids to slots.
+    for(size_t i=0;i<preload_items.size();++i)if(preload_items[i]==item)return int(i);
+    return -1;
 }
 // Called while holding runtime_icons_mutex. Images are owned by this mod.
 void clear_runtime_icons(){
