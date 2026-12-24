@@ -1732,11 +1732,11 @@ int main(){
          {
              constexpr uint32_t pic=0x0055A400,place=0x0055A500,ask=0x0055A600,card=0x001393E0,names=0x00258D70,txt=0x00634000,kind_at=0x001F2924;
              std::vector<uint8_t> card_before(ram+card,ram+card+0x168),names_before(ram+names,ram+names+8*28),pause_before(ram+state_addr+0x130,ram+state_addr+0x168);
-             static const std::pair<int32_t,const char*> said[]={{0x2F14,"EMPTY"},{0xB44,"Planet"},{0x3600,"Oozla"},{0x3601,"Megacorp Outlet"},
+             static const std::pair<int32_t,const char*> said[]={{4412,"\x11 Yes"},{4408,"\x12 No"},{0x2F14,"EMPTY"},{0xB44,"Planet"},{0x3600,"Oozla"},{0x3601,"Megacorp Outlet"},
                  {0x2E00,"Loading Data."},{0x2E01,"Saving Data.\x01\x01Please do not remove the Memory Card."},
-                 {0x2DF9,"A save game already exists.\x01\x01""Do you wish to overwrite this?\x01\x11 Yes      \x12 No"},{0x2DFC,"\x13 what"}};
-             for(uint32_t i=0;i<8;++i)std::strcpy(reinterpret_cast<char*>(ram+txt+0x100*i),said[i].second);
-             extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<8;++i)if(said[i].first==id)return int32_t(txt+0x100*i);return 0;};
+                 {0x2DF9,"A save game already exists.\x01\x01""Do you wish to overwrite this?\x01\x01"},{0x2DFC,"\x13 what"}};
+             for(uint32_t i=0;i<10;++i)std::strcpy(reinterpret_cast<char*>(ram+txt+0x100*i),said[i].second);
+             extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<10;++i)if(said[i].first==id)return int32_t(txt+0x100*i);return 0;};
              put(save_list,at("func_002DCB58"));
              put(save_page+0xF4,pic);put(pic,at("func_002DA328"));put(pic+4,at("func_002DA9A8"));put(pic+0x10,1);put(pic+0x34,0x100);put(pic+0x44,2);
              put(save_page+0xF8,place);put(place,0);put(place+4,at("func_002DC900"));put(place+0x10,1);
@@ -1762,12 +1762,16 @@ int main(){
              // The question: no update on the slot list, all bar texts off.
              put(save_list,0);frame_cb(nullptr);assert(!editor_source);
              put(save_page+0xF4,ask);put(save_page+0xF8,0);put(ask,at("func_002DBB78"));put(ask+4,at("func_002DBC10"));put(ask+0x10,1);
+             put(save_page+0xFC,place);put(place,0);put(place+4,at("func_002C9B88"));
              put(pop+0x290,0);put(kind_at,1);
              frame_cb(nullptr);
              assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==1&&snapshot.title=="Save Game");
              assert(snapshot.fills.size()==4&&snapshot.description.on&&snapshot.description.text=="A save game already exists.\x01\x01""Do you wish to overwrite this?");
              assert(hint(editor_prompt_circle,"Yes")&&hint(editor_prompt_exit,"No")&&!hint(editor_prompt_equip,"Select file")&&hint(editor_centre,"Save Game"));
              drawn_text.clear();overlay_callback(nullptr,&o);
+             // An answer that cannot be read leaves the whole question native.
+             ram[txt+0x100]=0x13;frame_cb(nullptr);assert(snapshot.fills.size()==2&&!snapshot.description.on&&!hint(editor_prompt_circle,"Yes"));ram[txt+0x100]=0x12;
+             frame_cb(nullptr);assert(hint(editor_prompt_exit,"No"));
              // Another button: the game's own text stays readable.
              put(kind_at,3);frame_cb(nullptr);assert(snapshot.fills.size()==2&&!snapshot.description.on);
              put(kind_at,9);frame_cb(nullptr);assert(snapshot.fills.size()==2);
@@ -1775,7 +1779,7 @@ int main(){
              assert(!editor_source&&native(pop,cells+0x100,strings+0xC0));
              std::memcpy(ram+card,card_before.data(),card_before.size());std::memcpy(ram+names,names_before.data(),names_before.size());
              std::memcpy(ram+state_addr+0x130,pause_before.data(),pause_before.size());
-             put(save_page+0xF4,0);extra_lookup=nullptr;
+             put(save_page+0xF4,0);put(save_page+0xFC,0);extra_lookup=nullptr;
          }
          put(save_list,0x00333380);frame_cb(nullptr);assert(!editor_source&&native(pop,cells+0x100,strings+0xC0));
          // The windows' openings: rows, slots, picture, name, memory card.

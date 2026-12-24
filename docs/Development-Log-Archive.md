@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-24 — 0.1.0-dev.124 The Native+ pause theme in the same frames
+
+- glawks asked for one angled design on every page. The Native+ pause theme still had its own small boxes, and left Help, Specials, their sub-pages, Keyboard and mouse, Video, Save and Load to the game. It now uses Default's frames, pointed rows and page windows everywhere, in Classic too (themed_pages()).
+- It keeps its own pause list, its scrolling Options list with the extra Native+ entry, and a Select/Back bar along the bottom (plus_footer). Help and Specials show the game's icons beside the rows. Camera, Sound, Controller, HelpDesk and Subtitles use the game's wording and row positions, as in Default; pointer_row follows. Custom's frames are made for it as well.
+- Tested: UBSan mock (mouse rows on Help, Specials, Options and submenus), real-SDK clang check, every page rendered in Classic and Violet, the pause list and four pages in Custom. Default and Beta renders match dev.123 pixel for pixel. glawks to check with the Native+ theme: Help, Specials, Save and Load open and close cleanly (Classic first), the mouse on every list, and switching between the three themes in game.
+
 ## 2026-12-24 — 0.1.0-dev.123 One frame design across the Default theme
 
 - glawks asked for a last look at Default: every page should share the first pause menu's angled design. Renders of all pages showed three kinds of pop-up frame, see-through square panels on Options, plain boxes on the Mods pages, and solid slabs on Movies, Skill Points, Save, Gadgets and Quick Select.

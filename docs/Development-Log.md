@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.129 Yes and No on the overwrite question, clean slot corners
+
+- glawks's dev.128 captures: the overwrite question had no buttons, and each save slot's frame stuck out at its top right corner. The rest of the page looked right.
+- The game keeps the answers in a widget of their own (menu_draw_item_side_icons, 002C9B88: texts 4412 and 4408), not in the question's text as dev.128 assumed, so its fill covered them. Native+ now reads them there. If one cannot be read, the whole question stays the game's.
+- The slot frame's picture ran on a few pixels under the line above the first slot, and is drawn four times. It now ends at the frame. Closed windows are painted under the rims, which removes a thin blue line at their left edge.
+- Tested: UBSan mock (answers from the widget, an unreadable answer), real-SDK clang check, Default and Beta rendered. glawks to check in game: Yes and No with keyboard and controller, and the slots' corners on Save and Load.
+
 ## 2026-12-24 — 0.1.0-dev.128 The last blue parts of Save, Load and Specials
 
 - glawks's dev.127 captures (Custom orange): the pages take the theme now, but the overwrite question was still wholly the game's, "Saving/Loading Data" and the list scroll boxes were blue, and Save's windows showed two shades. The overwrite question's slot list has no update function, so shell_page() did not know it; it now goes by the question box (002DBB78/002DBC10).
@@ -28,9 +35,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - Wheel icons sit in the middle of their slots at the grid's size (30 HUD px). Grid icons on Quick Select, Gadgets and Items are centred across on their slot frame (about 1 px left). A grid with one item in several cells (Custom Weapon Framework's page 2) keeps the game's icons.
 - The bars are XP bars; the game sets an empty wheel slot's to 100 of 100. Its fill is now see-through on the Quick Select page. The "Page 1/2" label is Custom Weapon Framework's overlay text (menu_pages.hpp, draw, centre 256, y 18), not ours.
 - Tested: UBSan mock (mixed wheel, restore on leaving, setting off, shared colour, empty bars), real-SDK clang check. glawks to check in game: the wheel with and without a custom weapon, assigning and clearing slots, empty slots' bars, the framework's page 2, and leaving Quick Select.
-
-## 2026-12-24 — 0.1.0-dev.124 The Native+ pause theme in the same frames
-
-- glawks asked for one angled design on every page. The Native+ pause theme still had its own small boxes, and left Help, Specials, their sub-pages, Keyboard and mouse, Video, Save and Load to the game. It now uses Default's frames, pointed rows and page windows everywhere, in Classic too (themed_pages()).
-- It keeps its own pause list, its scrolling Options list with the extra Native+ entry, and a Select/Back bar along the bottom (plus_footer). Help and Specials show the game's icons beside the rows. Camera, Sound, Controller, HelpDesk and Subtitles use the game's wording and row positions, as in Default; pointer_row follows. Custom's frames are made for it as well.
-- Tested: UBSan mock (mouse rows on Help, Specials, Options and submenus), real-SDK clang check, every page rendered in Classic and Violet, the pause list and four pages in Custom. Default and Beta renders match dev.123 pixel for pixel. glawks to check with the Native+ theme: Help, Specials, Save and Load open and close cleanly (Classic first), the mouse on every list, and switching between the three themes in game.
