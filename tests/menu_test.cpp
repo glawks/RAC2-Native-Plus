@@ -1555,6 +1555,11 @@ int main(){
          assert(ram[0x001AB9D8]==0&&ram[0x001AB9F8]==0&&ram[0x001AB9C0]=='%');
          for(const int32_t id:{0x2E12,0x2D4E,0x2D4F,0x3400,0x2DC0,0x2DC6})assert(lookup_cb(id)==int32_t(fake_blank));
          frame_cb(nullptr);assert(has("25 Skill Points",2));
+         // Odd bytes or an unreadable text no longer refuse the page (dev.127).
+         {const auto at_id=[&](int32_t id){return reinterpret_cast<char*>(ram+uint32_t(extra_lookup(id)));};
+          std::strcpy(at_id(0x2E10),"\x0ASkill\xA0Points");std::strcpy(at_id(0x2E28),"\x01");frame_cb(nullptr);
+          assert(editor_source==xp&&has("25 Skill Points",2)&&has("That's impossible!",2));
+          std::strcpy(at_id(0x2E10),"Skill Points");std::strcpy(at_id(0x2E28),"Beat the game");frame_cb(nullptr);}
          overlay_callback(nullptr,&o);
          put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
          assert(!editor_source&&get(rs+12)==float_bits(4e-4f)&&get(rs+0x200+12)==float_bits(4e-4f)&&ram[0x001AB9D8]=='%'&&lookup_cb(0x3400)!=int32_t(fake_blank));
@@ -1610,6 +1615,11 @@ int main(){
               assert(std::count_if(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Speed demon";})==4);
               assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Speed demon"&&d.ink==(0x20<<8);}));}
              for(const int32_t id:{0x3500,0x3501,0x3502,0x2F2F,0x2E10})assert(lookup_cb(id)==int32_t(fake_blank));
+             // Not earned: no help text and no picture, still themed.
+             {auto* const title=reinterpret_cast<char*>(ram+uint32_t(extra_lookup(0x2E10)));
+              put(xl+0x34,0);put(xv+0x10,13);std::strcpy(title,"\x08Skill Points\x08");frame_cb(nullptr);
+              assert(editor_source==xp&&snapshot.description.text.empty()&&has("Skill Points")&&has("2 of 30 Skill Points"));
+              std::strcpy(title,"Skill Points");put(xl+0x34,0x3113);put(xv+0x10,9);frame_cb(nullptr);}
              overlay_callback(nullptr,&o);
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
              assert(!editor_source&&get(rs+0x40*11+12)==float_bits(4e-4f)&&get(xl+0x10)==1u);
@@ -1653,7 +1663,7 @@ int main(){
              put(b+0x188,0x0091u|(0x0092u<<16));put(b+0x18C,0x0093u);put(b+0x190,0);
              for(uint32_t i=0;i<3;++i)put(b+0x0C+0x4C*i+0x0C,cell+0x10*i);
              put(cell,0x60442D00u);put(cell+0x10,0x70C08850u);put(cell+0x20,0x50302010u);
-             put(b+0x290,1);put(b+0x294,1);put(b+0x298,1);put(b+0x29C,1);
+             put(b+0x290,1);put(b+0x294,1);put(b+0x298,0xCDCDCDCDu);put(b+0x29C,0xCDCDCDCDu); // never set by the game (dev.126 log)
              put(b+0x1D8,text);put(b+0x268,text+0x40);put(b+0x220,text+0x80);
          };
          const auto native=[&](uint32_t b,uint32_t cell,uint32_t text){
