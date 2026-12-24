@@ -1,4 +1,4 @@
-# RAC2 Native+ 0.1.0-dev.116
+# RAC2 Native+ 0.1.0-dev.117
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
@@ -28,7 +28,7 @@ With the Default pause theme and any colourway other than Classic, Native+ redra
 
 ## Equipment colourways (dev.84)
 
-Gadgets, Items and Quick Select use the same hybrid as Weapons. The game still draws the icons, cursor, 3D preview, bars and text. Native+ recolours the game's own window sprites through their colour words (as Weapons does with its background), hides the native slot frame, and draws a Native+ slot border in its place at the game's own cell positions (read from the RAC2 grid descriptors). Nothing is tinted with an overlay. The equipped item's border is white. Classic keeps the game's window colours. **Advanced layout → Recolour native menu windows** turns the window recolour off. Items and Quick Select draw their titles, names, prompts and Items counters in the Native+ font, and the mouse places the cursor from the game's grid layout (the Items description paragraph stays in the game's font). The log line `Native+ equipment chrome:` records the grid layout, the colours changed and whether the native frame is hidden.
+Gadgets, Items and Quick Select use the same hybrid as Weapons. The game still draws the icons, cursor, 3D preview, bars and text. Native+ recolours the game's own window sprites through their colour words (as Weapons does with its background), hides the native slot frame, and draws a Native+ slot border in its place at the game's own cell positions (read from the RAC2 grid descriptors). Nothing is tinted with an overlay. The equipped item's border is white. Classic keeps the game's window colours. **Advanced layout → Recolour native menu windows** turns the window recolour off. Items and Quick Select draw their titles, names, prompts and Items counters in the Native+ font, and the mouse places the cursor from the game's grid layout. The Items description is drawn in the Native+ font too. The log line `Native+ equipment chrome:` records the grid layout, the colours changed and whether the native frame is hidden.
 
 ## Pause menu theme
 
@@ -389,7 +389,7 @@ Retains direct validated hover/click cursor placement. Does not inject Cross: Op
 
 ## dev.39 — consistent equipment footer typography and fitting
 
-- Resolve the current Exit/Equip binding through `button_label` before measuring or drawing it. Render keyboard bindings and Xbox-style letters with the same selected overlay typeface as the action label, rather than rendering the binding using the SDK's pixel font. Preserve the SDK's PlayStation symbol rendering. Standard `BACK SPACE`/`BACKSPACE` and `ENTER` labels become `[Backspace]` and `[Enter]`; custom bindings remain live.
+- Resolve the current Exit/Equip binding through `button_label` before measuring or drawing it. Render keyboard bindings and Xbox-style letters with the same selected overlay typeface as the action label, rather than rendering the binding using the SDK's pixel font. Preserve the SDK's PlayStation symbol rendering. Standard `BACK SPACE`/`BACKSPACE` and `ENTER` labels become `[Bksp]` and `[Enter]` on every page; custom bindings remain live.
 - Fit the entire prompt to a conservative width inside each native footer, with a margin for glyph bearings. Centre vertically as the line shrinks and move the Weapons prompt slightly up. No changes to localization hook, gadget names, native visibility checks, equipment selection or dev.37 input behavior.
 - Mock regression tests check emitted text/glyph bounds on both equipment pages for three aspect ratios, both atlas choices and pixel fallback, keyboard, lettered and PlayStation schemes, and short/long remapped bindings. Both suites passed with UBSan (generated local test atlas fixture, not a real in-game rendering). Real Windows SDK build and actual game rendering remain to be checked.
 

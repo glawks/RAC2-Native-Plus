@@ -25,7 +25,9 @@ inline classic_weapons::Mask popup(float left,bool picture=false){
     shape({{174,123},{201,89},{567,89},{594,123},{567,157},{486,157},{486,168},{282,168},{282,157},{201,157}},trim);
     shape({{182,123},{205,95},{563,95},{586,123},{563,151},{479,151},{471,159},{297,159},{289,151},{205,151}},light);
     shape({{188,123},{208,99},{560,99},{580,123},{560,147},{208,147}},panel);
-    // Join to the prompt box, and the prompt box.
+    // The prompt box, its join to the box of rows, and a fill for the notch
+    // between them (the scene showed through it).
+    shape({{290,480},{478,480},{478,496},{290,496}},panel);
     shape({{284,469},{484,469},{484,486},{284,486}},trim);
     shape({{257,482},{300,482},{310,494},{458,494},{468,482},{511,482},{511,612},{501,622},{267,622},{257,612}},trim);
     shape({{263,488},{298,488},{308,500},{460,500},{470,488},{505,488},{505,609},{498,616},{270,616},{263,609}},panel);
@@ -61,8 +63,8 @@ inline classic_weapons::Mask preview(bool skill){
     shape({{55,442},{101,442},{101,600},{55,600}},trim);
     shape({{61.5f,449.f},{94.5f,449.f},{94.5f,593.f},{61.5f,593.f}},clear);
     // Selection lane.
-    shape({{108,499},{732,499},{732,546},{108,546}},light);
-    shape({{111,502},{729,502},{729,543},{111,543}},shadow);
+    shape({{108,501.5f},{732,501.5f},{732,543.5f},{108,543.5f}},light);
+    shape({{110.5f,504.f},{729.5f,504.f},{729.5f,541.f},{110.5f,541.f}},shadow);
     if(skill){
         // Preview picture and the help text box (with the game's divider
         // line under a Native+ rule) beside it.

@@ -43,7 +43,22 @@ static std::vector<std::string> labels, footer_now;
 static openrac_ui_fn callback;
 static void fire(uint32_t k,int i=-1,int v=0,uint32_t tag=0){openrac_ui_event e{};e.kind=k;e.item=i;e.value=v;e.tag=tag;callback(nullptr,0,&e);}
 static int find_row(const std::string& name){auto i=std::find(labels.begin(),labels.end(),name);assert(i!=labels.end());return int(i-labels.begin());}
+static std::vector<uint32_t> skin_tints;
 int main(){
+ // The Beta link starts under its row and ends where the next row starts.
+ {const auto plain=[](uint32_t c){return c;};
+  assert(beta_menu::artwork(false,plain).size()==size_t(beta_menu::width)*beta_menu::row*4);
+  const auto link=beta_menu::link(plain);assert(link.size()==size_t(beta_menu::link_width)*beta_menu::link_height*4);
+  assert(link[4*(size_t(beta_menu::link_height-1)*beta_menu::link_width+90)+3]==255);
+  // Nothing is left hanging in the notch of a row without a link.
+  const auto row=beta_menu::artwork(false,plain);assert(row[4*(size_t(125)*beta_menu::width+150)+3]==0);
+  // The popups' notch above the prompt box is filled.
+  assert(specials_shell::popup(specials_shell::cheats_left).at(384,490)==classic_weapons::panel);
+  assert(help_shell::help_controller().at(384,486)==classic_weapons::panel);}
+ // Panels use one opacity, so the fill has no step inside the frame.
+ {openrac_overlay so{};so.size=sizeof so;so.image_quad=[](void*,int,const float*,const float*,uint32_t c){skin_tints.push_back(c);};
+  Paint sp{&so};sp.transparent=true;assert(sp.skin(1,10,10,100,100)&&skin_tints.size()==9);
+  assert(std::all_of(skin_tints.begin(),skin_tints.end(),[](uint32_t c){return c==0xFFFFFFE8u;}));}
  assert(ram!=MAP_FAILED);
  runtime_fixture::Fixture fixture;icon_test_root=fixture.root.string();icon_cache_root=(fixture.root/"moddata").string();
  openrac_api a{}; openrac_mod m; a.api_minor=42;a.game="rac2";a.version="ntsc";
@@ -290,7 +305,7 @@ int main(){
                      assert(image_calls>images_before);
                      if(scheme==OPENRAC_BUTTONS_PLAYSTATION)assert(drawn_text.size()==1);
                      else assert(drawn_text.empty()); // no SDK pixel font for text bindings
-                 }else{assert(drawn_text.size()==1);if(scheme==OPENRAC_BUTTONS_KEYS&&slot!=2&&binding_case==0)assert(drawn_text[0]=="[Backspace] Exit");}
+                 }else{assert(drawn_text.size()==1);if(scheme==OPENRAC_BUTTONS_KEYS&&slot!=2&&binding_case==0)assert(drawn_text[0]=="[Bksp] Exit");}
              }
          }
      }
@@ -306,9 +321,9 @@ int main(){
          Paint p{&o};p.atlas=face==1?&npfonts::oxanium:&npfonts::rajdhani;p.font_image=font_images[face-1];
          assert(p.custom_font()&&p.width("WWWW",12)>p.width("iiii",12));
          assert(drawn_text.empty()); // all preferences text and keyboard footer labels use atlas
-         p.resolve_buttons(); assert(p.expand_buttons(OPENRAC_UI_CROSS " Select")=="[ENTER] Select");
-         assert(p.expand_buttons(OPENRAC_UI_TRIANGLE " Back")=="[BACK SPACE] Back");
-         assert(p.width(OPENRAC_UI_TRIANGLE " Back",12)==p.width("[BACK SPACE] Back",12));
+         p.resolve_buttons(); assert(p.expand_buttons(OPENRAC_UI_CROSS " Select")=="[Enter] Select");
+         assert(p.expand_buttons(OPENRAC_UI_TRIANGLE " Back")=="[Bksp] Back");
+         assert(p.width(OPENRAC_UI_TRIANGLE " Back",12)==p.width("[Bksp] Back",12));
          remapped=true;p.resolve_buttons();assert(p.expand_buttons(OPENRAC_UI_CROSS)=="[F]");remapped=false;
          button_scheme=OPENRAC_BUTTONS_LETTERS;p.resolve_buttons();assert(p.expand_buttons(OPENRAC_UI_CROSS " Select")=="[A] Select");
          drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_text.empty());
@@ -725,7 +740,7 @@ int main(){
  assert(lookup_cb(0x3010)==int32_t(fake_swing));
  frame_cb(nullptr); // text capture must survive a tick between native and overlay drawing
  drawn_rects=0;drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_rects==0);assert(std::find(drawn_text.begin(),drawn_text.end(),"Lancer")!=drawn_text.end());
- assert(std::find(drawn_text.begin(),drawn_text.end(),"[Backspace] Exit")!=drawn_text.end()&&weapon_exit_replaced);
+ assert(std::find(drawn_text.begin(),drawn_text.end(),"[Bksp] Exit")!=drawn_text.end()&&weapon_exit_replaced);
  assert(std::string(reinterpret_cast<char*>(ram+fake_exit))=="\x12 Exit");
  // Opt-in shell: four independent native sprite resources, original cell/cursor/preview untouched.
  constexpr uint32_t sprite_data=0x00518000;
@@ -1369,6 +1384,7 @@ int main(){
          assert(has("Monsterpedia")&&has("Health")&&has("Size:")&&has("MSR II")&&has("Medium")&&has("Yeedil")&&has("7 enemies killed")&&has("prev")&&has("next")&&has("Exit"));
          // Native+ bars (dev.112): 20 -> 48 HUD, 200 capped at 244, 0 none.
          assert(snapshot.help_bars.size()==3&&std::abs(snapshot.help_bars[0].x1-snapshot.help_bars[0].x0-.75f*48.f)<.01f&&std::abs(snapshot.help_bars[1].x1-snapshot.help_bars[1].x0-.75f*244.f)<.01f);
+         for(const auto& b:snapshot.help_bars)assert(b.y1-b.y0>5.f&&b.y1-b.y0<7.f);
          assert(get(rs+0x100+12)==float_bits(0.f)&&get(rs+0x140+12)==float_bits(0.f)&&get(rs+0x180+12)==float_bits(0.f)&&get(rs+0x1C0+12)==float_bits(0.f));
          // A second frame reads the formats from the saved copy.
          frame_cb(nullptr);assert(has("7 enemies killed")&&has("Size:"));
