@@ -31,6 +31,7 @@
 #include <thread>
 #include "classic_weapons.h"
 #include "beta_menu.h"
+#include "beta_shell.h"
 #include "pause_row.h"
 #include "items_shell.h"
 #include "quick_select_shell.h"
@@ -49,7 +50,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.118";
+constexpr char version[] = "0.1.0-dev.119";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -212,6 +213,13 @@ uint32_t menu_colour(uint32_t rgba,int theme){
     return (rgb<<8)|(rgba&255u);
 }
 bool coloured_default(){return pause_theme==PauseTheme::original&&weapon_theme_index!=0;}
+// Pages Native+ redraws whole: Help, Specials and their sub-pages, Keyboard
+// and mouse, Video, Save and Load. Beta has its own windows in every
+// colourway (dev.119); Default with Classic is the game's own menu.
+bool themed_pages(){return coloured_default()||pause_theme==PauseTheme::beta;}
+// The inks of a page window. Beta's are the ones its rows and frames use.
+struct PageInks { uint32_t trim,light,shadow,panel; };
+PageInks beta_inks(int theme){return {menu_colour(0x659BB2FF,theme),menu_colour(0x91E1F9FF,theme),menu_colour(0x0A1E2AFF,theme),menu_colour(0x072D40FF,theme)};}
 constexpr uint32_t rgb_to_guest(uint32_t rgb){return ((rgb&0xffu)<<16)|(rgb&0xff00u)|((rgb>>16)&0xffu);}
 // Only re-hue the native blue/cyan family. Leave gold, red, orange, purple,
 // neutral greys and all alpha values intact, including XP gradients.
@@ -293,6 +301,9 @@ constexpr float root_top=72.f,root_step=44.f,root_height=36.f,root_left=143.f,ro
 // Default Options layout, in the 16:9 reference units used by px()/pw(),
 // traced from the native capture.
 constexpr float default_rows_top=77.7f,default_rows_bottom=380.f,default_row_left=87.f,default_row_split=225.f,default_box_left=228.5f,default_row_right=260.f;
+// Beta's Help and Specials rows (dev.119).
+constexpr float beta_tab_top=90.f;
+constexpr float beta_tab_step(int count){return 288.f/float(count<7?7:count);}
 // Row centres of the redrawn Default submenus, matching the native spacing.
 float default_submenu_row(View v,int n,int i){
     if(v==View::sound){constexpr float sound[]={164.5f,213.f,250.f};return i<3?sound[i]:250.f+37.f*(i-2);}
@@ -303,7 +314,7 @@ float default_submenu_row(View v,int n,int i){
 }
 void reset_pointer_input(){analog_seen=mouse_seen=false;analog_dir=0;analog_pulse=mouse_pulse=0;mouse_page_source=0;weapon_stick={};}
 // The input API uses a centred 4:3 picture; the overlay spans the full frame.
-int pointer_row(const openrac_input& in, View mode, bool transparent, int count, int selected) {
+int pointer_row(const openrac_input& in, View mode, bool transparent, int count, int selected, bool tab=false) {
     if(!in.focused||in.captured||in.overlay||!in.pointer_inside||count<=0||!std::isfinite(in.pointer_x)||!std::isfinite(in.pointer_y))return -1;
     const float aspect=overlay_aspect.load(std::memory_order_relaxed);
     const float scale=std::clamp((16.f/9.f)/aspect,0.85f,1.3334f);
@@ -315,6 +326,8 @@ int pointer_row(const openrac_input& in, View mode, bool transparent, int count,
     else if(mode==View::pause_root){top=root_top;step=root_step;left=root_left;right=root_left+root_width;}
     const bool beta_root=mode==View::pause_root&&pause_theme==PauseTheme::beta;
     if(beta_root){top=beta_top;step=beta_step;left=beta_left;right=beta_left+beta_width;}
+    const bool beta_tab=tab&&mode==View::options&&pause_theme==PauseTheme::beta;
+    if(beta_tab){first=0;top=beta_tab_top;step=beta_tab_step(count);left=84;right=267;}
     const bool native_root=mode==View::pause_root&&coloured_default();
     if(native_root){top=native_top;step=native_step;left=native_left;right=native_left+native_width;}
     const bool default_options=mode==View::options&&coloured_default();
@@ -332,7 +345,7 @@ int pointer_row(const openrac_input& in, View mode, bool transparent, int count,
     if(base<left||base>=right||y<top)return -1;
     const int slot=static_cast<int>((y-top)/step);
     const int row=first+slot;
-    const float row_height=default_options?step*.8f:native_root?native_height:beta_root?beta_height:mode==View::pause_root?root_height:mode==View::hub&&transparent?25.f:step-2;
+    const float row_height=default_options?step*.8f:beta_tab?step-6.f:native_root?native_height:beta_root?beta_height:mode==View::pause_root?root_height:mode==View::hub&&transparent?25.f:step-2;
     if(row>=count||(mode==View::options&&!default_options&&slot>=11)||y-top-slot*step>=row_height)return -1;
     return row;
 }
@@ -352,6 +365,12 @@ std::array<int,3> items_images{};
 std::array<int,4> help_page_images{};
 View help_page_images_view=View::list;
 bool ensure_help_images(View view);
+// The page windows on hand are Beta's (else the ones Default and Native+
+// share). One set at a time: both would not fit the 128 MB either.
+bool equipment_art_beta=false,equipment_art_made=false;
+void ensure_equipment_art();
+// Beta's slot borders, a colourway each: plain, equipped, Weapons.
+std::array<std::array<int,3>,5> beta_rings{};
 std::array<int,3> quick_select_images{};
 // Native-art washes: Gadgets, Items, Quick Select.
 // One Native+ slot border, drawn in place of the hidden native slot frame.
@@ -1867,7 +1886,7 @@ void collect_page_icons(std::vector<PageIcon>& out){
     // entries of g_menu_item_table_first/second (00259F58/00259CE0; 10-byte
     // entries, item at +6, ended by a negative item) and draws each record's
     // icon at frame 0.
-    if(coloured_default()&&api->relocate_data){
+    if(themed_pages()&&api->relocate_data){
         const auto owned=api->relocate_data(0x001A7AF8u),map=api->relocate_data(0x00139568u),table=api->relocate_data(0x00239BA0u);
         if(guest_range(owned,128)&&guest_range(map,128)&&guest_range(table,0xE0u*128))
         for(uint32_t list:{0x00259F58u,0x00259CE0u}){
@@ -2214,7 +2233,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=tab_source;
             if(wheel)target=std::clamp(int(selected)+(in->wheel_y>0?-1:1),0,int(tab_count)-1);
-            else if(click||move)target=pointer_row(*in,View::options,true,int(tab_count),int(selected));
+            else if(click||move)target=pointer_row(*in,View::options,true,int(tab_count),int(selected),true);
             if(target>=0){
                 write_word(child_cursor,uint32_t(target));write_word(cursor_addr,uint32_t(target));
                 if(click&&!wheel)mouse_pulse=OPENRAC_PAD_CROSS;
@@ -3236,9 +3255,9 @@ void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next
 bool sync_equipment_editor(uint32_t source,uint32_t gui){
     View editor;uint32_t obj=0;
     openrac_play_status help_st{};
-    const bool help=coloured_default()&&status_now(help_st)&&help_items_page(source,help_st.level);
+    const bool help=themed_pages()&&status_now(help_st)&&help_items_page(source,help_st.level);
     HelpTextPage text_page;
-    if(!help&&coloured_default()&&status_now(help_st))text_page=help_text_page(source,help_st.level);
+    if(!help&&themed_pages()&&status_now(help_st))text_page=help_text_page(source,help_st.level);
     if(!help&&text_page.view==View::list)help_refused_source=0;
     if(overhaul_quick_select&&editor_widget_matches(source,0x578u,0x90u)){
         // InitRadialMenu attaches this object to the resident UI root.
@@ -3571,7 +3590,7 @@ PageIcon tab_icon(unsigned tab,uint32_t id,uint32_t record){
     return {unsigned(id),unsigned(record),0};
 }
 void collect_tab_icons(std::vector<PageIcon>& out){
-    if(!api->relocate_data||!coloured_default())return;
+    if(!api->relocate_data||!themed_pages())return;
     const auto ids=api->relocate_data(0x001AE0C8u),records=api->relocate_data(0x002652F0u);
     for(unsigned tab:{0u,2u}){
         if(!guest_range(ids+4*tab,4)||!guest_range(records+0x20*tab,0x20))continue;
@@ -3597,8 +3616,8 @@ bool sync_tab_page(const openrac_play_status& st,uint32_t source,uint32_t list){
     if(tab!=0&&tab!=2)return false;
     const char* name=tab==0?"Help":"Specials";
     // dev.108: these were silent (glawks's dev.107 log has no tab line).
-    if(!coloured_default()||!original_text_lookup||!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")){
-        tab_log(std::string(name)+" native: coloured="+std::to_string(coloured_default())+" text="+std::to_string(original_text_lookup!=nullptr)+
+    if(!themed_pages()||!original_text_lookup||!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")){
+        tab_log(std::string(name)+" native: themed="+std::to_string(themed_pages())+" text="+std::to_string(original_text_lookup!=nullptr)+
                 " hd_icons="+std::to_string(api->setting_bool&&api->setting_bool(self,"weapons_hd_icons")));return false;}
     const unsigned count=tab==0?7u:6u;
     const auto fail=[&](const std::string& why){tab_log(std::string(name)+" native: "+why);return false;};
@@ -3787,7 +3806,7 @@ bool apply_shell_bar(View view,uint32_t bar,Snapshot& next,std::string& why){
 // Which of these pages is on screen, if any.
 View shell_page(const openrac_play_status& st,uint32_t source,uint32_t gui,uint32_t table,uint32_t count,const OptionsLinks& links,uint32_t& bar,uint32_t& list){
     bar=list=0;
-    if(!coloured_default()||native_font_test||!guest_range(gui,0x3D310u))return View::list;
+    if(!themed_pages()||native_font_test||!guest_range(gui,0x3D310u))return View::list;
     // Keyboard and mouse is the first mod row; the last one is Native+'s own
     // or the port's mod list, which stay as they are. With the host bridge
     // sync_video draws the Video page whole.
@@ -3850,6 +3869,7 @@ void sync_options() {
         // Log a distinct guard failure without touching unvalidated memory.
         options_log("waiting: level="+std::to_string(st.level)+" state="+std::to_string(state)+" game="+std::to_string(read_word(game))+" active="+std::to_string(read_word(state+4))+" next="+std::to_string(read_word(state+0x18)));return;
     }
+    ensure_equipment_art();
     const auto source=read_word(state+0x14);
     const auto refuse=[](const std::string& msg){restore_options();options_log("fallback: "+msg);};
     const auto gui_addr=api->relocate_data(0x001A8CFCu);
@@ -4169,7 +4189,7 @@ int create_font(const npfonts::Atlas& a) {
 void create_classic_images(){
     if(!api->overlay_image_create)return;
     using namespace classic_weapons;
-    const auto base=shell(),cells=slots(),margins=slot_margins();
+    const auto base=equipment_art_beta?beta_shell::weapons():shell(),cells=slots(),margins=slot_margins();
     // Drawn panel, trim, light, shadow; the last three are close to opaque.
     constexpr unsigned over[]={bit(trim)|bit(light)|bit(shadow),bit(light)|bit(shadow),bit(shadow),0,0,0};
     const auto base_cover=coverage(base),cell_cover=coverage(cells),margin_cover=coverage(margins);
@@ -4188,19 +4208,19 @@ bool ensure_help_images(View view){
     for(auto& image:help_page_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     help_page_images_view=view;
     switch(view){
-        case View::help_items:upload_equipment_images(help_shell::items_help(),help_page_images);break;
-        case View::help_log:upload_equipment_images(help_shell::help_log(),help_page_images);break;
-        case View::help_moves:upload_equipment_images(help_shell::help_moves(),help_page_images);break;
-        case View::help_controller:upload_equipment_images(help_shell::help_controller(),help_page_images);break;
-        case View::help_ship:upload_equipment_images(help_shell::help_ship(),help_page_images);break;
-        case View::help_monsterpedia:upload_equipment_images(help_shell::help_monsterpedia(),help_page_images);break;
-        case View::special_cheats:upload_equipment_images(specials_shell::popup(specials_shell::cheats_left),help_page_images);break;
-        case View::special_random:upload_equipment_images(specials_shell::popup(specials_shell::random_left,true),help_page_images);break;
-        case View::special_first_person:upload_equipment_images(specials_shell::popup(specials_shell::first_person_left),help_page_images);break;
-        case View::special_skill_points:upload_equipment_images(specials_shell::preview(true),help_page_images);break;
-        case View::special_movies:case View::special_short_cuts:case View::special_movie_list:upload_equipment_images(specials_shell::preview(false),help_page_images);break;
-        case View::shell_submenu:upload_equipment_images(save_shell::submenu(),help_page_images);break;
-        case View::shell_save:upload_equipment_images(save_shell::save(),help_page_images);break;
+        case View::help_items:upload_equipment_images(equipment_art_beta?beta_shell::items_help():help_shell::items_help(),help_page_images);break;
+        case View::help_log:upload_equipment_images(equipment_art_beta?beta_shell::help_log():help_shell::help_log(),help_page_images);break;
+        case View::help_moves:upload_equipment_images(equipment_art_beta?beta_shell::help_moves():help_shell::help_moves(),help_page_images);break;
+        case View::help_controller:upload_equipment_images(equipment_art_beta?beta_shell::help_controller():help_shell::help_controller(),help_page_images);break;
+        case View::help_ship:upload_equipment_images(equipment_art_beta?beta_shell::help_ship():help_shell::help_ship(),help_page_images);break;
+        case View::help_monsterpedia:upload_equipment_images(equipment_art_beta?beta_shell::help_monsterpedia():help_shell::help_monsterpedia(),help_page_images);break;
+        case View::special_cheats:upload_equipment_images(equipment_art_beta?beta_shell::popup(specials_shell::cheats_left):specials_shell::popup(specials_shell::cheats_left),help_page_images);break;
+        case View::special_random:upload_equipment_images(equipment_art_beta?beta_shell::popup(specials_shell::random_left,true):specials_shell::popup(specials_shell::random_left,true),help_page_images);break;
+        case View::special_first_person:upload_equipment_images(equipment_art_beta?beta_shell::popup(specials_shell::first_person_left):specials_shell::popup(specials_shell::first_person_left),help_page_images);break;
+        case View::special_skill_points:upload_equipment_images(equipment_art_beta?beta_shell::preview(true):specials_shell::preview(true),help_page_images);break;
+        case View::special_movies:case View::special_short_cuts:case View::special_movie_list:upload_equipment_images(equipment_art_beta?beta_shell::preview(false):specials_shell::preview(false),help_page_images);break;
+        case View::shell_submenu:upload_equipment_images(equipment_art_beta?beta_shell::submenu():save_shell::submenu(),help_page_images);break;
+        case View::shell_save:upload_equipment_images(equipment_art_beta?beta_shell::save():save_shell::save(),help_page_images);break;
         default:return false;
     }
     const bool ok=std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
@@ -4249,7 +4269,7 @@ int make_chamfer_image(){
 void create_gadget_images(){
     if(!api->overlay_image_create)return;
     using namespace gadget_shell;
-    auto mask=artwork();
+    auto mask=equipment_art_beta?beta_shell::gadgets():artwork();
     for(const auto& cell:gadget_cells){
         const float x=cell.x*w,y=cell.y*h;
         // Leave the whole native slot visible, including its selected bevel.
@@ -4258,7 +4278,35 @@ void create_gadget_images(){
             {x+rx,y+ry-cut},{x+rx-cut,y+ry},{x-rx+cut,y+ry},{x-rx,y+ry-cut},{x-rx,y-ry+cut}},clear);
     }
     upload_equipment_images(mask,gadget_images);
-    native_ring_image=make_native_ring();
+}
+template<class Images> void release_images(Images& images){
+    for(auto& image:images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
+}
+void release_equipment_art(){
+    release_images(classic_images);release_images(gadget_images);release_images(items_images);
+    release_images(quick_select_images);release_images(help_page_images);
+    for(auto& rings:beta_rings)release_images(rings);
+    help_page_images_view=View::list;equipment_art_made=false;
+}
+// Make the page windows of the pause theme in use, when it changes.
+void ensure_equipment_art(){
+    const bool beta=pause_theme==PauseTheme::beta;
+    if(!api->overlay_image_create||(equipment_art_made&&beta==equipment_art_beta))return;
+    release_equipment_art();
+    equipment_art_beta=beta;equipment_art_made=true;
+    create_gadget_images();
+    upload_equipment_images(beta?beta_shell::items():items_shell::artwork(),items_images);
+    upload_equipment_images(beta?beta_shell::quick_select():quick_select_shell::artwork(),quick_select_images);
+    create_classic_images();
+    if(beta)for(size_t t=0;t<beta_rings.size();++t){
+        using namespace beta_shell;
+        const auto ink=beta_inks(int(t));
+        const auto plain=slot(false),meter=slot(true);
+        beta_rings[t][0]=upload_rgba(resolve(plain,{0u,0u,ink.trim,ink.light,0u}),slot_w,slot_h);
+        beta_rings[t][1]=upload_rgba(resolve(plain,{0u,0u,0xF3F3F4FFu,ink.trim,0u}),slot_w,slot_h);
+        beta_rings[t][2]=upload_rgba(resolve(meter,{0u,0u,ink.trim,ink.light,0u}),slot_w,slot_h);
+    }
+    log(OPENRAC_LOG_INFO,std::string("Native+ page windows: ")+(beta?"Beta":"Default")+(classic_ready()?"":"; Weapons masks unavailable, native fallback"));
 }
 int make_beta_row(bool selected,int theme){
     if(!api->overlay_image_create)return -1;
@@ -4628,8 +4676,9 @@ void draw(void*,const openrac_overlay* o) {
             const auto& palette=weapon_palettes[s.weapon_theme];
             const uint32_t dark=palette.classic_fill;
             const uint32_t edge=palette.classic_edge;
-            const uint32_t bright=(palette.light<<8)|255u;
-            const uint32_t fill=(dark<<8)|(s.weapons_underlay?alpha*4/5:alpha);
+            const auto beta=beta_inks(s.weapon_theme);
+            const uint32_t bright=s.beta?beta.light:(palette.light<<8)|255u;
+            const uint32_t fill=((s.beta?beta.panel>>8:dark)<<8)|(s.weapons_underlay?alpha*4/5:alpha);
             const auto region=[&](float x0,float y0,float x1,float y1){
                 if(x1<=x0||y1<=y0)return;
                 const float q[]={nx(x0),y0,nx(x1),y0,nx(x0),y1,nx(x1),y1};
@@ -4657,11 +4706,16 @@ void draw(void*,const openrac_overlay* o) {
                 // Stop above the first slot's actual icon envelope.
                 safe_region(l,gt,280.f*512.f/1649.f,137.f*448.f/928.f);
             }else safe_region(l,t,r,b);
-            layer(1,(edge<<8)|0xE8u);
-            layer(2,bright);layer(3,(dark<<8)|0xF5u);
+            layer(1,s.beta?beta.trim:(edge<<8)|0xE8u);
+            layer(2,bright);layer(3,s.beta?beta.shadow:(dark<<8)|0xF5u);
             if(s.weapons_slots){
                 // Keep the slot border solid enough to cover the cut-out seam.
-                layer(4,(palette.slot<<8)|255u);
+                const int ring=s.beta?beta_rings[s.weapon_theme][2]:-1;
+                if(ring<=0)layer(4,(palette.slot<<8)|255u);
+                else for(int i=0;i<24;++i){
+                    const float x=(269.f+129.8f*(i%4))*512.f/1649.f,y=(124.f+104.9f*(i/4))*448.f/928.f;
+                    p.quad(ring,nx(x),y,nx(x+116.f*512.f/1649.f),y+94.f*448.f/928.f);
+                }
                 if(!s.weapons_underlay){
                     // Apply margin tint per cell; never draw it over the active
                     // cursor. The mask excludes native icon/XP content.
@@ -4733,9 +4787,11 @@ void draw(void*,const openrac_overlay* o) {
             constexpr float uv[]={0,0,1,0,0,1,1,1};
             const auto& palette=weapon_palettes[s.weapon_theme];
             // Controller: its shadow ink is the solid title plate (dev.104).
-            const uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
+            uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
                                      (palette.classic_edge<<8)|255u,(palette.light<<8)|255u,
                                      (palette.classic_fill<<8)|(s.view==View::help_controller||s.view==View::help_monsterpedia||specials_view(s.view)?255u:(s.weapon_fill&255u)/3)};
+            if(s.beta){const auto beta=beta_inks(s.weapon_theme);
+                colors[0]=(beta.panel&~255u)|(s.weapon_fill&255u);colors[1]=beta.trim;colors[2]=beta.light;colors[3]=beta.shadow;}
             for(unsigned i:equipment_layers)if(i<count&&!(i==0&&s.view==View::shell_save))o->image_quad(o->context,images[i],xy,uv,colors[i]);
             // Save and Load: one slot frame, drawn once a slot; the chosen
             // slot's near white, as the equipped slot's elsewhere (edge and
@@ -4759,6 +4815,7 @@ void draw(void*,const openrac_overlay* o) {
                 constexpr float half_w=18.f,half_h=22.7f;
                 const float l=nx(mark.x-half_w),r=nx(mark.x+half_w),t=mark.y-half_h,b=mark.y+half_h;
                 if(l<0||r>512||t<0||b>448)continue;
+                if(s.beta&&p.quad(beta_rings[s.weapon_theme][mark.equipped?1:0],l,t,r,b))continue;
                 const float q[]={l,t,r,t,l,b,r,b};
                 o->image_quad(o->context,native_ring_image,q,uv,mark.equipped?0xF3F3F4FFu:(palette.slot<<8)|255u);
             }
@@ -4773,10 +4830,29 @@ void draw(void*,const openrac_overlay* o) {
                 }
             }
         }
+        // Beta marks a chosen row as its own rows do: a bright face, dark text.
+        const auto page_inks=beta_inks(s.weapon_theme);
+        const uint32_t beta_dark=menu_colour(0x143849FF,s.weapon_theme);
+        const auto bright_bar=[&](float l,float r,float cy,float half){
+            const float x=nx(l),w=nx(r)-x;
+            p.chamfer(x,cy-half,w,2*half,4,page_inks.trim);
+            p.chamfer(x+1.2f,cy-half+1.2f,w-2.4f,2*half-2.4f,3,page_inks.light);
+        };
         if(editor){
+            const float popup_left=s.view==View::special_cheats?specials_shell::cheats_left:s.view==View::special_random?specials_shell::random_left:0.f;
+            float barred=-1;
             for(const auto& t:s.editor_texts){
                 uint32_t ink=(t.ink&0xFF)==1?((weapon_palettes[s.weapon_theme].light<<8)|255u):(t.ink&0xFF)==2?0x8A8A8AFFu:white;
                 if(t.ink>>8)ink=(ink&~0xFFu)|(uint32_t(t.ink>>8)&0xFFu);
+                if(s.beta&&popup_left>0&&(t.ink&0xFF)==1){
+                    if(t.y!=barred){barred=t.y;
+                        const float right=s.view==View::special_random?452.f:752.f-popup_left;
+                        bright_bar(help_shell::overlay_x(popup_left+16.f),help_shell::overlay_x(right),t.y,10.f);}
+                    ink=beta_dark;
+                }else if(s.beta&&specials_list_view(s.view)&&t.ink>>8&&
+                         t.y>beta_shell::lane_top/1.5f&&t.y<beta_shell::lane_bottom/1.5f)
+                    // On the bright lane: full strength, softer if not earned.
+                    ink=s.view==View::special_skill_points&&!(t.ink&0xFF)?menu_colour(0x4A6272FF,s.weapon_theme):beta_dark;
                 if(t.kind==editor_prompt_equip||t.kind==editor_prompt_exit)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,ink,t.kind==editor_prompt_exit,(bar_view(s.view)||(specials_view(s.view)&&t.kind==editor_prompt_equip))?t.text:std::string());
                 else if(t.kind==3)p.equipment_label(nx(t.x)+p.width(t.text,t.size)*.5f,t.y,t.size,ink,t.text);
                 else if(t.kind==4)p.equipment_label(nx(t.x)-p.width(t.text,t.size)*.5f,t.y,t.size,ink,t.text);
@@ -4830,6 +4906,11 @@ void draw(void*,const openrac_overlay* o) {
                     const uint32_t ink=r.state==1?chosen:r.state==2?0x707070FFu:r.state==3?((palette.light<<8)|0x80u):normal;
                     int colour=0;
                     const float w=p.game_line_width(r.text,list.size);
+                    if(s.beta&&(r.state&1)&&r.y-10.5f>=list.top&&r.y+10.5f<=list.bottom){
+                        bright_bar(list.x-72.f,list.x+72.f,r.y,10.5f);
+                        p.game_line(nx(list.x)-w*.5f,r.y-list.size*.5f,list.size,plain,r.state==1?beta_dark:menu_colour(0x4A6272FF,s.weapon_theme),colour,r.text,list.top,list.bottom);
+                        continue;
+                    }
                     p.game_line(nx(list.x)-w*.5f,r.y-list.size*.5f,list.size,plain,ink,colour,r.text,list.top,list.bottom);
                 }
             }
@@ -4925,6 +5006,35 @@ void draw(void*,const openrac_overlay* o) {
         p.equipment_right(px(410),362,14,white,OPENRAC_UI_TRIANGLE " Exit");
         return;
     }
+    if(s.view==View::options && s.beta && !s.icon_draws.empty() && s.icon_draws.size()==s.rows.size()) {
+        // Help and Specials in Beta: its Options layout with fewer, taller
+        // rows and the game's icon of each row in a box beside it.
+        const float lx=px(76),lw=pw(200),rx=px(284),rw=pw(152);
+        p.panel(px(138),29,pw(236),39);p.equipment_label(256,48.5f,16,white,s.title);
+        p.panel(lx,78,lw,310);p.panel(rx,78,rw,310);
+        const int n=static_cast<int>(s.rows.size());
+        const float step=beta_tab_step(n),h=step-6.f;
+        const float bw=pw(32),bx=lx+lw-pw(9)-bw,row_w=bx-pw(3)-(lx+pw(8));
+        for(int i=0;i<n;++i){
+            const bool chosen=i==s.cursor;const float y=beta_tab_top+step*i;
+            p.beta_row(lx+pw(8),y,row_w,h,chosen);
+            p.equipment_label(lx+pw(8)+row_w*.5f,y+h*.44f,14,chosen?0x143849FF:white,s.rows[i].label);
+            p.chamfer(bx,y,bw,h,4,chosen?0x91E1F9FF:0x659BB2FF);
+            p.chamfer(bx+1.5f,y+1.8f,bw-3.f,h-3.6f,3,0x072D40FF);
+            const auto& d=s.icon_draws[size_t(i)];
+            const float ih=h*.8f,iw=ih*512.f/(448.f*aspect),cx=bx+bw*.5f,cy=y+h*.5f;
+            std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);
+            if(d.slot>=0&&d.slot<icon_slots&&hd_weapon_images[d.slot]>0&&hd_weapon_ids[d.slot]==d.icon&&hd_icon_frames[d.slot]==d.frame)
+                p.quad(hd_weapon_images[d.slot],cx-iw*.5f,cy-ih*.5f,cx+iw*.5f,cy+ih*.5f,d.tint);
+        }
+        const auto& chosen=s.rows[std::clamp(s.cursor,0,n-1)];
+        p.chamfer(rx+pw(8),90,rw-pw(16),40,4,0x659BB2FF);p.chamfer(rx+pw(10),92,rw-pw(20),36,3,0x072D40FF);
+        p.text(rx+pw(15),103,13,white,chosen.label,rw-pw(30));
+        std::string rest=chosen.full_label;float y=144;
+        while(!rest.empty()&&y<368){size_t k=rest.size();while(k>1&&p.width(rest.substr(0,k),12)>rw-pw(28))--k;if(k<rest.size()){auto space=rest.rfind(' ',k);if(space!=std::string::npos&&space>0)k=space;}p.text(rx+pw(14),y,12,pale,rest.substr(0,k),rw-pw(26));rest.erase(0,k);while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);y+=16;}
+        p.panel(px(76),396,pw(360),32);p.text(px(88),406,11,white,OPENRAC_UI_CROSS " Select",pw(160));p.text(px(424),406,11,white,OPENRAC_UI_TRIANGLE " Back",pw(160),true);
+        return;
+    }
     if(s.view==View::options && !s.rows.empty()) {
         const bool stock=s.native_layout;
         const float lx=px(stock?80:76),lw=pw(stock?188:200),rx=px(stock?268:284),rw=pw(stock?154:152);
@@ -4975,9 +5085,11 @@ void draw(void*,const openrac_overlay* o) {
         p.text(lx+pw(8),99,10,pale,"MENU",lw-pw(16));
         for(size_t i=0;i<s.rows.size();++i) {
             const bool chosen=static_cast<int>(i)==s.cursor;const float y=121+29.f*i;
-            if(!p.skin(chosen?menu_art[p.theme].selected:menu_art[p.theme].row,lx+pw(6),y,lw-pw(12),25,true))
+            if(s.beta)p.beta_row(lx+pw(6),y,lw-pw(12),25,chosen);
+            else if(!p.skin(chosen?menu_art[p.theme].selected:menu_art[p.theme].row,lx+pw(6),y,lw-pw(12),25,true))
                 p.chamfer(lx+pw(6),y,lw-pw(12),25,3,chosen?0x245B76FF:0x0A3349FF);
-            p.text(lx+pw(12),y+6,12,chosen?white:pale,s.rows[i].label,lw-pw(24));
+            if(s.beta)p.text(lx+pw(30),y+4,12,chosen?0x143849FF:pale,s.rows[i].label,lw-pw(58));
+            else p.text(lx+pw(12),y+6,12,chosen?white:pale,s.rows[i].label,lw-pw(24));
         }
         const int k=std::clamp(s.cursor,0,5);
         p.chamfer(rx+pw(7),98,rw-pw(14),45,4,0x24547AFF);
@@ -5117,13 +5229,9 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     log(OPENRAC_LOG_INFO,"Native+ probe registration: frame="+std::to_string(frame_registered)+" overlay="+std::to_string(overlay_registered));
     if(!overlay_registered) log(OPENRAC_LOG_WARN,"Custom renderer unavailable; using native page");
     if(overlay_registered) {
-        create_gadget_images();
+        read_pause_theme();ensure_equipment_art();
+        native_ring_image=make_native_ring();
         chamfer_image=make_chamfer_image();
-        if(api->overlay_image_create){
-            const auto items=items_shell::artwork(),quick_select=quick_select_shell::artwork();
-            upload_equipment_images(items,items_images);
-            upload_equipment_images(quick_select,quick_select_images);
-        }
         const auto native_mask=pause_row::artwork();
         for(size_t i=0;i<menu_art.size();++i){
             auto& art=menu_art[i];
@@ -5138,7 +5246,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
         {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();}
         reset_hd_grid();hd_weapon_icons=false;
         log(OPENRAC_LOG_INFO,std::string("Native+ runtime weapon icons: gameplay preload; persistent mask cache; Glawks Adaptive v3 default; filled; PLKSR ")+(plksr_available()?"built in (worker thread)":"not built in; xBRZ Detail")+"; xBRZ/native fallback");
-        create_classic_images();log(OPENRAC_LOG_INFO,std::string("Native+ Classic weapon masks: ")+(classic_ready()?"ready":"unavailable; native fallback"));
+        log(OPENRAC_LOG_INFO,std::string("Native+ Classic weapon masks: ")+(classic_ready()?"ready":"unavailable; native fallback"));
         font_images[0]=create_font(npfonts::oxanium);font_images[1]=create_font(npfonts::rajdhani);
         log(OPENRAC_LOG_INFO,"Native+ font textures: Oxanium="+std::to_string(font_images[0])+" Rajdhani="+std::to_string(font_images[1])+" (negative = Pixel fallback)");
     }
@@ -5181,17 +5289,13 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
 OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(!api||!self)return;
     restore_options();restore_panels();
-    if(api->overlay_image_destroy){for(int image:{font_images[0],font_images[1]})if(image>0)api->overlay_image_destroy(self,image);for(int image:classic_images)if(image>0)api->overlay_image_destroy(self,image);}
+    if(api->overlay_image_destroy){for(int image:{font_images[0],font_images[1]})if(image>0)api->overlay_image_destroy(self,image);}
     {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();plksr_net.reset();}
     reset_hd_grid();hd_weapon_icons=false;
-    for(auto& image:quick_select_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
-    for(auto& image:items_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
-    help_page_images_view=View::list;for(auto* images:{&help_page_images})for(auto& image:*images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
-    for(auto& image:gadget_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
+    release_equipment_art();
     if(native_ring_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,native_ring_image);
     if(chamfer_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,chamfer_image);
     native_ring_image=chamfer_image=-1;
-    std::fill(std::begin(classic_images),std::end(classic_images),-1);
     for(auto& art:default_art){
         for(int image:{art.banner,art.row[0],art.row[1],art.box[0],art.box[1],art.tab,art.skin})
             if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);

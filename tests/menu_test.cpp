@@ -55,6 +55,40 @@ int main(){
   // The popups' notch above the prompt box is filled.
   assert(specials_shell::popup(specials_shell::cheats_left).at(384,490)==classic_weapons::panel);
   assert(help_shell::help_controller().at(384,486)==classic_weapons::panel);}
+ // Beta's own page windows (dev.119): the game's icons, pictures, bars and
+ // rows stay clear exactly where they do on Default, and no more of the
+ // game's art shows round the outside than a sliver at a long cut.
+ {using classic_weapons::Mask;using classic_weapons::clear;
+  const std::pair<Mask,Mask> pages[]={
+   {classic_weapons::shell(),beta_shell::weapons()},{gadget_shell::artwork(),beta_shell::gadgets()},
+   {items_shell::artwork(),beta_shell::items()},{quick_select_shell::artwork(),beta_shell::quick_select()},
+   {help_shell::items_help(),beta_shell::items_help()},{help_shell::help_log(),beta_shell::help_log()},
+   {help_shell::help_moves(),beta_shell::help_moves()},{help_shell::help_controller(),beta_shell::help_controller()},
+   {help_shell::help_ship(),beta_shell::help_ship()},{help_shell::help_monsterpedia(),beta_shell::help_monsterpedia()},
+   {specials_shell::popup(specials_shell::cheats_left),beta_shell::popup(specials_shell::cheats_left)},
+   {specials_shell::popup(specials_shell::random_left,true),beta_shell::popup(specials_shell::random_left,true)},
+   {specials_shell::preview(true),beta_shell::preview(true)},{specials_shell::preview(false),beta_shell::preview(false)}};
+  for(const auto& pair:pages){
+   const Mask& plain=pair.first;const Mask& beta=pair.second;
+   assert(plain.w==beta.w&&plain.h==beta.h);
+   const int W=plain.w,H=plain.h;
+   std::vector<uint8_t> outside(size_t(W)*H,0);std::vector<int> todo;
+   const auto visit=[&](int x,int y){if(x<0||y<0||x>=W||y>=H||outside[size_t(y)*W+x]||plain.at(x,y)!=clear)return;outside[size_t(y)*W+x]=1;todo.push_back(y*W+x);};
+   for(int x=0;x<W;++x){visit(x,0);visit(x,H-1);}
+   for(int y=0;y<H;++y){visit(0,y);visit(W-1,y);}
+   while(!todo.empty()){const int i=todo.back();todo.pop_back();visit(i%W+1,i/W);visit(i%W-1,i/W);visit(i%W,i/W+1);visit(i%W,i/W-1);}
+   int uncovered=0;
+   for(int y=0;y<H;++y)for(int x=0;x<W;++x){
+    if(plain.at(x,y)==clear&&!outside[size_t(y)*W+x])assert(beta.at(x,y)==clear);
+    uncovered+=plain.at(x,y)!=clear&&beta.at(x,y)==clear;}
+   assert(uncovered<W*H/300);
+  }
+  // Keyboard and mouse, Video, Save, Load: the rows, slots, picture and card.
+  const auto bars=beta_shell::submenu(),save=beta_shell::save();
+  assert(bars.at(382,300)==clear&&bars.at(382,102)==clear&&bars.at(382,540)==clear);
+  assert(save.at(140,122)==clear&&save.at(486,260)==clear&&save.at(486,374)==clear&&save.at(400,540)==clear&&save.at(610,540)==clear);
+  // Slots keep Default's clear centre; Weapons' also leaves the XP bar.
+  assert(beta_shell::slot(false).at(116,94)==clear&&beta_shell::slot(true).at(116,170)==clear);}
  // Panels use one opacity, so the fill has no step inside the frame.
  {openrac_overlay so{};so.size=sizeof so;so.image_quad=[](void*,int,const float*,const float*,uint32_t c){skin_tints.push_back(c);};
   Paint sp{&so};sp.transparent=true;assert(sp.skin(1,10,10,100,100)&&skin_tints.size()==9);
@@ -1793,6 +1827,17 @@ int main(){
      assert(ensure_runtime_icon(st,5,30,id,why,deferred)&&deferred==0&&why.find("disk hit")!=std::string::npos&&!plksr_job);
  }
  #endif
+ // Beta themes Help and Specials too, in Classic as well; Default with
+ // Classic and Native+ leave them to the game. Its windows replace the
+ // others when the theme changes, once.
+ pause_theme=PauseTheme::beta;weapon_theme_index=0;assert(themed_pages()&&!coloured_default());
+ ensure_equipment_art();assert(equipment_art_beta&&classic_ready()&&beta_rings[4][2]>0);
+ {const int before=next_image;ensure_equipment_art();assert(next_image==before);}
+ for(int n:{6,7})for(int i=0;i<n;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.4f;in.pointer_y=(beta_tab_top+beta_tab_step(n)*i+10)/448.f;
+     assert(pointer_row(in,View::options,true,n,0,true)==i);}
+ pause_theme=PauseTheme::native_plus;assert(!themed_pages());
+ ensure_equipment_art();assert(!equipment_art_beta&&beta_rings[4][2]<=0&&gadget_images[0]>0);
+ pause_theme=PauseTheme::original;assert(!themed_pages());weapon_theme_index=2;assert(themed_pages());
  openrac_mod_unload();
  munmap(ram,0x100000000ULL);
  std::cout<<"Mock menu integration tests passed\n";

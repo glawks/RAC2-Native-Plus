@@ -19,19 +19,20 @@ struct Mask {
     // The ink at the centre of texture pixel (x, y).
     uint8_t at(int x,int y) const {return ink[(size_t(y)*samples+samples/2)*w*samples+size_t(x)*samples+samples/2];}
 };
-inline void polygon_on(Mask& mask,int w,int h,Poly pts,Ink ink){
+inline void polygon_on(Mask& mask,int w,int h,const Point* first,const Point* last,Ink ink){
     // Scanline rasterisation on the sample grid. Later polygons replace
     // earlier ones, so every sample belongs to one ink.
     const int sw=w*samples,sh=h*samples;
     for(int y=0;y<sh;++y){
         const float sy=(y+.5f)/samples;
         float hits[32];int n=0;
-        auto a=*(pts.end()-1);
-        for(auto b:pts){if((a.y>sy)!=(b.y>sy)&&n<32)hits[n++]=a.x+(sy-a.y)*(b.x-a.x)/(b.y-a.y);a=b;}
+        auto a=*(last-1);
+        for(const Point* at=first;at!=last;++at){const auto b=*at;if((a.y>sy)!=(b.y>sy)&&n<32)hits[n++]=a.x+(sy-a.y)*(b.x-a.x)/(b.y-a.y);a=b;}
         std::sort(hits,hits+n);
         for(int i=0;i+1<n;i+=2){int l=std::clamp(int(std::ceil(hits[i]*samples-.5f)),0,sw),r=std::clamp(int(std::ceil(hits[i+1]*samples-.5f)),0,sw);std::fill(mask.ink.begin()+size_t(y)*sw+l,mask.ink.begin()+size_t(y)*sw+r,uint8_t(ink));}
     }
 }
+inline void polygon_on(Mask& mask,int w,int h,Poly pts,Ink ink){polygon_on(mask,w,h,pts.begin(),pts.end(),ink);}
 inline void polygon(Mask& mask,Poly pts,Ink ink){polygon_on(mask,width,height,pts,ink);}
 inline void octagon(Mask& m,float l,float t,float r,float b,float cut,Ink ink){polygon(m,{{l+cut,t},{r-cut,t},{r,t+cut},{r,b-cut},{r-cut,b},{l+cut,b},{l,b-cut},{l,t+cut}},ink);}
 // Classic cells have a distinct lower XP tab, not a simple octagon.
