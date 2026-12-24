@@ -1202,7 +1202,7 @@ int main(){
      assert(at("func_002D3400")&&at("func_L00_0034C8E8"));
      put(hp+0xec,hw);put(hw,at("func_002D3400"));put(hw+4,at("func_L00_0034C8E8"));put(hw+0x10,1);
      put(hp+0xec+4,hl);put(hl,at("func_002D35B8"));put(hl+4,at("func_002CC6B0"));put(hl+0x10,1);
-     put(hl+0x18,uint32_t(-60));put(hl+0x1c,190);put(hl+0x20,200);put(hl+0x24,100);put(hl+0x30,4);put(hl+0x34,0x3200);
+     put(hl+0x18,16);put(hl+0x1c,uint32_t(-70));put(hl+0x20,142);put(hl+0x24,270);put(hl+0x30,4);put(hl+0x34,0x3200);
      put(hp+0xec+8*4,hv);put(hv,at("func_002DA328"));put(hv+4,at("func_002DA9A8"));put(hv+0x10,9);
      put(ho+0x290,1);put(ho+0x294,0);
      std::strcpy(reinterpret_cast<char*>(ram+ho+0x120),"Weapons Help");
@@ -1330,7 +1330,7 @@ int main(){
      constexpr uint32_t mp=0x00548000,mw=0x00549000,ml=0x00549100,mi=0x00549200,mv=0x00549300;
      put(mp+0xec+4,mw);put(mw,0);put(mw+4,at("func_002D4E48"));put(mw+0x10,1);
      put(mp+0xec+8,ml);put(ml,at("func_002D4FF0"));put(ml+4,at("func_002CC6B0"));put(ml+0x10,1);
-     put(ml+0x18,uint32_t(-60));put(ml+0x1c,200);put(ml+0x20,200);put(ml+0x24,100);put(ml+0x30,4);put(ml+0x34,0x3113);
+     put(ml+0x18,163);put(ml+0x1c,163);put(ml+0x20,210);put(ml+0x24,128);put(ml+0x30,20);put(ml+0x34,0x3113);
      put(mp+0xec+12,mi);for(uint32_t f=0;f<0x48;f+=4)put(mi+f,get(li+f));put(mi+0x40,0);put(mi+0x44,0);put(mi+0x18,uint32_t(-35));put(mi+0x1c,65);put(mi+0x20,270);
      put(mp+0xec+16,mv);put(mv,at("func_002DA328"));put(mv+4,at("func_002DA9A8"));put(mv+0x10,9);
      put(0x001AA450u+2*4,1);
@@ -1370,7 +1370,7 @@ int main(){
      constexpr uint32_t sp=0x0054C000,sw=0x0054D000,sl=0x0054D100;
      put(sp+0xec,sw);put(sw,at("func_002D36A0"));put(sw+4,at("func_002D3FA0"));put(sw+0x10,1);
      put(sp+0xec+4,sl);put(sl,at("func_002CC490"));put(sl+4,at("func_002CC6B0"));put(sl+0x10,1);
-     put(sl+0x18,uint32_t(-100));put(sl+0x1c,250);put(sl+0x20,300);put(sl+0x24,60);put(sl+0x30,4);put(sl+0x34,0x3113);
+     put(sl+0x18,uint32_t(-140));put(sl+0x1c,201);put(sl+0x20,400);put(sl+0x24,70);put(sl+0x30,4);put(sl+0x34,0x3113);
      put(0x001AA450u+1*4,1);
      put(state_addr+0x14,sp);frame_cb(nullptr);
      assert(get(rs+0x40+12)==float_bits(1.f)&&get(rs+0x80+12)==float_bits(0.f)&&get(rs+0xC0+12)==float_bits(0.f));

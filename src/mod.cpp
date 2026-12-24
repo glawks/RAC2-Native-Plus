@@ -50,7 +50,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.120";
+constexpr char version[] = "0.1.0-dev.121";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -5052,7 +5052,7 @@ void draw(void*,const openrac_overlay* o) {
             else if(!p.skin(chosen?menu_art[p.theme].selected:menu_art[p.theme].row,lx+pw(6),y,lw-pw(12),step-2,true))
                 p.chamfer(lx+pw(6),y,lw-pw(12),step-2,3,chosen?0x245B76FF:0x0A3349FF);
             if(stock)p.equipment_label(lx+lw/2,y+(step-2)/2,14,chosen?white:pale,s.rows[i].label);
-            else p.text(lx+pw(s.beta?33:12),y+4,std::min(13.f,step-7),s.beta&&chosen?0x143849FF:chosen?white:pale,s.rows[i].label,lw-pw(s.beta?66:24));
+            else p.text(lx+pw(s.beta?33:12),y+(s.beta?3:4),std::min(13.f,step-7),s.beta&&chosen?0x143849FF:chosen?white:pale,s.rows[i].label,lw-pw(s.beta?66:24));
         }
         if(!stock&&static_cast<int>(s.rows.size())>visible_rows)p.text(lx+lw-pw(10),89,9,pale,std::to_string(first+1)+"-"+std::to_string(end)+" / "+std::to_string(s.rows.size()),pw(85),true);
         const auto& chosen=s.rows[std::clamp(s.cursor,0,static_cast<int>(s.rows.size())-1)];
@@ -5182,8 +5182,10 @@ void draw(void*,const openrac_overlay* o) {
             const float valueSpace=inner*0.40f-10;
             const auto ink=s.beta&&selected?0x143849FF:selected?white:pale;
             const float inset=s.beta?inner*.15f:6.f;
-            p.text(left+inset,y+(step-2-h)/2,h,ink,label,labelSpace-(inset-6));
-            if(!val.empty())p.text(right-inset,y+(step-2-h)/2,h,s.beta?ink:white,val,valueSpace-(inset-6),true);
+            // Beta's bar has a notch along its bottom: its middle is higher.
+            const float text_y=y+(step-2-h)/2-(s.beta?(step-2)*.09f:0.f);
+            p.text(left+inset,text_y,h,ink,label,labelSpace-(inset-6));
+            if(!val.empty())p.text(right-inset,text_y,h,s.beta?ink:white,val,valueSpace-(inset-6),true);
         }
     }
     p.panel(px(footX),307,pw(footW),96);
