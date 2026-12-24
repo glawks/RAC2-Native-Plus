@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.128 The last blue parts of Save, Load and Specials
+
+- glawks's dev.127 captures (Custom orange): the pages take the theme now, but the overwrite question was still wholly the game's, "Saving/Loading Data" and the list scroll boxes were blue, and Save's windows showed two shades. The overwrite question's slot list has no update function, so shell_page() did not know it; it now goes by the question box (002DBB78/002DBC10).
+- Windows in a fixed native colour are closed by an opaque fill over the opening (Snapshot::fills), and Native+ draws what was in them: the question with its Yes/No buttons, the message, the place name, the scroll arrows. A Save window whose text cannot be read stays open. The memory card is cropped to its outline, without its blue square.
+- An empty picture window (locked short cut or movie, skill point not earned) gets the theme's fill; a picture is never covered. The rule under the Specials title no longer pokes through the frame's corner.
+- Tested: UBSan mock (question, message, names, unreadable texts, picture on and off), real-SDK clang check, Default and Beta rendered over the captures. glawks to check in game: overwrite (Yes and No), save and load messages, place names per slot, Skill Points and Short Cuts while scrolling. The slots' own text and the "MODS" label stay in the game's font.
+
 ## 2026-12-24 — 0.1.0-dev.127 Skill Points, Cheats, Save and Load get the theme
 
 - glawks's dev.126 log and captures (Default, Custom colour): these four pages opened in the game's own frame. The log also shows Keyboard and mouse and Video refused for the same reason as Save and Load.
@@ -27,10 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks asked for one angled design on every page. The Native+ pause theme still had its own small boxes, and left Help, Specials, their sub-pages, Keyboard and mouse, Video, Save and Load to the game. It now uses Default's frames, pointed rows and page windows everywhere, in Classic too (themed_pages()).
 - It keeps its own pause list, its scrolling Options list with the extra Native+ entry, and a Select/Back bar along the bottom (plus_footer). Help and Specials show the game's icons beside the rows. Camera, Sound, Controller, HelpDesk and Subtitles use the game's wording and row positions, as in Default; pointer_row follows. Custom's frames are made for it as well.
 - Tested: UBSan mock (mouse rows on Help, Specials, Options and submenus), real-SDK clang check, every page rendered in Classic and Violet, the pause list and four pages in Custom. Default and Beta renders match dev.123 pixel for pixel. glawks to check with the Native+ theme: Help, Specials, Save and Load open and close cleanly (Classic first), the mouse on every list, and switching between the three themes in game.
-
-## 2026-12-24 — 0.1.0-dev.123 One frame design across the Default theme
-
-- glawks asked for a last look at Default: every page should share the first pause menu's angled design. Renders of all pages showed three kinds of pop-up frame, see-through square panels on Options, plain boxes on the Mods pages, and solid slabs on Movies, Skill Points, Save, Gadgets and Quick Select.
-- classic_weapons.h now has one Frame: twin (outer rim, dark line, inner line, 45-degree cuts) for windows that stand alone, rim and view for windows inside a page. New src/popup_shell.h gives Camera, Sound, Controller, HelpDesk, Subtitles, Keyboard and mouse, Video, Cheats, Random Stuff, First Person Mode and the Controller help page the same banner, body and notched prompt box. Options, Help and Specials panels use the same rim and are as solid as the rest.
-- The Mods pages and the Native+ hub use those frames and pointed rows in Default (any colourway, Custom's art is made for them too). Rows moved a little; pointer_row follows. Frames' dark line is the palette's shadow colour. The Beta and Native+ pause themes are unchanged.
-- Tested: UBSan mock, real-SDK clang check, every page rendered over glawks's captures. glawks to check in game with Default and a colour: the game's old frame showing at a corner or through a panel (Gadgets, Quick Select, Movies, Skill Points, Save), mouse on the Mods and Options rows, and the pictures' edges on the Controller page, Gadgets and Ship Help.

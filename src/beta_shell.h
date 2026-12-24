@@ -317,7 +317,7 @@ inline Mask save(){
     s.fill(bar({{536,775},{1064,775},{1064,1081},{536,1081}}),shadow);
     s.fill(bar({{1064,775},{1404,775},{1404,1079},{1064,1079}}),shadow);
     s.fill(bar({{540,779},{1060,779},{1060,1077},{540,1077}}),clear);
-    s.fill(bar({{1068,779},{1378,779},{1378,1075},{1068,1075}}),clear);
+    s.fill(save_shell::card(8.f),trim);s.fill(save_shell::card(),clear);
     // The first slot's frame alone in the panel ink, as save_shell::save().
     s.fill(bar({{42,128},{78,91},{487,91},{487,328},{50,328},{42,320}}),panel);
     s.fill(bar({{50,131},{82,100},{473,100},{473,319},{82,319},{50,288}}),clear);

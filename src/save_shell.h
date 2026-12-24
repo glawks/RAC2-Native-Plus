@@ -34,6 +34,12 @@ inline classic_weapons::Mask submenu(){
 constexpr float slot_step=247.7f;
 constexpr float slot_step_overlay=slot_step*448.f/1152.f;
 constexpr float slot_image_bottom=332.f/1152.f; // of the picture's height
+// The memory card's outline in the game's picture of it. The picture's blue
+// square round the card stays covered (dev.128).
+inline classic_weapons::Shape card(float grow=0){
+    const float l=1124-grow,t=798-grow,r=1323+grow,b=1053+grow,c=6;
+    return bar({{l+c,t},{r-c,t},{r,t+c},{r,b-c},{r-c,b},{l+c,b},{l,b-c},{l,t+c}});
+}
 inline classic_weapons::Mask save(){
     using namespace classic_weapons;
     Mask mask(gadget_shell::w,gadget_shell::h);
@@ -54,7 +60,7 @@ inline classic_weapons::Mask save(){
     // Hints and the memory card.
     frame.rim(bar({{505,766},{1376,766},{1412,800},{1412,1085},{505,1085}}),4.5f,shadow);
     shape({{540,779},{1060,779},{1060,1077},{540,1077}},clear);
-    shape({{1068,779},{1378,779},{1378,1075},{1068,1075}},clear);
+    frame.fill(card(8.f),trim);frame.fill(card(),clear);
     // The first slot's frame.
     shape({{42,128},{78,91},{487,91},{487,328},{78,328},{42,291}},panel);
     shape({{50,131},{82,100},{473,100},{473,319},{82,319},{50,288}},clear);

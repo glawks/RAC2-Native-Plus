@@ -116,7 +116,7 @@ int main(){
  a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
  put(game_addr,3);put(state_addr+4,1);put(state_addr+0x14,source_addr);put(source_addr+0xec,widget_a);put(source_addr+0xf0,widget_b);put(widget_a,0x33c590);put(widget_a+4,0x33c738);put(widget_a+0x10,1);put(widget_b,0x33c590);put(widget_b+4,0x33c738);put(widget_b+0x10,2);
  a.log=[](openrac_mod*,int,const char* msg){logs.emplace_back(msg);};a.fail=[](openrac_mod*,const char*){};
- a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE);const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
+ a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE||b==OPENRAC_PAD_CIRCLE);if(b==OPENRAC_PAD_CIRCLE){std::snprintf(out,size,"%s",button_scheme==OPENRAC_BUTTONS_KEYS?"E":button_scheme==OPENRAC_BUTTONS_LETTERS?"B":OPENRAC_UI_CIRCLE);return button_scheme;}const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
  a.setting_int=[](openrac_mod*,const char*k)->int64_t{for(int i=0;i<3;++i)if(!strcmp(k,custom_keys[i]))return custom_pref[i];return !strcmp(k,"weapons_icon_upscaler")?upscaler_pref:!strcmp(k,"weapon_theme_v2")?weapon_theme_pref:!strcmp(k,"weapon_panel_opacity")?weapon_opacity_pref:typeface_pref;};a.setting_set_int=[](openrac_mod*,const char*k,int64_t v){for(int i=0;i<3;++i)if(!strcmp(k,custom_keys[i])){custom_pref[i]=v;++custom_saves;return 0;}if(!strcmp(k,"weapon_theme_v2"))weapon_theme_pref=v;else typeface_pref=v;return 0;};
  a.setting_string=[](openrac_mod*,const char* k){assert(!strcmp(k,"pause_theme"));return theme_pref.c_str();};
  a.setting_set_string=[](openrac_mod*,const char* k,const char* v){assert(!strcmp(k,"pause_theme"));theme_pref=v;return 0;};
@@ -1638,12 +1638,20 @@ int main(){
              put(xw,at("func_002D0FA0"));put(xw+4,at("func_002D1228"));put(0x001ABA28,0);
              help_refused_source=0;frame_cb(nullptr);
              assert(editor_source==xp&&snapshot.view==View::special_short_cuts&&has("Short Cuts")&&has("????",0xFF<<8));
+             // The scroll box is closed and has arrows; the picture window
+             // is closed only while the game shows no picture (dev.128).
+             assert(snapshot.fills.size()==2&&snapshot.scroll_held==0);
+             put(xv+0x44,2);put(0x00138180+0x1C0,0x1000);frame_cb(nullptr);
+             assert(snapshot.fills.size()==1&&snapshot.scroll_held==0x1000);
+             overlay_callback(nullptr,&o);
+             put(0x00138180+0x1C0,0);put(xv+0x58,0xFFFFFFFFu);frame_cb(nullptr);assert(snapshot.fills.size()==2&&snapshot.scroll_held==0);
+             put(xv+0x58,0);put(xv+0x44,0);put(xp+0xec+8,0);frame_cb(nullptr);assert(snapshot.fills.size()==2);put(xp+0xec+8,xv);
              // A bad cursor keeps the page native.
              put(0x001ABA28,9);put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);help_refused_source=0;frame_cb(nullptr);
              assert(!editor_source&&lookup_cb(0x3202)!=int32_t(fake_blank));
              put(0x001ABA28,0);put(0x001ABA04,0);put(0x001AB9FC,0);for(uint32_t i=0;i<5;++i)put(0x001ABA08+4*i,0);
              std::memcpy(ram+0x0026CF18,skill_before.data(),skill_before.size());std::memcpy(ram+0x001ABD00,movies_before.data(),movies_before.size());
-             std::memset(ram+xl,0,0x40);std::memset(ram+xv,0,0x20);
+             std::memset(ram+xl,0,0x40);std::memset(ram+xv,0,0x60);
          }
          std::memcpy(ram+0x001AB9C0,small_before.data(),small_before.size());std::memcpy(ram+0x001ABCD0,tables_before.data(),tables_before.size());
          std::memcpy(ram+0x001A7A40,flags_before.data(),flags_before.size());put(0x001A7908,0);
@@ -1720,13 +1728,62 @@ int main(){
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
              assert(!editor_source&&native(pop,cells+0x100,strings+0xC0)&&get(rs+0x40*9+12)==float_bits(4e-4f));
          }
+         // dev.128: picture, place name, message and the overwrite question.
+         {
+             constexpr uint32_t pic=0x0055A400,place=0x0055A500,ask=0x0055A600,card=0x001393E0,names=0x00258D70,txt=0x00634000,kind_at=0x001F2924;
+             std::vector<uint8_t> card_before(ram+card,ram+card+0x168),names_before(ram+names,ram+names+8*28),pause_before(ram+state_addr+0x130,ram+state_addr+0x168);
+             static const std::pair<int32_t,const char*> said[]={{0x2F14,"EMPTY"},{0xB44,"Planet"},{0x3600,"Oozla"},{0x3601,"Megacorp Outlet"},
+                 {0x2E00,"Loading Data."},{0x2E01,"Saving Data.\x01\x01Please do not remove the Memory Card."},
+                 {0x2DF9,"A save game already exists.\x01\x01""Do you wish to overwrite this?\x01\x11 Yes      \x12 No"},{0x2DFC,"\x13 what"}};
+             for(uint32_t i=0;i<8;++i)std::strcpy(reinterpret_cast<char*>(ram+txt+0x100*i),said[i].second);
+             extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<8;++i)if(said[i].first==id)return int32_t(txt+0x100*i);return 0;};
+             put(save_list,at("func_002DCB58"));
+             put(save_page+0xF4,pic);put(pic,at("func_002DA328"));put(pic+4,at("func_002DA9A8"));put(pic+0x10,1);put(pic+0x34,0x100);put(pic+0x44,2);
+             put(save_page+0xF8,place);put(place,0);put(place+4,at("func_002DC900"));put(place+0x10,1);
+             put(card+8,2);put(card+0x15C,2);put(card+0x164,0xFFFFFFFFu);put(state_addr+0x164,11);
+             put(card+0x30+28*2,2+28);put(names+8*2,0x3600);put(names+8*2+4,0x3601);put(card+0x30+28*1,0xFFFFFFFFu);
+             put(state_addr+0x14,save_page);frame_cb(nullptr);
+             // Listed: title, hint and name windows closed; the picture shows.
+             assert(snapshot.view==View::shell_save&&snapshot.fills.size()==3&&!snapshot.description.on);
+             assert(hint(editor_centre,"Oozla")&&hint(editor_centre,"Megacorp Outlet"));
+             put(names,0x3600);put(names+4,0xFFFFFFFFu);put(card+0x30+28*2,0);frame_cb(nullptr);assert(hint(editor_centre,"Planet Oozla")&&!hint(editor_centre,"Megacorp Outlet"));
+             put(save_list+0x40,1);frame_cb(nullptr);assert(hint(editor_centre,"EMPTY"));
+             // No name can be read: its window stays open for the game's.
+             put(card+0x30+28*1,3);put(names+8*3,0x3700);frame_cb(nullptr);assert(snapshot.fills.size()==2);
+             // Busy: the message replaces picture and name.
+             put(pic+0x44,1);put(card+0x15C,4);put(state_addr+0x138,1);put(state_addr+0x13C,0x2E01);frame_cb(nullptr);
+             assert(snapshot.fills.size()==4&&snapshot.description.on&&snapshot.description.text.rfind("Saving Data.",0)==0&&!hint(editor_centre,"EMPTY"));
+             drawn_text.clear();overlay_callback(nullptr,&o);
+             put(state_addr+0x138,0);frame_cb(nullptr);assert(snapshot.description.text=="Loading Data.");
+             // The card is not ready: an empty window, no text.
+             put(card+8,1);frame_cb(nullptr);assert(snapshot.fills.size()==4&&!snapshot.description.on);put(card+8,2);
+             // A title the font cannot draw stays the game's, in its opening.
+             ram[strings+0xC0]=0x15;frame_cb(nullptr);assert(snapshot.fills.size()==3&&get(pop+0x1D8)==strings+0xC0);ram[strings+0xC0]='S';
+             // The question: no update on the slot list, all bar texts off.
+             put(save_list,0);frame_cb(nullptr);assert(!editor_source);
+             put(save_page+0xF4,ask);put(save_page+0xF8,0);put(ask,at("func_002DBB78"));put(ask+4,at("func_002DBC10"));put(ask+0x10,1);
+             put(pop+0x290,0);put(kind_at,1);
+             frame_cb(nullptr);
+             assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==1&&snapshot.title=="Save Game");
+             assert(snapshot.fills.size()==4&&snapshot.description.on&&snapshot.description.text=="A save game already exists.\x01\x01""Do you wish to overwrite this?");
+             assert(hint(editor_prompt_circle,"Yes")&&hint(editor_prompt_exit,"No")&&!hint(editor_prompt_equip,"Select file")&&hint(editor_centre,"Save Game"));
+             drawn_text.clear();overlay_callback(nullptr,&o);
+             // Another button: the game's own text stays readable.
+             put(kind_at,3);frame_cb(nullptr);assert(snapshot.fills.size()==2&&!snapshot.description.on);
+             put(kind_at,9);frame_cb(nullptr);assert(snapshot.fills.size()==2);
+             put(pop+0x290,1);put(kind_at,0);put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+             assert(!editor_source&&native(pop,cells+0x100,strings+0xC0));
+             std::memcpy(ram+card,card_before.data(),card_before.size());std::memcpy(ram+names,names_before.data(),names_before.size());
+             std::memcpy(ram+state_addr+0x130,pause_before.data(),pause_before.size());
+             put(save_page+0xF4,0);extra_lookup=nullptr;
+         }
          put(save_list,0x00333380);frame_cb(nullptr);assert(!editor_source&&native(pop,cells+0x100,strings+0xC0));
          // The windows' openings: rows, slots, picture, name, memory card.
          {   const auto a=save_shell::submenu(),b=save_shell::save();
              for(int x=100;x<670;x+=10)for(int y=165;y<430;y+=10)assert(a.at(x,y)==classic_weapons::clear);
              for(int x=262;x<710;x+=8)for(int y=184;y<340;y+=6)assert(b.at(x,y)==classic_weapons::clear);
              for(int i=0;i<4;++i)for(int x=45;x<232;x+=8)assert(b.at(x,int((130+247.7f*i)*7/12))==classic_weapons::clear);
-             assert(b.at(610,540)==classic_weapons::clear&&b.at(240,120)==classic_weapons::panel&&a.at(384,152-6)==classic_weapons::trim);}
+             assert(b.at(610,540)==classic_weapons::clear&&b.at(545,540)!=classic_weapons::clear&&b.at(675,540)!=classic_weapons::clear&&b.at(240,120)==classic_weapons::panel&&a.at(384,152-6)==classic_weapons::trim);}
          std::memcpy(ram+gui+0x3CAA8u,gui_before.data(),gui_before.size());
          font_pref=font_before;read_prefs();
          put(opt_list+0x2fc,tab_before);std::memset(ram+save_page,0,0x400);
