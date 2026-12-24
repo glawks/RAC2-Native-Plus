@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.127 Skill Points, Cheats, Save and Load get the theme
+
+- glawks's dev.126 log and captures (Default, Custom colour): these four pages opened in the game's own frame. The log also shows Keyboard and mouse and Video refused for the same reason as Save and Load.
+- Save, Load, Keyboard and mouse, Video: two hint switches of the game's prompt bar (+0x298, +0x29C) are never set and hold 0xCDCDCDCD. The game reads that as on; Native+ took it for a broken bar. It now reads them as the game does.
+- Skill Points and Cheats: the shared text "Skill Points" (0x2E10) could not be read as plain ASCII, and one unreadable text refused the whole page. page_text() now skips such bytes, falls back to the English words, and logs the bytes once ("Native+ page text"). The exact bytes are not known yet.
+- Tested: UBSan mock (unset switches, odd and unreadable texts, a skill point not earned), real-SDK clang check. glawks to check in game: all six pages take the theme and leave cleanly, the slot highlight on Save and Load, the preview and help text on Skill Points, and the "page text" and "menu window" log lines.
+
 ## 2026-12-24 — 0.1.0-dev.126 Works with Custom Weapon Framework's pages
 
 - glawks: Native+ draws weapon icons over the framework's page 2 and its frame covers the page label. Native+ now reads the framework's service (copy of its header in src/openrac-weapons/service.h). On a custom page, page 1's icons are dropped and the framework's own show. Older frameworks are recognised by their borrowed item 33.
@@ -27,9 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - classic_weapons.h now has one Frame: twin (outer rim, dark line, inner line, 45-degree cuts) for windows that stand alone, rim and view for windows inside a page. New src/popup_shell.h gives Camera, Sound, Controller, HelpDesk, Subtitles, Keyboard and mouse, Video, Cheats, Random Stuff, First Person Mode and the Controller help page the same banner, body and notched prompt box. Options, Help and Specials panels use the same rim and are as solid as the rest.
 - The Mods pages and the Native+ hub use those frames and pointed rows in Default (any colourway, Custom's art is made for them too). Rows moved a little; pointer_row follows. Frames' dark line is the palette's shadow colour. The Beta and Native+ pause themes are unchanged.
 - Tested: UBSan mock, real-SDK clang check, every page rendered over glawks's captures. glawks to check in game with Default and a colour: the game's old frame showing at a corner or through a panel (Gadgets, Quick Select, Movies, Skill Points, Save), mouse on the Mods and Options rows, and the pictures' edges on the Controller page, Gadgets and Ship Help.
-
-## 2026-12-24 — 0.1.0-dev.122 Custom RGB colourway
-
-- glawks asked for an RGB colour selector. Menu colourway has a sixth value, Custom: Red, Green and Blue bars appear under it on the Appearance page (Left/Right in steps of 5, hold to repeat, mouse drag), and the launcher has custom_red/green/blue (0 to 255). It works with all three pause themes.
-- The colour is the border colour; custom_palette() derives fill, shadow and icon colours at the depth of the fixed colourways. Colours under luma 125 are brightened. Custom's pictures are made only when it is used and remade when the colour changes (about 20 ms, spaced out during a drag); a drag or hold saves once, on release.
-- Tested: UBSan mock (steps, hold, drag, launcher values, readable palette over the RGB range, 256 picture / 128 MB limits), real-SDK clang check, Appearance and Options rendered in six colours. glawks to check in game: dragging and holding the bars, that the colour is kept after a restart, and Weapons, Gadgets, Items, Quick Select and Help in Custom.

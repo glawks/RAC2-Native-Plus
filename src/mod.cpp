@@ -53,7 +53,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.126";
+constexpr char version[] = "0.1.0-dev.127";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1080,6 +1080,32 @@ bool prompt_matches(uint32_t addr,const char* word){
             return true;
         }raw+=char(c);
     }return false;
+}
+// A short text of a page. The game's font skips or draws bytes outside plain
+// ASCII (8..15 colour, 16..31 button pictures, 128 up accents), so one of them
+// must not send a whole page back to the game's own frame (glawks's dev.126
+// log: "Skill Points", 0x2E10, on Skill Points and Cheats). The bytes are
+// logged once per text; what cannot be read at all falls back to the disc's
+// English words.
+std::string raw_game_text(uint32_t a,size_t cap);
+std::vector<int32_t> odd_texts;
+bool page_text(int32_t id,uint32_t a,std::string& text){
+    if(a&&weapon_text(a,64,text)&&!text.empty())return true;
+    const auto raw=raw_game_text(a,64);
+    text.clear();
+    for(const unsigned char c:raw){
+        if(c<32)continue;
+        const char out=c>126?' ':char(c);
+        if(out!=' '||(!text.empty()&&text.back()!=' '))text+=out;
+    }
+    while(!text.empty()&&text.back()==' ')text.pop_back();
+    if(text.empty())text=id==0x2E10?"Skill Points":id==0x2E28?"That's impossible!":id==0x2F2F?"%d of %d Skill Points":"";
+    if(std::find(odd_texts.begin(),odd_texts.end(),id)==odd_texts.end()){
+        odd_texts.push_back(id);
+        std::string bytes;for(const unsigned char c:raw){char hex[4];std::snprintf(hex,sizeof hex," %02x",unsigned(c));bytes+=hex;}
+        log(OPENRAC_LOG_INFO,"Native+ page text "+std::to_string(id)+" at "+std::to_string(a)+" bytes"+(raw.empty()?" none":bytes)+" drawn as \""+text+"\"");
+    }
+    return !text.empty();
 }
 // The word of a prompt text (dev.113): up to 8 leading bytes (the button
 // glyph and spaces) without letters, then the word itself ("Toggle").
@@ -3320,7 +3346,7 @@ void apply_specials_list(View editor,std::vector<int32_t>& blank,Snapshot& next,
     const auto text_of=[&](int32_t id,std::string& text){
         const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
         if(std::find(blank.begin(),blank.end(),id)==blank.end())blank.push_back(id);
-        return id>0&&id<0xFFFF&&a&&weapon_text(a,64,text)&&!text.empty();
+        return id>0&&id<0xFFFF&&page_text(id,a,text);
     };
     const auto word_of=[&](int32_t id,std::string& word){
         const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
@@ -3404,7 +3430,7 @@ void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next
     const auto text_of=[&](int32_t id,std::string& text){
         const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
         if(std::find(blank.begin(),blank.end(),id)==blank.end())blank.push_back(id);
-        return a&&weapon_text(a,64,text)&&!text.empty();
+        return page_text(id,a,text);
     };
     const auto word_of=[&](int32_t id,std::string& word){
         const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
@@ -3969,7 +3995,10 @@ bool shell_text(uint32_t address,std::string& text,int& button){
 bool apply_shell_bar(View view,uint32_t bar,Snapshot& next,std::string& why){
     openrac_play_status st{};
     if(!blank_text||!status_now(st)||!guest_range(bar,shell_bar_size)||!guest_range(read_word(bar),8)){why="bar not ready";return false;}
-    for(const auto on:{0x290u,0x294u,0x298u,0x29Cu})if(read_word(bar+on)>1){why="bar flag "+std::to_string(on)+"="+std::to_string(read_word(bar+on));return false;}
+    // The hint switches +0x298/+0x29C are not set on every page: they keep the
+    // pool's 0xCDCDCDCD, which the game reads as on (glawks's dev.126 log:
+    // Keyboard and mouse, Video, Save and Load all stayed native for it).
+    for(const auto on:{0x290u,0x294u})if(read_word(bar+on)>1){why="bar flag "+std::to_string(on)+"="+std::to_string(read_word(bar+on));return false;}
     auto& b=shell_bar;
     if(b.bar&&(b.bar!=bar||b.view!=view||b.level!=st.level||b.loads!=st.loads))restore_shell_bar();
     // Sort the sprites by their own colour: dark fills and light rims.
