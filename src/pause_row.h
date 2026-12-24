@@ -7,7 +7,7 @@ constexpr int width=752,height=108;
 // to a single layer so the game scene shows through the centre.
 inline classic_weapons::Mask artwork(){
     using namespace classic_weapons;
-    Mask mask(width*height);
+    Mask mask(width,height);
     const auto layer=[&](Poly points,Ink ink){polygon_on(mask,width,height,points,ink);};
     layer({{0,67},{67,0},{684,0},{752,67},{713,108},{638,108},{631,101},
            {122,101},{115,108},{40,108}},trim);

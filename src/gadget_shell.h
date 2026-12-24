@@ -9,7 +9,7 @@ constexpr int w=768,h=672;
 // Coordinates in the centred 4:3 menu area, traced from the native capture.
 // The shadow mask supplies the translucent fields between the category frames.
 inline Mask artwork(){
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{11.5,57.2},{38.5,26.2},{247,26.2},{291,77},{696,77},{737,124.2},{737,229.8},
            {724.5,245},{724.5,436.3},{681,487.7},{670.5,487.7},{670.5,475.4},{373,475.4},{373,571.7},

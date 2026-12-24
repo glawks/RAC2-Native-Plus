@@ -8,18 +8,28 @@ namespace classic_weapons {
 constexpr int width=1649,height=928;
 struct Point { float x,y; };
 using Poly=std::initializer_list<Point>;
-using Mask=std::vector<uint8_t>;
 enum Ink : uint8_t { clear=0, panel=1, trim=2, light=3, shadow=4 };
+// Ink per sample, `samples` x `samples` of them for each texture pixel, so
+// slanted edges get partial coverage instead of whole-pixel steps (dev.115).
+constexpr int samples=4;
+struct Mask {
+    int w,h;
+    std::vector<uint8_t> ink;
+    Mask(int width_,int height_):w(width_),h(height_),ink(size_t(width_)*samples*height_*samples,uint8_t(clear)){}
+    // The ink at the centre of texture pixel (x, y).
+    uint8_t at(int x,int y) const {return ink[(size_t(y)*samples+samples/2)*w*samples+size_t(x)*samples+samples/2];}
+};
 inline void polygon_on(Mask& mask,int w,int h,Poly pts,Ink ink){
-    // Scanline rasterisation at reference resolution. The host smooths
-    // the texture on display. All layers are mutually exclusive.
-    for(int y=0;y<h;++y){
-        const float sy=y+.5f;
+    // Scanline rasterisation on the sample grid. Later polygons replace
+    // earlier ones, so every sample belongs to one ink.
+    const int sw=w*samples,sh=h*samples;
+    for(int y=0;y<sh;++y){
+        const float sy=(y+.5f)/samples;
         float hits[32];int n=0;
         auto a=*(pts.end()-1);
         for(auto b:pts){if((a.y>sy)!=(b.y>sy)&&n<32)hits[n++]=a.x+(sy-a.y)*(b.x-a.x)/(b.y-a.y);a=b;}
         std::sort(hits,hits+n);
-        for(int i=0;i+1<n;i+=2){int l=std::clamp(int(std::ceil(hits[i]-.5f)),0,w),r=std::clamp(int(std::ceil(hits[i+1]-.5f)),0,w);std::fill(mask.begin()+y*w+l,mask.begin()+y*w+r,ink);}
+        for(int i=0;i+1<n;i+=2){int l=std::clamp(int(std::ceil(hits[i]*samples-.5f)),0,sw),r=std::clamp(int(std::ceil(hits[i+1]*samples-.5f)),0,sw);std::fill(mask.ink.begin()+size_t(y)*sw+l,mask.ink.begin()+size_t(y)*sw+r,uint8_t(ink));}
     }
 }
 inline void polygon(Mask& mask,Poly pts,Ink ink){polygon_on(mask,width,height,pts,ink);}
@@ -35,7 +45,7 @@ inline void xp_opening(Mask& m,float x,float y){
     polygon(m,{{x+19,y+79},{x+98,y+79},{x+98,y+92},{x+19,y+92}},clear);
 }
 inline Mask shell(){
-    Mask m(width*height,clear);
+    Mask m(width,height);
     // Connected left shell and preview; outer blue bevel, dark inset and panel.
     polygon(m,{{225,82},{270,36},{1323,36},{1392,105},{1392,185},{1373,205},{1373,421},{1316,478},{814,478},{792,500},{792,676},{817,700},{785,762},{276,758},{225,713},{225,694},{246,694},{246,133},{225,133}},trim);
     polygon(m,{{235,85},{275,45},{1320,45},{1381,109},{1381,180},{1363,198},{1363,417},{1311,468},{809,468},{781,495},{781,680},{804,703},{766,752},{280,752},{254,728},{254,124},{235,132}},shadow);
@@ -73,7 +83,7 @@ inline Mask shell(){
     return m;
 }
 inline Mask slots(){
-    Mask m(width*height,clear);
+    Mask m(width,height);
     for(int r=0;r<6;++r)for(int c=0;c<4;++c){float x=269.f+129.8f*c,y=124.f+104.9f*r;
         // Separate eight-sided ring, never fill over the native backdrop or icon.
         cell_outline(m,x,y,trim);
@@ -86,7 +96,7 @@ inline Mask slots(){
 // a separate translucent layer; the icon envelope and meter stay clear.
 // The selected slot is omitted at draw time to preserve its animated cursor.
 inline Mask slot_margins(){
-    Mask m(width*height,clear);
+    Mask m(width,height);
     for(int r=0;r<6;++r)for(int c=0;c<4;++c){float x=269.f+129.8f*c,y=124.f+104.9f*r;
         octagon(m,x+6,y+6,x+110,y+78,16,shadow);
         // Conservative content envelope: allow for all icon shapes, filtering,
@@ -96,5 +106,50 @@ inline Mask slot_margins(){
     }
     return m;
 }
-inline std::vector<uint8_t> rgba(const Mask& m,Ink ink){std::vector<uint8_t> out(m.size()*4,255);for(size_t i=0;i<m.size();++i)out[i*4+3]=m[i]==ink?255:0;return out;}
+// Samples of each ink in every texture pixel, 0 to samples * samples.
+using Coverage=std::array<std::vector<uint8_t>,5>;
+inline Coverage coverage(const Mask& m){
+    Coverage out;for(auto& plane:out)plane.assign(size_t(m.w)*m.h,0);
+    const uint8_t* s=m.ink.data();
+    for(int y=0;y<m.h*samples;++y){
+        size_t i=size_t(y/samples)*m.w;
+        for(int x=0;x<m.w;++x,++i)for(int k=0;k<samples;++k)++out[*s++][i];
+    }
+    return out;
+}
+constexpr unsigned bit(Ink ink){return 1u<<ink;}
+// White texture of one ink for a page whose inks are separate tinted images.
+// `over` names the opaque inks drawn after it. Where two inks share a pixel,
+// plain coverage would let the game show through the seam (half over half is
+// only three quarters), so this ink fills all that the inks over it leave,
+// and runs one pixel under them so that smooth sampling stays closed too.
+inline std::vector<uint8_t> rgba(const Coverage& c,int w,int h,Ink ink,unsigned over=0){
+    constexpr int full=samples*samples;
+    const size_t n=size_t(w)*h;
+    std::vector<uint8_t> hidden(n,0),out(n*4,255);
+    for(int k=1;k<5;++k)if(over&(1u<<k))for(size_t i=0;i<n;++i)hidden[i]=uint8_t(hidden[i]+c[k][i]);
+    for(size_t i=0;i<n;++i){const int left=full-hidden[i];out[4*i+3]=left?uint8_t((c[ink][i]*255+left/2)/left):0;}
+    if(over)for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+        const size_t i=size_t(y)*w+x;if(hidden[i]!=full)continue;
+        uint8_t alpha=0;
+        for(int yy=std::max(0,y-1);yy<=std::min(h-1,y+1);++yy)for(int xx=std::max(0,x-1);xx<=std::min(w-1,x+1);++xx){
+            const size_t j=size_t(yy)*w+xx;if(hidden[j]!=full)alpha=std::max(alpha,out[4*j+3]);
+        }
+        out[4*i+3]=alpha;
+    }
+    return out;
+}
+// One finished texture: colours[ink] is 0xRRGGBBAA. Averaged premultiplied,
+// stored as straight RGBA.
+inline std::vector<uint8_t> resolve(const Mask& m,const std::array<uint32_t,5>& colours){
+    const auto c=coverage(m);
+    std::vector<uint8_t> out(size_t(m.w)*m.h*4);
+    for(size_t i=0;i<size_t(m.w)*m.h;++i){
+        unsigned a=0,r=0,g=0,b=0;
+        for(int k=0;k<5;++k){const uint32_t v=colours[k];const unsigned al=(v&255u)*c[k][i];
+            a+=al;r+=(v>>24)*al;g+=((v>>16)&255u)*al;b+=((v>>8)&255u)*al;}
+        if(a){out[4*i]=uint8_t(r/a);out[4*i+1]=uint8_t(g/a);out[4*i+2]=uint8_t(b/a);out[4*i+3]=uint8_t(a/(samples*samples));}
+    }
+    return out;
+}
 }

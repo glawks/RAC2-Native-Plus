@@ -12,7 +12,7 @@ namespace help_shell {
 inline classic_weapons::Mask items_help(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{12,60},{40,29},{310,29},{353,79},{661,79},{665,74},{702,74},{746,120},{746,603},{711,644},{373,644},{365,634},{99,634},{91,642},{69,642},{14,579},{14,498},{24,488},{24,152},{11,139}},trim);
     shape({{19,62},{43,35},{307,35},{350,85},{699,81},{740,123},{740,600},{708,638},{376,638},{368,628},{96,628},{88,636},{72,636},{20,576},{20,500},{30,490},{30,150},{19,137}},panel);
@@ -41,7 +41,7 @@ inline classic_weapons::Mask items_help(){
 inline classic_weapons::Mask help_log(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{13,62},{41,23},{335,23},{375,72},{702,72},{750,117},{750,480},{726,508},{692,564},{394,564},{394,628},{384,639},{58,639},{13,586},{13,576},{26,566},{26,218},{13,206}},trim);
     shape({{19,64},{44,29},{332,29},{372,78},{699,78},{744,120},{744,477},{721,504},{688,558},{388,558},{388,625},{381,633},{61,633},{19,584},{19,579},{32,569},{32,215},{19,203}},panel);
@@ -66,7 +66,7 @@ inline classic_weapons::Mask help_log(){
 inline classic_weapons::Mask help_moves(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{13,62},{41,23},{321,23},{359,72},{706,72},{752,116},{752,603},{725,639},{74,639},{16,573},{16,503},{27,493},{27,152},{13,138}},trim);
     shape({{19,64},{44,29},{318,29},{356,78},{703,78},{746,119},{746,600},{722,633},{77,633},{22,570},{22,506},{33,496},{33,149},{19,135}},panel);
@@ -94,7 +94,7 @@ inline classic_weapons::Mask help_moves(){
 inline classic_weapons::Mask help_controller(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{30,157},{738,157},{761,180},{761,444},{740,467},{28,467},{7,446},{7,180}},trim);
     shape({{34,163},{734,163},{755,184},{755,440},{736,461},{32,461},{13,442},{13,184}},clear);
@@ -113,7 +113,7 @@ inline classic_weapons::Mask help_controller(){
 inline classic_weapons::Mask help_ship(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{12,60},{50,14},{420,14},{446,40},{724,40},{757,74},{757,352},{731,380},{731,524},{750,544},{750,630},{734,648},{42,648},{18,628},{18,548},{38,528},{38,390},{12,364}},trim);
     shape({{18,62},{53,20},{417,20},{443,46},{721,46},{751,77},{751,349},{725,377},{725,527},{744,547},{744,627},{731,642},{45,642},{24,625},{24,551},{44,531},{44,387},{18,361}},panel);
@@ -146,7 +146,7 @@ inline classic_weapons::Mask help_ship(){
 inline classic_weapons::Mask help_monsterpedia(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     // Title and stats column.
     shape({{18,58},{52,22},{436,22},{436,404},{36,404},{18,386}},trim);

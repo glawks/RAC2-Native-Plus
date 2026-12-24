@@ -48,7 +48,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.114";
+constexpr char version[] = "0.1.0-dev.115";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -353,6 +353,7 @@ std::array<int,3> quick_select_images{};
 // Native-art washes: Gadgets, Items, Quick Select.
 // One Native+ slot border, drawn in place of the hidden native slot frame.
 int native_ring_image=-1;
+int chamfer_image=-1; // white cut-corner box, tinted by Paint::chamfer
 uint32_t editor_source=0;
 // Help Log and Moves (dev.100): texts the game still draws but Native+ shows
 // in its own font, blanked by the text hook while that page is current.
@@ -3996,12 +3997,18 @@ void create_classic_images(){
     if(!api->overlay_image_create)return;
     using namespace classic_weapons;
     const auto base=shell(),cells=slots(),margins=slot_margins();
-    for(int i=0;i<6;++i){const auto data=rgba(i==5?margins:i==4?cells:base,i==5?shadow:i==4?trim:Ink(i+1));
+    // Drawn panel, trim, light, shadow; the last three are close to opaque.
+    constexpr unsigned over[]={bit(trim)|bit(light)|bit(shadow),bit(light)|bit(shadow),bit(shadow),0,0,0};
+    const auto base_cover=coverage(base),cell_cover=coverage(cells),margin_cover=coverage(margins);
+    for(int i=0;i<6;++i){const auto data=rgba(i==5?margin_cover:i==4?cell_cover:base_cover,width,height,i==5?shadow:i==4?trim:Ink(i+1),over[i]);
         openrac_overlay_image img{};img.size=sizeof img;img.width=width;img.height=height;img.rgba=data.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
         classic_images[i]=api->overlay_image_create(self,&img);
     }
 }
 template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mask,std::array<int,N>& images);
+// Draw order of a page's panel, trim, light and shadow images (Items and
+// Quick Select have no shadow).
+constexpr unsigned equipment_layers[]={3,0,1,2};
 bool ensure_help_images(View view){
     if(view==help_page_images_view)return std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
     if(!api->overlay_image_create)return false;
@@ -4027,27 +4034,42 @@ bool ensure_help_images(View view){
 }
 template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mask,std::array<int,N>& images){
     using namespace gadget_shell;
+    static_assert(N==3||N==4,"panel, trim, light and, where a page has it, shadow");
+    // Drawn in equipment_layers order: the translucent fills, then the
+    // opaque trim and light over them.
+    constexpr unsigned over[]={bit(trim)|bit(light),bit(light),0,bit(trim)|bit(light)};
+    const auto cover=coverage(mask);
     for(unsigned i=0;i<images.size();++i){
-        const auto pixels=rgba(mask,Ink(i+1));
+        const auto pixels=rgba(cover,w,h,Ink(i+1),over[i]);
         openrac_overlay_image img{};
         img.size=sizeof img;img.width=w;img.height=h;img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
         images[i]=api->overlay_image_create(self,&img);
     }
 }
+int upload_rgba(const std::vector<uint8_t>& pixels,int w,int h);
 // One slot border at twice the Weapons reference size (116x94 px): the
 // same eight-sided outline, with a clear centre so the native icon shows.
 int make_native_ring(){
     if(!api->overlay_image_create)return -1;
     using namespace classic_weapons;
     constexpr int w=232,h=188;
-    Mask mask(size_t(w)*h,clear);
+    Mask mask(w,h);
     polygon_on(mask,w,h,{{38,0},{192,0},{232,38},{232,150},{196,188},{36,188},{0,150},{0,38}},trim);
     polygon_on(mask,w,h,{{42,10},{190,10},{222,42},{222,146},{190,178},{42,178},{10,146},{10,42}},clear);
-    std::vector<uint8_t> pixels(mask.size()*4,255);
-    for(size_t i=0;i<mask.size();++i)pixels[4*i+3]=mask[i]==trim?255:0;
+    const auto pixels=rgba(coverage(mask),w,h,trim);
     openrac_overlay_image img{};
     img.size=sizeof img;img.width=w;img.height=h;img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
     return api->overlay_image_create(self,&img);
+}
+// A white box with cut corners for Paint::chamfer: each cut fills the outer
+// quarter of a side, so the nine-slice renderer can scale it to any size.
+int make_chamfer_image(){
+    if(!api->overlay_image_create)return -1;
+    using namespace classic_weapons;
+    constexpr int side=128;constexpr float s=128.f,c=32.f;
+    Mask mask(side,side);
+    polygon_on(mask,side,side,{{c,0},{s-c,0},{s,c},{s,s-c},{s-c,s},{c,s},{0,s-c},{0,c}},panel);
+    return upload_rgba(rgba(coverage(mask),side,side,panel),side,side);
 }
 void create_gadget_images(){
     if(!api->overlay_image_create)return;
@@ -4136,11 +4158,9 @@ void create_default_art(){
 int make_native_row(const classic_weapons::Mask& mask,int theme,bool selected){
     if(!api->overlay_image_create)return -1;
     const auto& p=weapon_palettes[theme];
-    const uint32_t inks[]={0,(p.fill<<8)|218u,((selected?p.icon:p.edge)<<8)|245u,
+    const std::array<uint32_t,5> inks{0u,(p.fill<<8)|218u,((selected?p.icon:p.edge)<<8)|245u,
                           ((selected?0xF3F3F4u:p.edge)<<8)|230u,(p.shadow<<8)|252u};
-    std::vector<uint8_t> pixels(mask.size()*4);
-    for(size_t i=0;i<mask.size();++i)
-        for(int c=0;c<4;++c)pixels[4*i+c]=uint8_t(inks[mask[i]]>>(24-c*8));
+    const auto pixels=classic_weapons::resolve(mask,inks);
     openrac_overlay_image img{};img.size=sizeof img;img.width=pause_row::width;img.height=pause_row::height;
     img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
     return api->overlay_image_create(self,&img);
@@ -4194,6 +4214,18 @@ struct Paint {
     }
     void rect(float x,float y,float w,float h,uint32_t c) const { if(w>0&&h>0) o->rect(o->context,x,y,w,h,menu_colour(c,theme)); }
     void chamfer(float x,float y,float w,float h,int cut,uint32_t c) const {
+        if(w<=0||h<=0)return;
+        if(chamfer_image>0&&w>2*cut&&h>2*cut&&o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad){
+            const float k=float(cut),xs[]={x,x+k,x+w-k,x+w},ys[]={y,y+k,y+h-k,y+h};
+            constexpr float uv[]={0,.25f,.75f,1};
+            for(int j=0;j<3;++j)for(int i=0;i<3;++i){
+                const float xy[]={xs[i],ys[j],xs[i+1],ys[j],xs[i],ys[j+1],xs[i+1],ys[j+1]};
+                const float tex[]={uv[i],uv[j],uv[i+1],uv[j],uv[i],uv[j+1],uv[i+1],uv[j+1]};
+                o->image_quad(o->context,chamfer_image,xy,tex,menu_colour(c,theme));
+            }
+            return;
+        }
+        // No picture support: stacked one-unit strips.
         rect(x,y+cut,w,h-2*cut,c);
         for(int i=0;i<cut;++i){float inset=float(cut-i);rect(x+inset,y+i,w-2*inset,1,c);rect(x+inset,y+h-i-1,w-2*inset,1,c);}
     }
@@ -4529,7 +4561,7 @@ void draw(void*,const openrac_overlay* o) {
             const uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
                                      (palette.classic_edge<<8)|255u,(palette.light<<8)|255u,
                                      (palette.classic_fill<<8)|(s.view==View::help_controller||s.view==View::help_monsterpedia||specials_view(s.view)?255u:(s.weapon_fill&255u)/3)};
-            for(unsigned i=0;i<count;++i)o->image_quad(o->context,images[i],xy,uv,colors[i]);
+            for(unsigned i:equipment_layers)if(i<count)o->image_quad(o->context,images[i],xy,uv,colors[i]);
             for(const auto& b:s.help_bars)o->rect(o->context,nx(b.x0),b.y0,nx(b.x1)-nx(b.x0),b.y1-b.y0,(palette.light<<8)|255u);
             // Native+ slot borders where the game's slot frames were hidden.
             // Centres come from the game's own grid layout; the selected
@@ -4899,6 +4931,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     if(!overlay_registered) log(OPENRAC_LOG_WARN,"Custom renderer unavailable; using native page");
     if(overlay_registered) {
         create_gadget_images();
+        chamfer_image=make_chamfer_image();
         if(api->overlay_image_create){
             const auto items=items_shell::artwork(),quick_select=quick_select_shell::artwork();
             upload_equipment_images(items,items_images);
@@ -4968,7 +5001,8 @@ OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     help_page_images_view=View::list;for(auto* images:{&help_page_images})for(auto& image:*images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     for(auto& image:gadget_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
     if(native_ring_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,native_ring_image);
-    native_ring_image=-1;
+    if(chamfer_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,chamfer_image);
+    native_ring_image=chamfer_image=-1;
     std::fill(std::begin(classic_images),std::end(classic_images),-1);
     for(auto& art:default_art){
         for(int image:{art.banner,art.row[0],art.row[1],art.box[0],art.box[1],art.tab,art.skin})

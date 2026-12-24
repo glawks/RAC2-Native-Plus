@@ -8,7 +8,7 @@ namespace items_shell {
 inline classic_weapons::Mask artwork(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{11.5,57.8},{39,26.2},{246.5,26.2},{291,77},{693.5,77},{736.5,126},{736.5,210.6},
            {724.5,225.2},{724.5,347.7},{684,393.2},{377,393.2},{361,411.2},{361,637},{44,637},

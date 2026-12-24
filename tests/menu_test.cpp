@@ -750,9 +750,18 @@ int main(){
  for(float test_aspect:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=test_aspect;o.aspect=test_aspect;overlay_callback(nullptr,&o);}aspect=16.f/9.f;o.aspect=aspect;
  weapon_theme_pref=2;weapon_opacity_pref=50;frame_cb(nullptr);assert(snapshot.weapon_edge==0xBA98F2FF&&snapshot.weapon_fill==0x30204780);
  weapon_theme_pref=0;weapon_opacity_pref=91;
+ // dev.115: slanted edges carry partial coverage, and two inks sharing a
+ // pixel leave no gap for the game to show through.
+ {using namespace classic_weapons;Mask m(16,16);polygon_on(m,16,16,{{0,0},{16,0},{16,16},{0,16}},panel);polygon_on(m,16,16,{{0,0},{16,0},{0,16}},trim);
+  const auto c=coverage(m);const auto top=rgba(c,16,16,trim),under=rgba(c,16,16,panel,bit(trim));int partial=0;
+  for(int y=0;y<16;++y)for(int x=0;x<16;++x){const int i=4*(y*16+x)+3;partial+=top[i]>0&&top[i]<255;
+   if(x+y>=15)assert(under[i]==255);if(x+y<13)assert(under[i]==0&&top[i]==255);if(x+y==14)assert(under[i]==255);}
+  assert(partial==16);
+  const auto one=resolve(m,{0u,0x000000FFu,0xFFFFFFFFu,0u,0u});assert(one[4*(15*16)+3]==255&&one[4*(15*16)]>64&&one[4*(15*16)]<192);
+  assert(chamfer_image>0);}
  // Classic reconstruction uses transparent cut-outs, no baked game art.
  assert(classic_ready());
- {using namespace classic_weapons;auto base=shell(),cells=slots(),margins=slot_margins();auto at=[](const Mask& m,int x,int y){return m[(y*height/928)*width+x*width/1649];};
+ {using namespace classic_weapons;auto base=shell(),cells=slots(),margins=slot_margins();auto at=[](const Mask& m,int x,int y){return m.at(x*width/1649,y*height/928);};
   assert(at(base,330,170)==clear&&at(base,1080,220)==clear&&at(base,330,208)==clear);
   assert(at(base,500,70)==panel&&at(base,1100,740)==panel&&at(base,1060,815)==panel);
   assert(at(cells,330,170)==clear&&at(cells,330,125)==trim&&at(cells,330,150)==clear);
@@ -1126,7 +1135,7 @@ int main(){
  overhaul_items=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  const auto items_art=items_shell::artwork();
  for(auto pt:std::initializer_list<classic_weapons::Point>{{64,125},{525,205},{185,460},{620,500},{420,451},{440,588}}){
-     assert(items_art[int(pt.y)*gadget_shell::w+int(pt.x)]==classic_weapons::clear);
+     assert(items_art.at(int(pt.x),int(pt.y))==classic_weapons::clear);
  }
  {
      // Weapons/Gadgets Help (dev.98): the Help tab row page, drawn by the
@@ -1570,7 +1579,7 @@ int main(){
  put(state_addr+0x18,0);overhaul_quick_select=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  const auto quick_art=quick_select_shell::artwork();
  for(int row=0;row<6;++row)for(int col=0;col<4;++col)
-     assert(quick_art[(140+int(77.6f*row))*gadget_shell::w+84+int(80.7f*col)]==classic_weapons::clear);
+     assert(quick_art.at(84+int(80.7f*col),140+int(77.6f*row))==classic_weapons::clear);
  // dev.94: Help (tab 0) and Specials (tab 2) of the shared tab menu redraw
  // like Options, with the game's own row icons upscaled; native until every
  // icon is ready. The left stick gives D-pad pulses in all four directions.

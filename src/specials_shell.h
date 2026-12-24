@@ -15,7 +15,7 @@ namespace specials_shell {
 inline classic_weapons::Mask popup(float left,bool picture=false){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     const float right=768.f-left;
     // Box of rows.
@@ -49,7 +49,7 @@ inline classic_weapons::Mask popup(float left,bool picture=false){
 inline classic_weapons::Mask preview(bool skill){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
-    Mask mask(w*h,clear);
+    Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     shape({{20,61},{52,28},{489,28},{517,62},{722,62},{746,86},{746,606},{715,639},{52,639},{20,605},{20,578},{42,578},{42,442},{20,442}},trim);
     // Title plate.
