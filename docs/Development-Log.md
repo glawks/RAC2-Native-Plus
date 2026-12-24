@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.116 One shade of fill, joins lined up
+
+- glawks: parts of the overlay show two shades of blue and do not line up. Weapons had a dark inset (palette.shadow, 96%) touching the panel fill, ending in a straight line beside the title plate, and a slanted tooth at the header's lower-left corner. The inset is now fill, the footer inset uses the fill colour, and the preview rail, bottom edge and corners follow the outer rim.
+- With the native underlay on, the fill's edges right of and below the grid (x 772..785, y 748..760) are drawn by Native+, where the inset was.
+- Gadgets: same tooth removed, divider under the title in line with the top rim. Weapons/Gadgets Help: sloping top rim. Quick Select: hairlines and a saw-tooth around the gadget box. Ship Help: a corner outside the frame.
+- Tested: UBSan mock (new: panel and shadow inks never touch on Weapons), real-SDK clang check, all pages rendered. glawks to check: those five pages, above all the Weapons grid's right and bottom edges.
+
 ## 2026-12-24 — 0.1.0-dev.115 Smooth diagonal lines
 
 - glawks: diagonal lines are jagged on every overlay menu. Cause: the window masks were hard on/off pixels (768x672, 1649x928 for Weapons) stretched to the screen, and the small cut-corner boxes were stacked one-unit rectangles.
@@ -27,9 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks (dev.111): the game's window still shows faintly through the Native+ panels. Cause: the resident sprites' scale (+12) is about 4e-4 in their own units, and hide_help_sprites refused anything under 0.01, so no sprite was ever hidden (the dev.107 "game frame kept" lines). Any finite scale above 0 is now accepted: Controller 0x8C and Ship Help 0xD2/0xD3 rims are hidden for the first time, and Monsterpedia hides all four of its sprites (0xAE/0xAF fills, 0xB0/0xB1 rims).
 - With the fills gone the native bars would sit over the scene, so Monsterpedia's bar tracks are opaque (shadow ink) and Native+ draws the four bars on them in the theme's light colour, at the game's widths (stat * 2.44 HUD, at most 244, from g_item_menu_table +16).
 - Tested: UBSan mock (all four sprites hidden and restored, small scale accepted, bar widths), real-SDK clang check. glawks to check: nothing of the game's frame behind Monsterpedia, Controller and Ship Help; bars match the stats when paging.
-
-## 2026-12-11 — 0.1.0-dev.111 Monsterpedia bar openings and lower join
-
-- glawks's dev.110 capture: the game's light track rims showed inside the stat bar openings (they sit within the bar's own rect: left x 43-45, right 410.5-414, a band at track top + 12..16 canvas), and its light backdrop showed in the gap under the stats column and the picture.
-- The openings now cover only the bar and its dark track (x 45.5..410.5, top..top+12, tops 125.5/173.5/223.5/272.5 as measured); the trim hides the rims and the bar's bottom 4 units. A trim band (y 396..418) joins the upper windows to the help text box.
-- Tested: UBSan mock, real-SDK clang check, mask previewed over the dev.110 capture. glawks to check: no light blue in or around the bars or under the stats column.

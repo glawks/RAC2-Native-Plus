@@ -764,6 +764,10 @@ int main(){
  {using namespace classic_weapons;auto base=shell(),cells=slots(),margins=slot_margins();auto at=[](const Mask& m,int x,int y){return m.at(x*width/1649,y*height/928);};
   assert(at(base,330,170)==clear&&at(base,1080,220)==clear&&at(base,330,208)==clear);
   assert(at(base,500,70)==panel&&at(base,1100,740)==panel&&at(base,1060,815)==panel);
+  // dev.116: one shade of fill; the dark ink never touches it.
+  for(int y=0;y+1<base.h*samples;++y)for(int x=0;x+1<base.w*samples;++x){const size_t i=size_t(y)*base.w*samples+x;
+   for(size_t j:{i+1,i+size_t(base.w)*samples})assert(!((base.ink[i]==panel&&base.ink[j]==shadow)||(base.ink[i]==shadow&&base.ink[j]==panel)));}
+  assert(at(base,240,110)==panel&&at(base,240,128)==trim&&at(base,260,110)==panel);
   assert(at(cells,330,170)==clear&&at(cells,330,125)==trim&&at(cells,330,150)==clear);
   for(int r=0;r<6;++r)for(int c=0;c<4;++c){
    int x=int(269.f+129.8f*c),y=int(124.f+104.9f*r);
@@ -802,9 +806,9 @@ int main(){
  fake_xp1=fake_xp2=0x55F0C070;fake_icon_color=0x80F0F0B0;
  put(state_addr+0x18,wr);item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_c)==fake_icon_color);put(state_addr+0x18,0);
  item_colors_cb(1,0x00516020,col_b,col_c);assert(get(col_b)==fake_xp2&&get(col_c)==fake_icon_color);
- drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x21152FF5u);
+ drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x302047F5u);
  weapon_opacity_pref=91;
- weapon_theme_pref=0;frame_cb(nullptr);item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_c)==fake_icon_color);drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x082D42F5u);assert(snapshot.weapons_underlay&&get(wo+0x40)==sprite_data+0x40);
+ weapon_theme_pref=0;frame_cb(nullptr);item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_c)==fake_icon_color);drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x052A3CF5u);assert(snapshot.weapons_underlay&&get(wo+0x40)==sprite_data+0x40);
  // HD assets and mapping: preserve the XP outputs and native icon fallback.
  assert(hd_weapons::slot("Heavy Lancer")==0&&hd_weapons::slot("Mega Heavy Lancer")==0&&hd_weapons::slot("RYNO II")==22&&hd_weapons::slot("Zodiac")==21&&hd_weapons::slot("Other Mod Weapon")==-1);
  assert(hd_weapons::slot("Ultra Megaturret ")==5&&hd_weapons::slot("Megaturret")==5&&hd_weapons::slot("Ultra Mega Rocket")==11&&hd_weapons::slot("Mega Rocket")==11&&hd_weapons::slot("Mega Decoy")==20);

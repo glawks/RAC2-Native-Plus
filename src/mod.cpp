@@ -48,7 +48,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.115";
+constexpr char version[] = "0.1.0-dev.116";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -4477,13 +4477,16 @@ void draw(void*,const openrac_overlay* o) {
             if(s.weapons_underlay){
                 constexpr float gx=785.f*512.f/1649.f,gt=112.f*448.f/928.f,gb=760.f*448.f/928.f;
                 safe_region(l,t,r,gt);safe_region(gx,gt,r,gb);safe_region(l,gb,r,b);
+                // The fill's edges right of and below the grid, up to the rim.
+                constexpr float ex0=772.f*512.f/1649.f,ey0=450.f*448.f/928.f,ey1=748.f*448.f/928.f;
+                safe_region(ex0,ey0,gx,ey1);safe_region(l,ey1,gx,gb);
                 // The underlay starts at a chamfer, not a rectangle. Fill
                 // the exposed title/grid junction with the custom panel mask.
                 // Stop above the first slot's actual icon envelope.
                 safe_region(l,gt,280.f*512.f/1649.f,137.f*448.f/928.f);
             }else safe_region(l,t,r,b);
             layer(1,(edge<<8)|0xE8u);
-            layer(2,bright);layer(3,(palette.shadow<<8)|0xF5u);
+            layer(2,bright);layer(3,(dark<<8)|0xF5u);
             if(s.weapons_slots){
                 // Keep the slot border solid enough to cover the cut-out seam.
                 layer(4,(palette.slot<<8)|255u);

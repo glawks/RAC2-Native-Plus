@@ -46,10 +46,11 @@ inline void xp_opening(Mask& m,float x,float y){
 }
 inline Mask shell(){
     Mask m(width,height);
-    // Connected left shell and preview; outer blue bevel, dark inset and panel.
-    polygon(m,{{225,82},{270,36},{1323,36},{1392,105},{1392,185},{1373,205},{1373,421},{1316,478},{814,478},{792,500},{792,676},{817,700},{785,762},{276,758},{225,713},{225,694},{246,694},{246,133},{225,133}},trim);
-    polygon(m,{{235,85},{275,45},{1320,45},{1381,109},{1381,180},{1363,198},{1363,417},{1311,468},{809,468},{781,495},{781,680},{804,703},{766,752},{280,752},{254,728},{254,124},{235,132}},shadow);
-    polygon(m,{{254,82},{283,53},{1316,53},{1369,108},{1369,416},{1306,459},{805,459},{772,492},{772,680},{794,705},{755,748},{281,748},{254,724}},panel);
+    // Connected left shell and preview: an outer rim and one fill. The dark
+    // inset it had until dev.115 was a second shade that broke off at the
+    // title plate and the grid (dev.116).
+    polygon(m,{{225,82},{270,36},{1323,36},{1392,105},{1392,185},{1373,205},{1373,421},{1316,478},{814,478},{792,500},{792,676},{817,700},{785,762},{276,762},{225,713},{225,694},{246,694},{246,133},{225,133}},trim);
+    polygon(m,{{235,86},{275,45},{1319,45},{1382,109},{1382,181},{1363,201},{1363,417},{1312,468},{809,468},{781,495},{781,680},{804,703},{766,752},{280,752},{254,727},{254,124},{235,124}},panel);
     // Continuous lower title bevel joins the left grid rail. The native
     // fill starts on a diagonal here, so do not leave a clear notch.
     polygon(m,{{246,133},{274,106},{764,106},{764,45},{772,45},
@@ -59,15 +60,11 @@ inline Mask shell(){
     polygon(m,{{261,73},{282,53},{753,53},{753,96},{261,96}},panel);
     // The original native preview image is still rendered; leave its entire
     // chamfered image clear, with a small margin for filtering.
-    polygon(m,{{786,83},{813,55},{1320,55},{1363,96},{1363,414},{1317,458},{814,458},{786,431}},trim);
+    polygon(m,{{786,83},{813,55},{1323,55},{1353,84},{1353,412},{1307,458},{814,458},{786,431}},trim);
     // Exact preview bounds with a small safety margin; the wide lower blue
     // lip contains the original-style dark decorative XP trough.
-    // The original has a narrow blue inner rail, then a dark right bevel.
-    polygon(m,{{811,55},{1322,55},{1363,96},{1363,414},{1317,458},
-        {1314,451},{1353,412},{1353,99},{1319,61},{811,61}},shadow);
     polygon(m,{{812,60},{1320,60},{1347,86},{1347,408},{1321,433},{812,433}},clear);
-    polygon(m,{{884,441},{1293,441},{1293,456},{884,456}},shadow);
-    polygon(m,{{887,443},{1290,443},{1290,453},{887,453}},panel);
+    polygon(m,{{884,441},{1293,441},{1293,456},{884,456}},panel);
     // Safe openings around all native icons, XP bars and the animated cursor.
     // Match the outer slot silhouette to avoid a scenery-coloured halo.
     for(int r=0;r<6;++r)for(int c=0;c<4;++c){float x=269.f+129.8f*c,y=124.f+104.9f*r;cell_outline(m,x,y,clear);xp_opening(m,x,y);}
