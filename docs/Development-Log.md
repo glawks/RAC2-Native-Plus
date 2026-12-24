@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.126 Works with Custom Weapon Framework's pages
+
+- glawks: Native+ draws weapon icons over the framework's page 2 and its frame covers the page label. Native+ now reads the framework's service (copy of its header in src/openrac-weapons/service.h). On a custom page, page 1's icons are dropped and the framework's own show. Older frameworks are recognised by their borrowed item 33.
+- With framework 0.63.0 or later, Native+ claims the page label and draws it in the title bar ("1/2 > RT", "LT < 2/2") on Weapons and Quick Select, in every pause theme. When Native+ does not draw that title, the framework keeps its label. The framework itself now puts the level in weapon names ("Blaster V3").
+- Tested: UBSan mock (page 2, claim and release, native title), real-SDK clang check, both pages rendered. glawks to check with both new builds: paging back and forth on Weapons and Quick Select, icons on each page, the label in Default and Beta, and Native+ without the framework.
+
 ## 2026-12-24 — 0.1.0-dev.125 Upscaled icons on the Quick Select wheel
 
 - glawks sent a dev.124 capture: wheel icons blurry beside the sharp grid, icons not central, full bars on empty slots. The wheel was replaced all or nothing, so one custom weapon (its icon key, 61520 up, is not on the disc) left all eight native. Each icon is now hidden by its own colour's alpha, which the game keeps; a custom weapon's stays the game's by itself.
@@ -27,10 +33,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks asked for an RGB colour selector. Menu colourway has a sixth value, Custom: Red, Green and Blue bars appear under it on the Appearance page (Left/Right in steps of 5, hold to repeat, mouse drag), and the launcher has custom_red/green/blue (0 to 255). It works with all three pause themes.
 - The colour is the border colour; custom_palette() derives fill, shadow and icon colours at the depth of the fixed colourways. Colours under luma 125 are brightened. Custom's pictures are made only when it is used and remade when the colour changes (about 20 ms, spaced out during a drag); a drag or hold saves once, on release.
 - Tested: UBSan mock (steps, hold, drag, launcher values, readable palette over the RGB range, 256 picture / 128 MB limits), real-SDK clang check, Appearance and Options rendered in six colours. glawks to check in game: dragging and holding the bars, that the colour is kept after a restart, and Weapons, Gadgets, Items, Quick Select and Help in Custom.
-
-## 2026-12-24 — 0.1.0-dev.121 Pass over every Beta page
-
-- glawks asked for a quick pass over the remaining Beta pages. All were rendered over glawks's captures. Fixed doubled borders in the corners of Skill Points, Movies, Short Cuts and the movie list, Ship Help's lower window, and the Items and Quick Select titles.
-- Items: the strip under the picture cut through its border; the border now runs below it. Specials lists: more room between the bottom line of text and the border. Submenu and Options rows: text sits higher, clear of the notch in the Beta bar.
-- The mock uses logged text boxes for Weapons/Gadgets Help, Moves and Ship Help too. The Help Log and Skill Points boxes are not in a log yet; the pictures place them by eye.
-- Tested: UBSan mock (openings still equal Default's), real-SDK clang check, pages rendered. glawks to check in Beta: the pages above, then the dev.119 list.

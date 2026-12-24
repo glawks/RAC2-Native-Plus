@@ -47,6 +47,15 @@ static openrac_ui_fn callback;
 static void fire(uint32_t k,int i=-1,int v=0,uint32_t tag=0){openrac_ui_event e{};e.kind=k;e.item=i;e.value=v;e.tag=tag;callback(nullptr,0,&e);}
 static int find_row(const std::string& name){auto i=std::find(labels.begin(),labels.end(),name);assert(i!=labels.end());return int(i-labels.begin());}
 static std::vector<uint32_t> skin_tints;
+// Custom Weapon Framework's service, as 0.63.0 offers it.
+static orw_menu_page framework_now{};static int framework_claim=0,framework_claims=0;static uint32_t framework_size=sizeof(orw_service_v1);
+static int fake_service_find(openrac_mod*,const char* name,uint32_t version,openrac_service* out){
+ static orw_service_v1 table{};
+ if(strcmp(name,ORW_SERVICE_NAME)||version!=1)return -1;
+ table.size=framework_size;
+ table.menu_page=[](orw_menu_page* page){const auto size=page->size;*page=framework_now;page->size=size;return int32_t(ORW_OK);};
+ table.claim_page_label=[](int32_t on){framework_claim=on;++framework_claims;return int32_t(ORW_OK);};
+ out->table=&table;out->version=1;return OPENRAC_OK;}
 int main(){
  // The Beta link starts under its row and ends where the next row starts.
  {const auto plain=[](uint32_t c){return c;};
@@ -958,6 +967,33 @@ int main(){
  phase=OPENRAC_PLAY_MENU;frame_cb(nullptr);assert(hd_weapon_icons);
  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);assert((get(col_c)&0xff000000u)==0&&get(col_a)==fake_xp1&&get(col_b)==fake_xp2);}
  {int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls>=before+24);}
+ // Custom Weapon Framework's second page: page 1's icons must not stay over it.
+ {const uint32_t cells=0x00259F58;std::vector<uint8_t> stock(ram+cells,ram+cells+240);
+  const auto draw_page1=[&]{for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);}};
+  // Any framework version: item 33 in a cell. No line of ours without the service.
+  assert(!weapon_framework&&hd_weapon_seen.load()==0xFFFFFFu);
+  ram[cells+10*0+6]=33;ram[cells+10*0+7]=0;frame_cb(nullptr);
+  assert(hd_weapon_seen.load()==0&&hd_weapon_icons&&snapshot.view==View::weapons&&snapshot.page_line.empty());
+  pos_icon(0);item_colors_cb(33,col_a,col_b,col_c);assert(get(col_c)==fake_icon_color&&hd_weapon_seen.load()==0); // the game's own icon stays
+  const int quiet=image_calls;overlay_callback(nullptr,&o);const int page2_images=image_calls-quiet;
+  std::copy(stock.begin(),stock.end(),ram+cells);frame_cb(nullptr);draw_page1();
+  assert(hd_weapon_seen.load()==0xFFFFFFu);{const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls-before==page2_images+24);}
+  // An older service has no pages: it keeps its line.
+  a.service_find=fake_service_find;framework_size=offsetof(orw_service_v1,level_info);find_weapon_framework();assert(!weapon_framework);
+  framework_size=sizeof(orw_service_v1);find_weapon_framework();assert(weapon_framework);
+  framework_now.screen=ORW_SCREEN_WEAPONS;framework_now.page=framework_now.page_count=1;
+  std::strcpy(framework_now.prev_label,"LT");std::strcpy(framework_now.next_label,"RT");
+  frame_cb(nullptr);assert(snapshot.page_line.empty()&&framework_claims==0); // no custom weapons
+  framework_now.page_count=2;frame_cb(nullptr);
+  assert(snapshot.page_line=="1/2 > RT"&&framework_claim==1&&hd_weapon_seen.load()==0xFFFFFFu);
+  framework_now.page=2;frame_cb(nullptr);
+  assert(snapshot.page_line=="LT < 2/2"&&framework_claims==1&&hd_weapon_seen.load()==0);
+  framework_now.page=1;frame_cb(nullptr);draw_page1();assert(hd_weapon_seen.load()==0xFFFFFFu);
+  // The line goes back when Native+ no longer draws the page.
+  custom_weapons_shell=false;frame_cb(nullptr);assert(framework_claim==0&&snapshot.page_line.empty());
+  custom_weapons_shell=true;frame_cb(nullptr);assert(framework_claim==1);
+  weapon_framework=nullptr;page_line_claimed=page_line_drawn=false;framework_claims=0;a.service_find=nullptr;
+  frame_cb(nullptr);draw_page1();}
  put(icon_position,float_bits(200.f));item_colors_cb(first_item,col_a,col_b,col_c);assert(get(col_c)==fake_icon_color);
  // A fresh load of the same level cannot use the old GPU cache.
  phase=OPENRAC_PLAY_PLAYING;frame_cb(nullptr); // close old page before the mock replaces the level
@@ -1721,6 +1757,15 @@ int main(){
      assert(has("Quick Select")&&has("L1")&&has("R1"));
      assert(std::count_if(snapshot.editor_texts.begin(),snapshot.editor_texts.end(),[](const EditorDraw& d){return d.kind==editor_prompt_equip||d.kind==editor_prompt_exit;})==2);
      drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
+     // The framework's page line stands beside the title and its own is off.
+     framework_claim=0;a.service_find=fake_service_find;find_weapon_framework();framework_now.screen=ORW_SCREEN_QUICK_SELECT;framework_now.page=framework_now.page_count=2;
+     const auto title_x=[&]{for(const auto& d:snapshot.editor_texts)if(d.text=="Quick Select")return d.x;return -1.f;};
+     frame_cb(nullptr);assert(snapshot.page_line=="LT < 2/2"&&framework_claim==1&&title_x()==quick_title_x-page_line_room);
+     drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"LT < 2/2")!=drawn_text.end());
+     framework_now.screen=ORW_SCREEN_WEAPONS;frame_cb(nullptr);assert(snapshot.page_line.empty()&&framework_claim==0&&title_x()==quick_title_x);
+     // With the game's own title, the line stays the framework's too.
+     framework_now.screen=ORW_SCREEN_QUICK_SELECT;put(qo+0x828+0x44,3);frame_cb(nullptr);assert(snapshot.page_line.empty()&&framework_claim==0);put(qo+0x828+0x44,1);
+     weapon_framework=nullptr;page_line_claimed=false;a.service_find=nullptr;frame_cb(nullptr);
      // The selected item's name is blanked in the lookup and drawn by Native+.
      ram[0x00139568+17]=3;put(qo+0x820,17);put(qo+0x870,qt+0x700);put(qt+0x700,float_bits(1.f));put(qo+0x870+0x10,qt+0x710);put(qt+0x710,float_bits(1.f));
      put(qo+0x870+0x40,uint32_t(lookup_cb(0x3010)));assert(get(qo+0x870+0x40)==fake_blank);frame_cb(nullptr);assert(has("Swingshot")&&snapshot.typeface==overlay_typeface);put(qt+0x710,0);frame_cb(nullptr);assert(!has("Swingshot"));put(qt+0x710,float_bits(1.f));

@@ -41,6 +41,7 @@
 #include "specials_shell.h"
 #include "save_shell.h"
 #include "native_menu.h"
+#include "openrac-weapons/service.h"
 #include "hd_weapons.h"
 #include "rac2_disc_icons.hpp"
 #include "runtime_icon_cache.hpp"
@@ -52,7 +53,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.125";
+constexpr char version[] = "0.1.0-dev.126";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -477,7 +478,7 @@ struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; };
-struct Snapshot { uint32_t custom_rgb=0; int save_slot=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
+struct Snapshot { uint32_t custom_rgb=0; int save_slot=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
 Snapshot menu_snapshot(){
     Snapshot s;
     s.weapon_theme=weapon_theme_index;s.custom_rgb=custom_rgb;
@@ -1107,6 +1108,56 @@ bool equipment_page_current(uint32_t source){
 // Do not broaden generic widget write permissions or touch persistent state.
 using ItemColors=void(*)(int32_t,uint32_t,uint32_t,uint32_t);
 ItemColors original_item_colors=nullptr;
+// Custom Weapon Framework (glawks/custom-weapon-framework): its second page of
+// the weapon grid puts custom weapons in the cells of the game's own. From
+// 0.63.0 its service tells which page shows and lets Native+ draw the page line.
+const orw_service_v1* weapon_framework=nullptr;
+// The title moves left by the room and the page line stands right of it.
+constexpr float page_line_room=22.f,page_line_offset=46.f,page_line_width=48.f;
+constexpr float quick_title_x=152.3f,quick_title_y=47.8f;
+bool page_line_claimed=false,page_line_drawn=false;
+void find_weapon_framework(){
+    weapon_framework=nullptr;
+    if(!api->service_find)return;
+    for(const char* name:{ORW_SERVICE_NAME,ORW_SERVICE_NAME_OLD}){
+        openrac_service found{};found.size=sizeof found;
+        if(api->service_find(self,name,ORW_SERVICE_VERSION,&found)!=OPENRAC_OK||!found.table)continue;
+        const auto* table=static_cast<const orw_service_v1*>(found.table);
+        const bool pages=table->size>=offsetof(orw_service_v1,claim_page_label)+sizeof(table->claim_page_label);
+        log(OPENRAC_LOG_INFO,std::string("Native+ Custom Weapon Framework: ")+(pages?"found; its pages are drawn in the theme":"older than 0.63.0; it draws its own page line"));
+        if(pages)weapon_framework=table;
+        return;
+    }
+}
+bool framework_page(orw_menu_page& page){
+    page={};page.size=sizeof page;
+    return weapon_framework&&weapon_framework->menu_page(&page)==ORW_OK&&page.screen!=ORW_SCREEN_NONE;
+}
+// "1/2 > RT", or nothing while there is one page. It stands beside the title
+// in its plate; taking it stops the framework drawing its own this frame.
+std::string take_page_line(uint32_t screen){
+    orw_menu_page page;
+    if(!framework_page(page)||page.screen!=screen||page.page_count<2)return {};
+    page_line_drawn=true;
+    const auto number=std::to_string(page.page)+"/"+std::to_string(page.page_count);
+    const std::string prev(page.prev_label,strnlen(page.prev_label,sizeof page.prev_label)),next(page.next_label,strnlen(page.next_label,sizeof page.next_label));
+    return (page.page>1?prev+" < ":"")+number+(page.page<page.page_count?" > "+next:"");
+}
+// After each frame's pages: keep or give back the line.
+void settle_page_line(){
+    if(weapon_framework&&page_line_drawn!=page_line_claimed&&weapon_framework->claim_page_label(page_line_drawn)==ORW_OK)page_line_claimed=page_line_drawn;
+    page_line_drawn=false;
+}
+// The weapon grid shows custom weapons (one borrowed game item, 33, in each
+// used cell), with any version of the framework.
+bool custom_weapon_page(){
+    orw_menu_page page;
+    if(framework_page(page))return page.page>1;
+    const auto cells=api->relocate_data?api->relocate_data(0x00259F58u):0u;
+    if(!guest_range(cells&~3u,24*10+4))return false;
+    for(unsigned i=0;i<24;++i)if((unsigned(api->memory[cells+10*i+6])|(unsigned(api->memory[cells+10*i+7])<<8))==33u)return true;
+    return false;
+}
 bool item_color_output(uint32_t address){
     return api&&api->memory&&!(address&3u)&&address>=0xE0000000u&&address<=0xE00FFFFCu;
 }
@@ -1580,7 +1631,7 @@ enum EditorKind { editor_centre=0, editor_prompt_equip=1, editor_prompt_exit=2 }
 struct EditorLabelSpec{uint32_t offset;float x,y,size,maxw;int kind;const char* word;};
 const std::vector<EditorLabelSpec>& editor_labels(View view){
     static const std::vector<EditorLabelSpec> quick{
-        {0x828,152.3f,47.8f,20,0,editor_centre,nullptr},   // Quick Select
+        {0x828,quick_title_x,quick_title_y,20,0,editor_centre,nullptr},   // Quick Select
         {0x948,291.1f,39.8f,20,0,editor_centre,nullptr},   // L1
         {0x990,383.2f,39.8f,20,0,editor_centre,nullptr},   // R1
         {0x8b8,128.5f,405.f,0,76,editor_prompt_equip,"Equip"},
@@ -2902,6 +2953,10 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
     }
     if(use_hd!=hd_weapon_icons||!existing)reset_hd_grid();
     hd_weapon_icons=use_hd;
+    // The game draws the framework's page itself: page 1's icons must not
+    // stay over it. They return as the game draws page 1's cells again.
+    if(custom_weapon_page())hd_weapon_seen.store(0);
+    if(next.weapons_shell)next.page_line=take_page_line(ORW_SCREEN_WEAPONS);
     candidate.themed=next.weapons_shell;
     weapons=candidate;weapons_probe_sample.clear();
     if(sample!=weapons_sample){weapons_sample=sample;log(OPENRAC_LOG_INFO,"Native+ Weapons state: "+sample);}
@@ -3465,6 +3520,11 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     next.weapon_fill=uint32_t((weapon_panel_opacity*255+50)/100);
     apply_native_chrome(editor,obj,next);
     apply_editor_text(editor,obj,next);
+    if(editor==View::quick_select)for(auto& text:next.editor_texts)if(text.x==quick_title_x&&text.y==quick_title_y){
+        next.page_line=take_page_line(ORW_SCREEN_QUICK_SELECT);
+        if(!next.page_line.empty())text.x-=page_line_room;
+        break;
+    }
     if(editor==View::items||editor==View::help_items)apply_item_description(source,next);
     else if(editor==View::help_log||editor==View::help_moves||editor==View::help_ship||editor==View::help_monsterpedia||editor==View::special_skill_points)apply_item_description(source,next,true,text_page.list);
     else restore_item_description();
@@ -4929,6 +4989,11 @@ void draw(void*,const openrac_overlay* o) {
     const float scale = std::clamp((16.f/9.f) / aspect, 0.85f, 1.3334f);
     const auto px = [scale](float x){ return 256.f + (x-256.f)*scale; };
     const auto pw = [scale](float w){return w*scale;};
+    const auto page_line=[&](float x,float y,float maxw){
+        if(s.page_line.empty())return;
+        const float size=14.f,w=p.width(s.page_line,size);
+        p.equipment_label(x,y,w>maxw?size*maxw/w:size,white,s.page_line);
+    };
     if(s.view==View::weapons){
         // Native geometry, icons, bars and preview stay visible. The three
         // replacement labels are anchored to the captured native silhouette.
@@ -5038,7 +5103,8 @@ void draw(void*,const openrac_overlay* o) {
                 o->image_quad(o->context,hd_weapon_images[i],q,uv,hd_weapon_tints[i]);
             }
         }
-        p.equipment_label(nx(157+shift),35.5f,20,white,s.title);
+        p.equipment_label(nx(157+shift-(s.page_line.empty()?0:page_line_room)),35.5f,20,white,s.title);
+        page_line(nx(157+shift+page_line_offset),35.5f,page_line_width*native_scale);
         if(!s.hint.empty())p.equipment_center(nx(334),358.f,20,white,s.hint);
         if(!s.version.empty())p.equipment_label(nx(296),395.f,20,white,s.version);
         if(weapon_exit_replaced&&equipment_page_current(weapons.source))p.equipment_prompt(nx(394),398.5f,18,52*native_scale,white,OPENRAC_UI_TRIANGLE,"Exit");
@@ -5134,6 +5200,7 @@ void draw(void*,const openrac_overlay* o) {
                 else if(t.kind==4)p.equipment_label(nx(t.x)-p.width(t.text,t.size)*.5f,t.y,t.size,ink,t.text);
                 else p.equipment_label(nx(t.x),t.y,t.size,ink,t.text);
             }
+            page_line(nx(quick_title_x+page_line_offset),quick_title_y,page_line_width*native_scale);
             const auto draw_description=[&](const DescriptionDraw& d,DescriptionScroll& scroll_state){
             if(d.on&&!d.text.empty()&&equipment_page_current(s.equipment_source)){
                 // Panel units are the game's 512 x 448 picture; across, the
@@ -5551,6 +5618,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     overlay_registered=a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU)==OPENRAC_HOOK_OK;
     frame_registered=a->on_frame && a->on_frame(m,[](void*){
         sync_options();
+        settle_page_line();
         preload_runtime_icons();
         if(hidden_panels.empty())return;
         openrac_play_status status{};
@@ -5598,7 +5666,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     // Resolve only, do not call native drawing functions outside their render pass.
     if(a->function) for(const char* name:{"func_0027F538","func_0027F5B8","func_00336320","func_0033C738"})
         log(OPENRAC_LOG_INFO,std::string("Native+ symbol ")+name+(a->function(name)?" available":" unavailable"));
-    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){refresh();render();},nullptr);
+    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){find_weapon_framework();refresh();render();},nullptr);
     if(a->on_settings){
         const int result=a->on_settings(m,[](void*){
             read_pause_theme();

@@ -49,6 +49,10 @@ struct openrac_ui_item {uint32_t kind,flags; const char* label; const char* cons
 struct openrac_ui_content {uint32_t size; const char* title; const openrac_ui_item* items; uint32_t item_count; const char* const* footer; uint32_t footer_count;};
 struct openrac_ui_event {uint32_t size,kind; int32_t item,value; uint32_t tag; int32_t cursor;};
 using openrac_ui_fn = void(*)(void*,int,const openrac_ui_event*);
+#ifndef OPENRAC_OK
+#define OPENRAC_OK 0
+#endif
+struct openrac_service {uint32_t size,version,table_size,reserved; const void* table; const char* provider;};
 struct openrac_play_status {uint32_t size; int32_t phase,level,levels;uint32_t loads;};
 #define OPENRAC_OVERLAY_IMAGE_SMOOTH 1u
 struct openrac_overlay_image {uint32_t size; int32_t width,height; const uint8_t* rgba; uint32_t flags;};
@@ -67,5 +71,6 @@ int(*hook)(openrac_mod*,const char*,const char*,void*,void**); uint32_t(*guest_t
 int(*on_settings)(openrac_mod*,void(*)(void*),void*);
 const char*(*data_dir)(openrac_mod*);
 int(*game_data_dir)(openrac_mod*,const char*,char*,uint32_t);
+int(*service_find)(openrac_mod*,const char*,uint32_t,openrac_service*);
 int(*play_status)(openrac_play_status*); int(*on_overlay_phases)(openrac_mod*,openrac_overlay_fn,void*,uint32_t);
 };
