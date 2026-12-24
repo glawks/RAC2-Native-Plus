@@ -35,6 +35,7 @@
 #include "pause_row.h"
 #include "items_shell.h"
 #include "quick_select_shell.h"
+#include "popup_shell.h"
 #include "help_shell.h"
 #include "specials_shell.h"
 #include "save_shell.h"
@@ -50,7 +51,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.122";
+constexpr char version[] = "0.1.0-dev.123";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -80,7 +81,7 @@ struct MenuArt { int frame=-1,row=-1,selected=-1,beta[2]={-1,-1},beta_link=-1,na
 constexpr int custom_theme=5,theme_count=6;
 std::array<MenuArt,theme_count> menu_art;
 // Default theme's redrawn Options screens (see native_menu.h), per colourway.
-struct DefaultArt { int banner=-1,row[2]={-1,-1},box[2]={-1,-1},tab=-1,skin=-1; };
+struct DefaultArt { int banner=-1,row[2]={-1,-1},box[2]={-1,-1},tab=-1,skin=-1,prompt=-1; };
 std::array<DefaultArt,theme_count> default_art;
 std::array<int,native_menu::icon_count> default_icons{};
 bool overhaul_weapons=false, overhaul_gadgets=false, overhaul_items=false, overhaul_quick_select=false;
@@ -355,7 +356,9 @@ constexpr float beta_width=156,beta_left=256-beta_width/2;
 constexpr float root_top=72.f,root_step=44.f,root_height=36.f,root_left=143.f,root_width=226.f;
 // Default Options layout, in the 16:9 reference units used by px()/pw(),
 // traced from the native capture.
-constexpr float default_rows_top=77.7f,default_rows_bottom=380.f,default_row_left=87.f,default_row_split=225.f,default_box_left=228.5f,default_row_right=260.f;
+constexpr float default_rows_top=80.f,default_rows_bottom=378.f,default_row_left=87.f,default_row_split=223.5f,default_box_left=226.f,default_row_right=257.5f;
+// Corner cell of the Default panel skin, in overlay units down.
+constexpr float default_skin_corner=18.f;
 // Beta's Help and Specials rows (dev.119).
 constexpr float beta_tab_top=90.f;
 constexpr float beta_tab_step(int count){return 288.f/float(count<7?7:count);}
@@ -384,7 +387,8 @@ int pointer_row(const openrac_input& in, View mode, bool transparent, int count,
     const float scale=std::clamp((16.f/9.f)/aspect,0.85f,1.3334f);
     const float x=256.f+(in.pointer_x-.5f)*512.f*std::min(1.f,(4.f/3.f)/aspect), y=in.pointer_y*448.f;
     const float base=256.f+(x-256.f)/scale;
-    int first=0; float top=144.f, step=std::min(24.f,151.f/count), left=98.f,right=414.f;
+    const bool stock=pause_theme==PauseTheme::original;
+    int first=0; float top=stock?140.f:144.f, step=std::min(24.f,(stock?146.f:151.f)/count), left=98.f,right=414.f;
     if(mode==View::options){first=std::clamp(selected-10,0,std::max(0,count-11));top=108;step=263.f/11;left=82;right=270;}
     else if(mode==View::hub&&transparent){top=121;step=29;left=94;right=248;}
     else if(mode==View::pause_root){top=root_top;step=root_step;left=root_left;right=root_left+root_width;}
@@ -4463,20 +4467,22 @@ int upload_rgba(const std::vector<uint8_t>& pixels,int w,int h){
     openrac_overlay_image img{};img.size=sizeof img;img.width=w;img.height=h;img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
     return api->overlay_image_create(self,&img);
 }
-// Nine-slice panel for the Default screens: a thick outer rim, a dark gap,
-// a thin inner line and a translucent fill, with 45-degree corners.
+// Nine-slice panel for the Default screens: the first pause menu's double
+// rim (outer rim, dark line, inner line) with the pop-ups' 45-degree corners,
+// so it matches Frame::twin. A corner cell is default_skin_corner high: 60
+// pixels here for 27 canvas units.
 int make_default_skin(int theme){
-    constexpr int side=120;
+    constexpr int side=240;
     const auto& p=weapon_palettes[theme];
     std::vector<uint8_t> pixels(side*side*4);
     const auto ink=[&](float x,float y)->uint32_t{
         const float dx=std::min(x,side-x),dy=std::min(y,side-y);
-        const float d=std::min(std::min(dx,dy),(dx+dy-24.f)*0.70710678f);
+        const float d=std::min(std::min(dx,dy),(dx+dy-51.f)*0.70710678f)*27.f/60.f;
         if(d<0)return 0;
-        if(d<8)return (p.classic_edge<<8)|0xFFu;
-        if(d<11)return (p.shadow<<8)|0xF0u;
-        if(d<13)return (p.classic_edge<<8)|0xFFu;
-        return (p.classic_fill<<8)|0xC8u;
+        if(d<5.f)return (p.classic_edge<<8)|0xFFu;
+        if(d<7.5f)return (p.shadow<<8)|0xFFu;
+        if(d<9.5f)return (p.classic_edge<<8)|0xFFu;
+        return (p.classic_fill<<8)|0xFFu;
     };
     for(int y=0;y<side;++y)for(int x=0;x<side;++x){
         unsigned a=0,r=0,g=0,b=0;
@@ -4486,7 +4492,7 @@ int make_default_skin(int theme){
     return upload_rgba(pixels,side,side);
 }
 void release_default_art(DefaultArt& art){
-    for(int image:{art.banner,art.row[0],art.row[1],art.box[0],art.box[1],art.tab,art.skin})
+    for(int image:{art.banner,art.row[0],art.row[1],art.box[0],art.box[1],art.tab,art.skin,art.prompt})
         if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);
     art={};
 }
@@ -4499,7 +4505,7 @@ void make_default_art(int theme){
     release_default_art(art);
     const auto colours=[&](bool selected){
         const uint32_t rim=selected?0xF3F3F4FFu:(p.classic_edge<<8)|0xFFu;
-        return std::array<uint32_t,6>{0u,(p.classic_fill<<8)|0xC8u,rim,(p.classic_edge<<8)|0xFFu,(p.shadow<<8)|0xF0u,
+        return std::array<uint32_t,6>{0u,(p.classic_fill<<8)|0xE8u,rim,(p.classic_edge<<8)|0xFFu,(p.shadow<<8)|0xFFu,
             selected?0xFFFFFFFFu:(p.light<<8)|0xFFu};
     };
     auto pixels=render(banner(),banner_w,banner_h,scale,colours(false),w,h);art.banner=upload_rgba(pixels,w,h);
@@ -4507,8 +4513,9 @@ void make_default_art(int theme){
         pixels=render(row(),row_w,row_h,scale,colours(sel),w,h);art.row[sel]=upload_rgba(pixels,w,h);
         pixels=render(box(),box_w,box_h,scale,colours(sel),w,h);art.box[sel]=upload_rgba(pixels,w,h);
     }
-    auto tabs=colours(false);tabs[trim]=(p.classic_edge<<8)|0x9Au;
-    pixels=render(tab(),tab_w,tab_h,scale,tabs,w,h);art.tab=upload_rgba(pixels,w,h);
+    pixels=render(tab(),tab_w,tab_h,scale,colours(false),w,h);art.tab=upload_rgba(pixels,w,h);
+    const auto prompt=popup_shell::prompt_box();
+    art.prompt=upload_rgba(classic_weapons::resolve(prompt,{0u,(p.classic_fill<<8)|0xE8u,(p.classic_edge<<8)|0xFFu,(p.light<<8)|0xFFu,(p.shadow<<8)|0xFFu}),prompt.w,prompt.h);
     art.skin=make_default_skin(theme);
 }
 void create_default_art(){
@@ -4549,8 +4556,8 @@ void make_menu_art(int theme){
     art.beta_frame[0]=make_beta_frame(false,theme);art.beta_frame[1]=make_beta_frame(true,theme);
 }
 // The Custom colourway's pictures: made when it is in use and remade when its
-// colour changes. The Appearance page needs only the first set, so the larger
-// ones wait until a game page is open.
+// colour changes. The Appearance page needs only the frames and rows; Beta's
+// slot borders wait until a game page is open.
 constexpr uint32_t no_art=0xFFFFFFFFu;
 int custom_art_wait=0;
 uint32_t custom_menu_art=no_art,custom_default_art=no_art;
@@ -4559,9 +4566,11 @@ void ensure_custom_art(bool pages){
     // About 20 ms: while a bar is dragged, frames and rows follow at intervals.
     // The page publishes every tick, so the last colour always arrives.
     if(custom_art_wait>0)--custom_art_wait;
-    if(custom_menu_art!=custom_rgb&&(pages||!custom_unsaved||!custom_art_wait)){make_menu_art(custom_theme);custom_menu_art=custom_rgb;custom_art_wait=8;}
+    const bool due=pages||!custom_unsaved||!custom_art_wait;
+    if(due&&custom_menu_art!=custom_rgb){make_menu_art(custom_theme);custom_menu_art=custom_rgb;custom_art_wait=8;}
+    // The Mods pages of the Default theme stand on its Options frames.
+    if(due&&pause_theme==PauseTheme::original&&custom_default_art!=custom_rgb){make_default_art(custom_theme);custom_default_art=custom_rgb;custom_art_wait=8;}
     if(!pages)return;
-    if(pause_theme==PauseTheme::original&&custom_default_art!=custom_rgb){make_default_art(custom_theme);custom_default_art=custom_rgb;}
     if(equipment_art_beta&&custom_rings!=custom_rgb){make_beta_rings(custom_theme);custom_rings=custom_rgb;}
 }
 // Scroll clock of the Items description: restarts when the text changes.
@@ -4600,9 +4609,9 @@ struct Paint {
         for(char c:s){if(c==OPENRAC_UI_CROSS[0])out+=select_label;else if(c==OPENRAC_UI_TRIANGLE[0])out+=back_label;else out+=c;}
         return out;
     }
-    bool skin(int id,float x,float y,float w,float h,bool row=false, bool clear_center=false) const {
+    bool skin(int id,float x,float y,float w,float h,bool row=false, bool clear_center=false, float corner=10.f) const {
         if(id<1 || o->size<offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad) || !o->image_quad)return false;
-        const float cy=std::min(row?4.f:10.f,h*.45f),cx=std::min(cy*512.f/(448.f*aspect),w*.45f);
+        const float cy=std::min(row?4.f:corner,h*.45f),cx=std::min(cy*512.f/(448.f*aspect),w*.45f);
         const float xs[]={x,x+cx,x+w-cx,x+w},ys[]={y,y+cy,y+h-cy,y+h};
         constexpr float uv[]={0,0.25f,0.75f,1};
         for(int j=0;j<3;++j)for(int i=0;i<3;++i){
@@ -4764,7 +4773,25 @@ struct Paint {
         o->image_quad(o->context,id,xy,uv,c);return true;
     }
     void default_panel(float x,float y,float w,float h) const {
-        if(!skin(default_art[theme].skin,x,y,w,h))panel(x,y,w,h);
+        if(!skin(default_art[theme].skin,x,y,w,h,false,false,default_skin_corner))panel(x,y,w,h);
+    }
+    // The Default title banner, its text centred in the pointed plate.
+    void default_banner(float l,float t,float r,float b,const std::string& s,float size=20.f) const {
+        if(!quad(default_art[theme].banner,l,t,r,b))panel(l,t,r-l,b-t);
+        const float room=(r-l)*.76f,wide=width(s,size);
+        equipment_label((l+r)*.5f,t+(b-t)*popup_shell::banner_middle,wide>room?size*room/wide:size,0xE3F5FFFF,s);
+    }
+    // An Options row at any width: the pointed ends keep their angle.
+    void default_row(float x,float y,float w,float h,bool selected) const {
+        const int id=default_art[theme].row[selected?1:0];
+        if(id<=0||!has_images()){chamfer(x,y,w,h,3,selected?0x245B76FF:0x0A3349FF);return;}
+        constexpr float cap=40.f/native_menu::row_w;
+        const float e=std::min(w*.45f,h*40.f/native_menu::row_h*512.f/(448.f*aspect));
+        const float xs[]={x,x+e,x+w-e,x+w},us[]={0,cap,1-cap,1};
+        for(int i=0;i<3;++i){
+            const float xy[]={xs[i],y,xs[i+1],y,xs[i],y+h,xs[i+1],y+h},uv[]={us[i],0,us[i+1],0,us[i],1,us[i+1],1};
+            o->image_quad(o->context,id,xy,uv,0xFFFFFFFFu);
+        }
     }
     // A fixed cap-height reference keeps the main lettering at the same
     // vertical position as the selected name changes (e.g. Dynamo vs
@@ -4813,6 +4840,17 @@ struct Paint {
         equipment_center(x,cy,h,c,line);
     }
 };
+// A Default pop-up on the body (l,t)-(r,b): banner, body and prompt box in the
+// proportions of the game's Camera page, which popup_shell.h follows too.
+// `mid` is their centre line and `u` one overlay unit across.
+void default_popup(const Paint& p,float l,float t,float r,float b,float mid,float u,const std::string& title){
+    const auto& art=default_art[p.theme];
+    p.quad(art.tab,mid-51*u,t-10,mid+51*u,t+2);
+    p.default_banner(mid-104.5f*u,t-51,mid+104.5f*u,t-5.8f,title);
+    p.default_panel(l,t,r-l,b-t);
+    constexpr float half=popup_shell::prompt_w*.25f,lift=popup_shell::prompt_lift/1.5f,down=popup_shell::prompt_h/1.5f;
+    if(!p.quad(art.prompt,mid-half*u,b+8.8f-lift,mid+half*u,b+8.8f+down))p.default_panel(mid-half*u,b+8.8f,2*half*u,down);
+}
 void draw(void*,const openrac_overlay* o) {
     if(!o || o->size<offsetof(openrac_overlay,phase)+sizeof(o->phase) || o->phase!=OPENRAC_OVERLAY_MENU || !o->rect || !o->text || !o->text_width)return;
     Snapshot s; {std::lock_guard<std::mutex> lock(snapshot_mutex);s=snapshot;}
@@ -4881,7 +4919,7 @@ void draw(void*,const openrac_overlay* o) {
                 safe_region(l,gt,280.f*512.f/1649.f,137.f*448.f/928.f);
             }else safe_region(l,t,r,b);
             layer(1,s.beta?beta.trim:(edge<<8)|0xE8u);
-            layer(2,bright);layer(3,s.beta?beta.shadow:(dark<<8)|0xF5u);
+            layer(2,bright);layer(3,s.beta?beta.shadow:(palette.shadow<<8)|255u);
             if(s.weapons_slots){
                 // Keep the slot border solid enough to cover the cut-out seam.
                 const int ring=s.beta?beta_rings[s.weapon_theme][2]:-1;
@@ -4960,10 +4998,14 @@ void draw(void*,const openrac_overlay* o) {
             const float xy[]={left,0,right,0,left,448,right,448};
             constexpr float uv[]={0,0,1,0,0,1,1,1};
             const auto& palette=weapon_palettes[s.weapon_theme];
-            // Controller: its shadow ink is the solid title plate (dev.104).
-            uint32_t colors[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),
+            // Controller: its title plate is solid, because the game's picture
+            // carries its own title under it. The shadow ink is the frames'
+            // dark line, as on the first pause menu.
+            uint32_t colors[]={(palette.classic_fill<<8)|(s.view==View::help_controller?255u:(s.weapon_fill&255u)),
                                      (palette.classic_edge<<8)|255u,(palette.light<<8)|255u,
-                                     (palette.classic_fill<<8)|(s.view==View::help_controller||s.view==View::help_monsterpedia||specials_view(s.view)?255u:(s.weapon_fill&255u)/3)};
+                                     (palette.shadow<<8)|255u};
+            // Save and Load: its surrounds join the game's recoloured fill.
+            if(s.view==View::shell_save)colors[3]=(palette.classic_fill<<8)|255u;
             if(s.beta){const auto beta=beta_inks(s.weapon_theme);
                 colors[0]=(beta.panel&~255u)|(s.weapon_fill&255u);colors[1]=beta.trim;colors[2]=beta.light;colors[3]=beta.shadow;}
             for(unsigned i:equipment_layers)if(i<count&&!(i==0&&s.view==View::shell_save))o->image_quad(o->context,images[i],xy,uv,colors[i]);
@@ -5149,10 +5191,9 @@ void draw(void*,const openrac_overlay* o) {
         // Default theme: the native Options screen, redrawn in the colourway.
         const auto& art=default_art[p.theme];
         const auto& palette=weapon_palettes[p.theme];
-        if(!p.quad(art.banner,px(148),20,px(357),63))p.panel(px(148),20,pw(209),43);
-        p.equipment_label(256,40.5f,17,white,s.title.empty()?"Options":s.title);
-        p.default_panel(px(82),70,pw(183),312);
-        p.default_panel(px(269),70,pw(153),312);
+        p.default_banner(px(151.4f),18,px(360.6f),63,s.title.empty()?"Options":s.title);
+        p.default_panel(px(80.5f),70,pw(184.5f),312);
+        p.default_panel(px(269),70,pw(155),312);
         const int n=static_cast<int>(s.rows.size());
         const float step=(default_rows_bottom-default_rows_top)/n,h=step*.8f;
         for(int i=0;i<n;++i){
@@ -5174,10 +5215,10 @@ void draw(void*,const openrac_overlay* o) {
             p.equipment_label(px((default_row_left+default_row_split)*.5f),y+h*.5f,std::min(15.f,h*.62f),chosen?white:pale,s.rows[i].label);
         }
         const auto& chosen=s.rows[std::clamp(s.cursor,0,n-1)];
-        const float rx=px(279),rw=pw(135);
-        std::string rest=chosen.full_label;float y=88;
+        const float rx=px(281),rw=pw(131);
+        std::string rest=chosen.full_label;float y=90;
         while(!rest.empty()&&y<330){size_t k=rest.size();while(k>1&&p.width(rest.substr(0,k),13)>rw)--k;if(k<rest.size()){auto space=rest.rfind(' ',k);if(space!=std::string::npos&&space>0)k=space;}p.text(rx,y,13,white,rest.substr(0,k),rw);rest.erase(0,k);while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);y+=17;}
-        p.equipment_right(px(410),362,14,white,OPENRAC_UI_TRIANGLE " Exit");
+        p.gadget_prompt(px(384),362,pw(60),white,true);
         return;
     }
     if(s.view==View::options && s.beta && !s.icon_draws.empty() && s.icon_draws.size()==s.rows.size()) {
@@ -5252,20 +5293,38 @@ void draw(void*,const openrac_overlay* o) {
             {"Learn the menu controls", "and current limitations.", ""},
             {"Return to the original", "game Options menu.", ""}
         };
-        p.panel(px(138),43,pw(236),37);
-        p.center(256,54,16,white,"NATIVE+");
+        const bool stock=s.native_layout;
         const float lx=px(88), lw=pw(166), rx=px(262), rw=pw(162);
-        p.panel(lx,88,lw,226);p.panel(rx,88,rw,226);
-        p.text(lx+pw(8),99,10,pale,"MENU",lw-pw(16));
+        if(stock){
+            // Default: the frames of its own Options page.
+            p.default_banner(px(151.4f),36,px(360.6f),81,"Native+");
+            p.default_panel(lx,88,lw,226);p.default_panel(rx,88,rw,226);
+        }else{
+            p.panel(px(138),43,pw(236),37);
+            p.center(256,54,16,white,"NATIVE+");
+            p.panel(lx,88,lw,226);p.panel(rx,88,rw,226);
+        }
+        p.text(lx+pw(stock?16:8),99,10,pale,"MENU",lw-pw(stock?32:16));
         for(size_t i=0;i<s.rows.size();++i) {
             const bool chosen=static_cast<int>(i)==s.cursor;const float y=121+29.f*i;
-            if(s.beta)p.beta_row(lx+pw(6),y,lw-pw(12),25,chosen);
+            if(stock)p.default_row(lx+pw(8),y,lw-pw(16),25,chosen);
+            else if(s.beta)p.beta_row(lx+pw(6),y,lw-pw(12),25,chosen);
             else if(!p.skin(chosen?menu_art[p.theme].selected:menu_art[p.theme].row,lx+pw(6),y,lw-pw(12),25,true))
                 p.chamfer(lx+pw(6),y,lw-pw(12),25,3,chosen?0x245B76FF:0x0A3349FF);
-            if(s.beta)p.text(lx+pw(30),y+4,12,chosen?0x143849FF:pale,s.rows[i].label,lw-pw(58));
+            if(stock)p.equipment_label(lx+lw*.5f,y+12.5f,14,chosen?white:pale,s.rows[i].label);
+            else if(s.beta)p.text(lx+pw(30),y+4,12,chosen?0x143849FF:pale,s.rows[i].label,lw-pw(58));
             else p.text(lx+pw(12),y+6,12,chosen?white:pale,s.rows[i].label,lw-pw(24));
         }
         const int k=std::clamp(s.cursor,0,5);
+        if(stock){
+            p.text(rx+pw(16),104,14,white,s.rows[k].label,rw-pw(32));
+            p.rect(rx+pw(16),126,rw-pw(32),1.2f,0x5894B4FF);
+            for(int i=0;i<3;++i)p.text(rx+pw(16),138+18.f*i,12,pale,desc[k][i],rw-pw(32));
+            p.default_panel(px(88),324,pw(336),42);
+            p.gadget_prompt(px(160),345,pw(110),white,false,"Select");
+            p.gadget_prompt(px(352),345,pw(110),white,true,"Back");
+            return;
+        }
         p.chamfer(rx+pw(7),98,rw-pw(14),45,4,0x24547AFF);
         p.text(rx+pw(12),106,12,white,s.rows[k].label,rw-pw(24));
         p.text(rx+pw(12),125,9,pale,"NATIVE+ MENU",rw-pw(24));
@@ -5277,17 +5336,11 @@ void draw(void*,const openrac_overlay* o) {
     }
     if(s.native_layout&&(s.view==View::camera||s.view==View::sound||s.view==View::controls||s.view==View::toggles||s.view==View::video)){
         // Default theme: the native submenu layout, redrawn in the colourway.
-        const auto& art=default_art[p.theme];
         float l=103.7f,r=407.f;
         if(s.view==View::sound){l=101.f;r=409.6f;}
         else if(s.view==View::controls){l=139.5f;r=371.f;}
         else if(s.view==View::toggles){if(s.title=="HelpDesk"){l=167.7f;r=343.f;}else{l=153.6f;r=357.f;}}
-        p.quad(art.tab,px(205),88,px(305),98);
-        p.quad(art.tab,px(205),298,px(305),309,0xFFFFFFFFu,true);
-        if(!p.quad(art.banner,px(151),45.8f,px(359.7f),90.8f))p.panel(px(151),45.8f,pw(208.7f),45);
-        p.equipment_label(256,67.5f,17,white,s.title);
-        p.default_panel(px(l),96.8f,pw(r-l),201.9f);
-        p.default_panel(px(192),307.4f,pw(126.7f),92.8f);
+        default_popup(p,px(l),96.8f,px(r),298.7f,px(255.4f),pw(1.f),s.title);
         const int n=static_cast<int>(s.rows.size());
         const auto lower=[](std::string v){for(char& c:v)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return v;};
         const auto upper=[](std::string v){for(char& c:v)if(c>='a'&&c<='z')c=char(c-'a'+'A');return v;};
@@ -5314,37 +5367,50 @@ void draw(void*,const openrac_overlay* o) {
         int shown_first=0,shown_end=0,total=0;
         if(s.view==View::video&&std::sscanf(s.hint.c_str(),"Display settings | %d-%d / %d",&shown_first,&shown_end,&total)==3&&shown_end<total)
             p.equipment_center(px(394),default_submenu_row(s.view,n,n-1),h,white,"v");
-        p.equipment_center(256,341,16,white,OPENRAC_UI_CROSS " Toggle");
-        p.equipment_center(256,369,16,white,OPENRAC_UI_TRIANGLE " Exit");
+        p.gadget_prompt(256,341,pw(110),white,false,"Toggle");
+        p.gadget_prompt(256,369,pw(110),white,true);
         return;
     }
     constexpr float headX=138, headW=236, bodyX=88, bodyW=336, footX=182, footW=148;
-    p.panel(px(headX),43,pw(headW),49);
-    std::string heading=s.view==View::list?"MODS":s.title;
-    if(p.width(heading,16)>pw(headW-20)) {
+    // Default: the same pop-up as its Camera page, with pointed rows.
+    const bool stock=s.native_layout;
+    std::string heading=s.view==View::list?stock?"Mods":"MODS":s.title;
+    if(stock)default_popup(p,px(bodyX),96.8f,px(bodyX+bodyW),300.5f,256,pw(1.f),heading);
+    else p.panel(px(headX),43,pw(headW),49);
+    if(stock);
+    else if(p.width(heading,16)>pw(headW-20)) {
         p.text(256-pw(headW-20)/2,58,12,white,heading,pw(headW-20));
     } else p.center(256,57,16,white,heading);
-    p.panel(px(bodyX),96,pw(bodyW),205);
+    if(!stock)p.panel(px(bodyX),96,pw(bodyW),205);
     const float left=px(bodyX+10), right=px(bodyX+bodyW-10);
     const float inner=pw(bodyW-20);
     // Compact blueprint information strip INSIDE the main frame. The underlying
     // Camera body cannot be made transparent through the public SDK.
-    p.chamfer(left,104,inner,36,4,0x3B789AFF);
-    p.chamfer(left+1,105,inner-2,34,3,0x24547AFF);
-    for(float x=left+9;x<right-3;x+=pw(12))p.rect(x,108,0.45f,27,0x75ABD233);
-    for(int y=110;y<137;y+=8)p.rect(left+3,float(y),inner-6,0.45f,0x75ABD233);
-    p.text(left+6,109,12,white,s.view==View::list?"Installed mods":s.view==View::detail?"Mod settings":s.title,inner-12);
-    p.text(left+6,125,10,pale,s.hint,inner-12);
+    if(stock){
+        // One line over the rows, clear of the body's cut corners.
+        p.text(left+pw(8),112,12,white,s.view==View::list?"Installed mods":s.view==View::detail?"Mod settings":"",inner*.4f);
+        const bool alone=s.view!=View::list&&s.view!=View::detail;
+        p.text(alone?left+pw(8):right-pw(8),113,11,pale,s.hint,alone?inner-pw(16):inner*.55f,!alone);
+        p.rect(left,132,inner,1.2f,0x5894B4FF);
+    }else{
+        p.chamfer(left,104,inner,36,4,0x3B789AFF);
+        p.chamfer(left+1,105,inner-2,34,3,0x24547AFF);
+        for(float x=left+9;x<right-3;x+=pw(12))p.rect(x,108,0.45f,27,0x75ABD233);
+        for(int y=110;y<137;y+=8)p.rect(left+3,float(y),inner-6,0.45f,0x75ABD233);
+        p.text(left+6,109,12,white,s.view==View::list?"Installed mods":s.view==View::detail?"Mod settings":s.title,inner-12);
+        p.text(left+6,125,10,pale,s.hint,inner-12);
+    }
     if(s.asking){
         p.center(256,192,14,white,"Reset mod browser and font preferences?");
         p.center(256,218,11,pale,OPENRAC_UI_CROSS " Yes   " OPENRAC_UI_TRIANGLE " No");
     }else{
-        const float step=std::min(24.f,151.f/std::max<size_t>(1,s.rows.size()));
+        const float step=std::min(24.f,(stock?146.f:151.f)/std::max<size_t>(1,s.rows.size()));
         const float h=std::min(13.f,step-4.f);
         for(size_t i=0;i<s.rows.size();++i){
-            const auto& r=s.rows[i];float y=144+step*i;
+            const auto& r=s.rows[i];float y=(stock?140:144)+step*i;
             bool selected=static_cast<int>(i)==s.cursor&&r.kind!=OPENRAC_UI_TEXT;
-            if(s.beta)p.beta_row(left,y,inner,step-2,selected);
+            if(stock)p.default_row(left,y,inner,step-2,selected);
+            else if(s.beta)p.beta_row(left,y,inner,step-2,selected);
             else if(!p.skin(selected?menu_art[p.theme].selected:menu_art[p.theme].row,left,y,inner,step-2,true)){
                 p.chamfer(left,y,inner,step-2,3,selected?0xD7F4FFFF:0x4B839EFF);
                 p.chamfer(left+1,y+1,inner-2,step-4,2,selected?0x245B76FF:0x0A3349FF);
@@ -5355,7 +5421,7 @@ void draw(void*,const openrac_overlay* o) {
             const float labelSpace=val.empty()?inner-14:inner*0.60f-10;
             const float valueSpace=inner*0.40f-10;
             const auto ink=s.beta&&selected?0x143849FF:selected?white:pale;
-            const float inset=s.beta?inner*.15f:6.f;
+            const float inset=s.beta?inner*.15f:stock?pw(12):6.f;
             // Beta's bar has a notch along its bottom: its middle is higher.
             const float text_y=y+(step-2-h)/2-(s.beta?(step-2)*.09f:0.f);
             p.text(left+inset,text_y,h,ink,label,labelSpace-(inset-6));
@@ -5378,6 +5444,12 @@ void draw(void*,const openrac_overlay* o) {
             }
             if(!val.empty())p.text(right-inset,text_y,h,s.beta?ink:white,val,valueSpace-(inset-6),true);
         }
+    }
+    if(stock){
+        const bool change=s.view==View::preferences||s.view==View::appearance;
+        p.gadget_prompt(256,343.5f,pw(110),white,false,s.asking?"Yes":change?"Change":"Select");
+        p.gadget_prompt(256,371.5f,pw(110),white,true,s.asking?"No":"Back");
+        return;
     }
     p.panel(px(footX),307,pw(footW),96);
     // No redundant Controls heading.

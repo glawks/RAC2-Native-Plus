@@ -16,25 +16,7 @@
 // the game's icons, pictures and bars stay clear.
 namespace beta_shell {
 using namespace classic_weapons;
-using Shape=std::vector<Point>;
 constexpr int w=gadget_shell::w,h=gadget_shell::h;
-// Move every edge of a closed outline inwards by d (outwards if negative).
-// A canvas unit is wider than it is high (768 x 672 over 4:3): `ax` is that
-// ratio, so a rim is as thick at the sides as at the top.
-inline Shape inset(const Shape& in,float d,float ax){
-    const size_t n=in.size();Shape p=in,out(n);
-    for(auto& q:p)q.x*=ax;
-    float area=0;
-    for(size_t i=0;i<n;++i){const auto a=p[i],b=p[(i+1)%n];area+=a.x*b.y-b.x*a.y;}
-    if(area<0)d=-d;
-    const auto normal=[](Point a,Point b){const float x=b.x-a.x,y=b.y-a.y,l=std::max(1e-3f,std::sqrt(x*x+y*y));return Point{-y/l,x/l};};
-    for(size_t i=0;i<n;++i){
-        const auto u=normal(p[(i+n-1)%n],p[i]),v=normal(p[i],p[(i+1)%n]);
-        const float k=d/std::max(.3f,1.f+u.x*v.x+u.y*v.y);
-        out[i]={(p[i].x+(u.x+v.x)*k)/ax,p[i].y+(u.y+v.y)*k};
-    }
-    return out;
-}
 // A box with Beta's corners: c on the long cuts, s on the short ones.
 inline Shape box(float l,float t,float r,float b,float c=18.f,float s=5.f){
     if(c<=0&&s<=0)return {{l,t},{r,t},{r,b},{l,b}};

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 glawks
 #pragma once
-#include "gadget_shell.h"
+#include "popup_shell.h"
 
 namespace help_shell {
 // Weapons Help and Gadgets Help (dev.98): one native object (the game's item
@@ -27,8 +27,7 @@ inline classic_weapons::Mask items_help(){
     shape({{120,102},{131,89},{346,89},{358,102},{358,550},{345,564},{120,564}},trim);
     shape({{125,104},{134,94},{343,94},{353,104},{353,547},{342,559},{125,559}},panel);
     // Help video.
-    shape({{348,97},{358,86},{693,86},{702,95},{702,342},{692,352},{348,352}},trim);
-    shape({{356,97},{692,97},{692,341},{356,341}},clear);
+    Frame{mask}.view({{348,97},{358,86},{693,86},{702,95},{702,342},{692,352},{348,352}},{{356,97},{692,97},{692,341},{356,341}});
     // Lower panel: the second text and Exit.
     shape({{362,370},{380,353},{722,353},{738,372},{738,600},{708,636},{380,636},{362,620}},trim);
     shape({{368,373},{383,359},{718,359},{732,374},{732,598},{705,630},{383,630},{368,617}},panel);
@@ -78,8 +77,7 @@ inline classic_weapons::Mask help_moves(){
     shape({{40,100},{53,86},{358,86},{358,612},{76,612},{40,576}},trim);
     shape({{46,102},{56,92},{352,92},{352,606},{79,606},{46,573}},panel);
     // Help video: a Native+ rim around the game's picture.
-    shape({{356,92},{366,82},{712,82},{722,92},{722,342},{356,342}},trim);
-    shape({{365,92},{701,92},{701,333},{365,333}},clear);
+    Frame{mask}.view({{356,92},{366,82},{712,82},{722,92},{722,342},{356,342}},{{365,92},{701,92},{701,333},{365,333}});
     // Help text and Exit.
     shape({{362,368},{378,352},{726,352},{738,364},{738,598},{712,626},{362,626}},trim);
     shape({{368,371},{381,358},{722,358},{732,368},{732,596},{709,620},{368,620}},panel);
@@ -95,18 +93,11 @@ inline classic_weapons::Mask help_controller(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
     Mask mask(w,h);
-    const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
-    shape({{30,157},{738,157},{761,180},{761,444},{740,467},{28,467},{7,446},{7,180}},trim);
-    shape({{34,163},{734,163},{755,184},{755,440},{736,461},{32,461},{13,442},{13,184}},clear);
-    shape({{172,120},{199,86},{569,86},{596,120},{569,154},{486,154},{486,164},{280,164},{280,154},{199,154}},trim);
-    shape({{180,120},{203,92},{565,92},{588,120},{565,148},{479,148},{471,156},{293,156},{285,148},{203,148}},light);
-    shape({{186,120},{206,96},{562,96},{582,120},{562,144},{206,144}},shadow);
-    // Close the notch above the Exit box (the scene showed through it).
-    shape({{290,476},{478,476},{478,492},{290,492}},panel);
-    // dev.105: the join to the picture (the game's backdrop showed there).
-    shape({{284,465},{484,465},{484,482},{284,482}},trim);
-    shape({{254,478},{298,478},{308,490},{458,490},{468,478},{512,478},{512,608},{502,618},{264,618},{254,608}},trim);
-    shape({{260,484},{296,484},{306,496},{460,496},{470,484},{506,484},{506,605},{499,612},{267,612},{260,605}},panel);
+    const Frame frame{mask};
+    popup_shell::link(frame,282,148,486,164);
+    frame.twin(popup_shell::body(7,157,761,467),clear);
+    popup_shell::banner(frame,172,86,596,154);
+    popup_shell::prompt(frame,254,478,512,618,467);
     return mask;
 }
 // Ship Help (dev.103): options_menu_draw's frame (resident sprites
@@ -124,8 +115,7 @@ inline classic_weapons::Mask help_ship(){
     shape({{30,56},{58,28},{410,28},{434,56}},light);
     shape({{34,54},{60,31},{408,31},{429,54}},panel);
     // Ship model.
-    shape({{28,66},{596,66},{596,360},{28,360}},trim);
-    shape({{50,76},{574,76},{588,90},{588,336},{572,352},{52,352},{36,336},{36,90}},clear);
+    Frame{mask}.view(cut_box(28,66,596,360,16,18.5f),{{50,76},{574,76},{588,90},{588,336},{572,352},{52,352},{36,336},{36,90}});
     // Controller icon and "Rotate Ship".
     shape({{600,70},{744,70},{744,264},{600,264}},trim);
     shape({{606,76},{738,76},{738,258},{606,258}},panel);
@@ -137,7 +127,7 @@ inline classic_weapons::Mask help_ship(){
     shape({{38,376},{52,362},{702,362},{716,376},{716,506},{38,506}},trim);
     shape({{44,379},{55,368},{699,368},{710,379},{710,500},{44,500}},panel);
     // Ship part choices and the selection box.
-    shape({{44,514},{722,514},{740,532},{740,634},{30,634},{30,545},{44,531}},trim);
+    Frame{mask}.fill(inset({{60,524},{708,524},{724,540},{724,608},{708,624},{60,624},{44,608},{44,540}},-4.5f,7.f/6.f),trim);
     shape({{60,524},{708,524},{724,540},{724,608},{708,624},{60,624},{44,608},{44,540}},clear);
     return mask;
 }
@@ -150,37 +140,33 @@ inline classic_weapons::Mask help_monsterpedia(){
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
     Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
+    const Frame frame{mask};
+    // Behind everything: the game's light backdrop must not show in a join.
+    shape({{18,390},{756,390},{756,430},{18,430}},trim);
+    shape({{22.5f,390},{751.5f,390},{751.5f,430},{22.5f,430}},shadow);
     // Title and stats column.
-    shape({{18,58},{52,22},{436,22},{436,404},{36,404},{18,386}},trim);
-    shape({{24,60},{55,28},{430,28},{430,398},{39,398},{24,383}},panel);
-    shape({{28,58},{58,32},{426,32},{426,74},{28,74}},light);
-    shape({{32,58},{60,36},{422,36},{422,70},{32,70}},panel);
-    shape({{24,78},{430,78},{430,84},{24,84}},trim);
+    frame.rim({{18,58},{52,22},{436,22},{436,404},{18,404}},5.5f);
+    shape({{22,77},{432,77},{432,81.7f},{22,81.7f}},trim);
+    shape({{29,60},{58,32.5f},{425,32.5f},{425,72.5f},{29,72.5f}},light);
+    shape({{31,61},{59,34.8f},{423,34.8f},{423,70.2f},{31,70.2f}},panel);
     // Stat bar tracks: the game's bars (HUD x 31..275) show through.
     // dev.111 (openings) / dev.112 (Native+ tracks): only over the bar and its dark track (canvas x 45.5
     // to 410.5, track top to top + 12, measured in glawks's dev.110 capture):
     // the game's light track rims sit inside the bar's rect (left x 43-45,
     // right 410.5-414, bottom band top + 12..16) and cannot be hidden.
     for(const float top:{125.5f,173.5f,223.5f,272.5f}){
-        shape({{38,top-5},{420,top-5},{420,top+21},{38,top+21}},trim);
+        frame.fill(cut_box(38,top-5,420,top+17,7,8),trim);
         // dev.112: an opaque dark track (shadow ink) for the Native+ bar.
         shape({{45.f,top},{413.f,top},{413.f,top+12},{45.f,top+12}},shadow);
     }
     shape({{24,352},{430,352},{430,358},{24,358}},trim);
     // Monster picture, over the game's light backdrop around it (dev.108:
     // that backdrop is not one of the page's sprites, so Native+ covers it).
-    shape({{434,22},{724,22},{756,54},{756,412},{434,412}},trim);
-    shape({{440,28},{721,28},{750,57},{750,406},{440,406}},panel);
-    shape({{444,52},{738,52},{746,60},{746,396},{444,396}},trim);
-    shape({{448,56},{736,56},{742,62},{742,392},{448,392}},clear);
-    // The join under the stats column and the picture (dev.111: the game's
-    // light backdrop showed there).
-    shape({{16,396},{756,396},{756,418},{16,418}},trim);
+    frame.rim({{431,22},{724,22},{756,58},{756,404},{431,404}},5.5f);
+    frame.view({{441,48.5f},{740,48.5f},{749.f,58.5f},{749.f,399},{441,399}},{{448,56},{736,56},{742,62},{742,392},{448,392}});
     // Name bar and help text.
-    shape({{16,410},{740,410},{756,426},{756,606},{724,640},{44,640},{16,612}},trim);
-    shape({{22,416},{737,416},{750,429},{750,603},{721,634},{47,634},{22,609}},panel);
-    shape({{52,438},{734,438},{734,480},{52,480}},trim);
-    shape({{56,442},{730,442},{730,476},{56,476}},panel);
+    frame.rim({{36,410},{736,410},{756,433},{756,606},{726,640},{46,640},{16,606},{16,433}},5.5f);
+    frame.rim(cut_box(50,437,736,481,12,14),4.f);
     // The game's prev / next arrows.
     shape({{58,445},{82,445},{82,473},{58,473}},clear);
     shape({{706,445},{730,445},{730,473},{706,473}},clear);

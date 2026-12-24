@@ -35,6 +35,44 @@ inline void polygon_on(Mask& mask,int w,int h,const Point* first,const Point* la
 inline void polygon_on(Mask& mask,int w,int h,Poly pts,Ink ink){polygon_on(mask,w,h,pts.begin(),pts.end(),ink);}
 inline void polygon(Mask& mask,Poly pts,Ink ink){polygon_on(mask,width,height,pts,ink);}
 inline void octagon(Mask& m,float l,float t,float r,float b,float cut,Ink ink){polygon(m,{{l+cut,t},{r-cut,t},{r,t+cut},{r,b-cut},{r-cut,b},{l+cut,b},{l,b-cut},{l,t+cut}},ink);}
+using Shape=std::vector<Point>;
+// Move every edge of a closed outline inwards by d (outwards if negative).
+// `ax` is how much wider than high one unit of the picture is.
+inline Shape inset(const Shape& in,float d,float ax){
+    const size_t n=in.size();Shape p=in,out(n);
+    for(auto& q:p)q.x*=ax;
+    float area=0;
+    for(size_t i=0;i<n;++i){const auto a=p[i],b=p[(i+1)%n];area+=a.x*b.y-b.x*a.y;}
+    if(area<0)d=-d;
+    const auto normal=[](Point a,Point b){const float x=b.x-a.x,y=b.y-a.y,l=std::max(1e-3f,std::sqrt(x*x+y*y));return Point{-y/l,x/l};};
+    for(size_t i=0;i<n;++i){
+        const auto u=normal(p[(i+n-1)%n],p[i]),v=normal(p[i],p[(i+1)%n]);
+        const float k=d/std::max(.3f,1.f+u.x*v.x+u.y*v.y);
+        out[i]={(p[i].x+(u.x+v.x)*k)/ax,p[i].y+(u.y+v.y)*k};
+    }
+    return out;
+}
+// The Default theme's frames (dev.123), all taken from the first pause menu:
+// 45-degree cuts, rims of one thickness, and a solid dark line or surround
+// where the game's art would show. A rim is as thick at the sides as at the
+// top: a 768 x 672 canvas unit is 7/6 as wide as it is high (`ax`).
+struct Frame {
+    Mask& mask;float ax=7.f/6.f,unit=1.f;
+    void fill(const Shape& p,Ink ink) const {polygon_on(mask,mask.w,mask.h,p.data(),p.data()+p.size(),ink);}
+    // One rim: a page's outline, or a window inside a page.
+    void rim(const Shape& p,float thick=4.5f,Ink centre=panel) const {fill(p,trim);fill(inset(p,thick*unit,ax),centre);}
+    // The first menu's double rim: outer rim, dark line, inner line. For
+    // everything that stands on its own.
+    void twin(const Shape& p,Ink centre=panel) const {
+        fill(p,trim);fill(inset(p,5.f*unit,ax),shadow);
+        fill(inset(p,7.5f*unit,ax),trim);fill(inset(p,9.5f*unit,ax),centre);
+    }
+    // A window on the game's own picture: rim, surround, opening.
+    void view(const Shape& p,const Shape& opening,float thick=4.5f,Ink surround=shadow) const {rim(p,thick,surround);fill(opening,clear);}
+};
+inline Shape cut_box(float l,float t,float r,float b,float cx,float cy){
+    return {{l+cx,t},{r-cx,t},{r,t+cy},{r,b-cy},{r-cx,b},{l+cx,b},{l,b-cy},{l,t+cy}};
+}
 // Classic cells have a distinct lower XP tab, not a simple octagon.
 inline void cell_outline(Mask& m,float x,float y,Ink ink){
     polygon(m,{{x+19,y},{x+96,y},{x+116,y+19},{x+116,y+75},
@@ -64,8 +102,9 @@ inline Mask shell(){
     polygon(m,{{786,83},{813,55},{1323,55},{1353,84},{1353,412},{1307,458},{814,458},{786,431}},trim);
     // Exact preview bounds with a small safety margin; the wide lower blue
     // lip contains the original-style dark decorative XP trough.
+    Frame{m,1.f,1.38f}.fill(inset({{786,83},{813,55},{1323,55},{1353,84},{1353,412},{1307,458},{814,458},{786,431}},6.f,1.f),shadow);
     polygon(m,{{812,60},{1320,60},{1347,86},{1347,408},{1321,433},{812,433}},clear);
-    polygon(m,{{884,441},{1293,441},{1293,456},{884,456}},panel);
+    polygon(m,{{884,440},{1293,440},{1293,446},{884,446}},trim);
     // Safe openings around all native icons, XP bars and the animated cursor.
     // Match the outer slot silhouette to avoid a scenery-coloured halo.
     for(int r=0;r<6;++r)for(int c=0;c<4;++c){float x=269.f+129.8f*c,y=124.f+104.9f*r;cell_outline(m,x,y,clear);xp_opening(m,x,y);}

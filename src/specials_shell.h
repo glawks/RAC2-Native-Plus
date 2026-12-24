@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 glawks
 #pragma once
-#include "gadget_shell.h"
+#include "popup_shell.h"
 
 namespace specials_shell {
 // Specials sub-pages (dev.113). Cheats (DrawUnlockableOptionsMenu), Random
@@ -18,23 +18,16 @@ inline classic_weapons::Mask popup(float left,bool picture=false){
     Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     const float right=768.f-left;
-    // Box of rows.
-    shape({{left+21,164},{right-21,164},{right,186},{right,451},{right-21,473},{left+21,473},{left,451},{left,186}},trim);
-    shape({{left+24,170},{right-24,170},{right-6,188},{right-6,449},{right-24,467},{left+24,467},{left+6,449},{left+6,188}},panel);
-    // Title banner (its arrows included) and its join to the box.
-    shape({{174,123},{201,89},{567,89},{594,123},{567,157},{486,157},{486,168},{282,168},{282,157},{201,157}},trim);
-    shape({{182,123},{205,95},{563,95},{586,123},{563,151},{479,151},{471,159},{297,159},{289,151},{205,151}},light);
-    shape({{188,123},{208,99},{560,99},{580,123},{560,147},{208,147}},panel);
-    // The prompt box, its join to the box of rows, and a fill for the notch
-    // between them (the scene showed through it).
-    shape({{290,480},{478,480},{478,496},{290,496}},panel);
-    shape({{284,469},{484,469},{484,486},{284,486}},trim);
-    shape({{257,482},{300,482},{310,494},{458,494},{468,482},{511,482},{511,612},{501,622},{267,622},{257,612}},trim);
-    shape({{263,488},{298,488},{308,500},{460,500},{470,488},{505,488},{505,609},{498,616},{270,616},{263,609}},panel);
+    const Frame frame{mask};
+    popup_shell::link(frame,282,150,486,170);
+    frame.twin(popup_shell::body(left,164,right,473));
+    // Title banner (over the game's arrows).
+    popup_shell::banner(frame,174,89,594,157);
+    popup_shell::prompt(frame,257,482,511,622,473);
     if(picture){
         // The game's picture frame (AppendScreenRectPacket, 2 HUD units)
         // sits under a Native+ rim; the picture shows through.
-        shape({{465,203},{680,203},{680,435},{465,435}},trim);
+        shape({{465.5f,203.5f},{679.f,203.5f},{679.f,434.5f},{465.5f,434.5f}},trim);
         shape({{471.5f,210.5f},{673.f,210.5f},{673.f,427.5f},{471.5f,427.5f}},clear);
     }
     return mask;
@@ -53,30 +46,28 @@ inline classic_weapons::Mask preview(bool skill){
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
     Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
-    shape({{20,61},{52,28},{489,28},{517,62},{722,62},{746,86},{746,606},{715,639},{52,639},{20,605},{20,578},{42,578},{42,442},{20,442}},trim);
-    // Title plate.
-    shape({{28,64},{55,35},{486,35},{508,62},{508,79},{28,79}},light);
-    shape({{32,66},{57,39},{484,39},{503,62},{503,75},{32,75}},panel);
-    // Lower window.
-    shape({{48,438},{740,438},{740,603},{712,633},{56,633},{48,625}},panel);
+    const Frame frame{mask};
+    frame.rim({{20,61},{52,28},{489,28},{517,62},{722,62},{746,86},{746,606},{715,642},{52,642},{20,605},{20,578},{42,578},{42,442},{20,442}},5.5f);
+    // Title plate, its rule and the lower window's.
+    shape({{30,64},{56,37.5f},{484,37.5f},{505,62},{505,74.5f},{30,74.5f}},light);
+    shape({{32,65},{57,39.8f},{483,39.8f},{503,63},{503,72.2f},{32,72.2f}},panel);
+    shape({{25,79},{742,79},{742,83.5f},{25,83.5f}},trim);
+    shape({{42,432},{742,432},{742,436.5f},{42,436.5f}},trim);
     // Scroll arrows: a Native+ rim over the game's frame lines.
-    shape({{55,442},{101,442},{101,600},{55,600}},trim);
-    shape({{61.5f,449.f},{94.5f,449.f},{94.5f,593.f},{61.5f,593.f}},clear);
+    frame.view({{55,442},{101,442},{101,600},{55,600}},{{61.5f,449.f},{94.5f,449.f},{94.5f,593.f},{61.5f,593.f}},4.f);
     // Selection lane.
     shape({{108,501.5f},{732,501.5f},{732,543.5f},{108,543.5f}},light);
     shape({{110.5f,504.f},{729.5f,504.f},{729.5f,541.f},{110.5f,541.f}},shadow);
     if(skill){
         // Preview picture and the help text box (with the game's divider
         // line under a Native+ rule) beside it.
-        shape({{33,92},{512,92},{512,396},{33,396}},trim);
-        shape({{40.5f,99.5f},{504.5f,99.5f},{504.5f,388.5f},{40.5f,388.5f}},clear);
-        shape({{521,94},{722,94},{732,104},{732,384},{722,394},{521,394}},panel);
-        shape({{521,350},{732,350},{732,358},{521,358}},trim);
+        frame.view({{33,91},{512,91},{512,397},{33,397}},{{40.5f,99.5f},{504.5f,99.5f},{504.5f,388.5f},{40.5f,388.5f}});
+        frame.rim({{518,91},{714,91},{734,114},{734,374},{714,397},{518,397}});
+        shape({{521,350},{731,350},{731,354.5f},{521,354.5f}},trim);
     }else{
-        shape({{34,104},{44,94},{134,94},{134,394},{44,394},{34,384}},panel);
-        shape({{142,92},{621,92},{621,396},{142,396}},trim);
-        shape({{149.f,98.5f},{614.5f,98.5f},{614.5f,388.5f},{149.f,388.5f}},clear);
-        shape({{630,94},{724,94},{734,104},{734,384},{724,394},{630,394}},panel);
+        frame.rim({{32,114},{52,91},{136,91},{136,397},{52,397},{32,374}});
+        frame.view({{142,91},{621,91},{621,397},{142,397}},{{149.f,98.5f},{614.5f,98.5f},{614.5f,388.5f},{149.f,388.5f}});
+        frame.rim({{627,91},{714,91},{734,114},{734,374},{714,397},{627,397}});
     }
     return mask;
 }

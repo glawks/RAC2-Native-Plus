@@ -105,9 +105,11 @@ inline Art box(){
         {octagon(9,9,127,67,12),panel},
     };
 }
-// Trapezoid link between stacked panels; 400 x 30.
+// Dark tie between a banner and the panel under it; 400 x 30.
 constexpr float tab_w=400,tab_h=30;
-inline Art tab(){return {{{{0,30},{26,0},{374,0},{400,30}},trim}};}
+inline Art tab(){return {
+    {{{0,30},{0,0},{400,0},{400,30}},trim},
+    {{{8,30},{8,0},{392,0},{392,30}},shadow}};}
 
 // Row icons as white masks; 128 x 128. Unknown labels draw no icon.
 enum class Icon { none, help, save, load, controller, keyboard, sound, camera, video, subtitles, quit, mods, star };

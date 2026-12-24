@@ -28,7 +28,7 @@ static std::vector<std::string> drawn_text;
 static bool check_prompt_bounds=false; static bool capture_ink=false; static float ink_top=448,ink_bottom=0; static float first_ink_top=448; static float prompt_left=0,prompt_right=512;
 static int button_scheme=OPENRAC_BUTTONS_KEYS; static bool remapped=false; static bool long_binding=false;
 static float aspect=16.f/9.f;
-static bool checking_gaps=false, checking_native_body=false;
+static bool checking_extent=false, checking_native_body=false;
 static bool checking_slot_margins=false; static int margin_calls=0;
 static openrac_overlay_fn overlay_callback;
 static TextLookup lookup_cb=nullptr;
@@ -56,8 +56,8 @@ int main(){
   // Nothing is left hanging in the notch of a row without a link.
   const auto row=beta_menu::artwork(false,plain);assert(row[4*(size_t(125)*beta_menu::width+150)+3]==0);
   // The popups' notch above the prompt box is filled.
-  assert(specials_shell::popup(specials_shell::cheats_left).at(384,490)==classic_weapons::panel);
-  assert(help_shell::help_controller().at(384,486)==classic_weapons::panel);}
+  assert(specials_shell::popup(specials_shell::cheats_left).at(384,490)!=classic_weapons::clear);
+  assert(help_shell::help_controller().at(384,486)!=classic_weapons::clear);}
  // Beta's own page windows (dev.119): the game's icons, pictures, bars and
  // rows stay clear exactly where they do on Default, and no more of the
  // game's art shows round the outside than a sliver at a long cut.
@@ -75,15 +75,20 @@ int main(){
    const Mask& plain=pair.first;const Mask& beta=pair.second;
    assert(plain.w==beta.w&&plain.h==beta.h);
    const int W=plain.w,H=plain.h;
-   std::vector<uint8_t> outside(size_t(W)*H,0);std::vector<int> todo;
-   const auto visit=[&](int x,int y){if(x<0||y<0||x>=W||y>=H||outside[size_t(y)*W+x]||plain.at(x,y)!=clear)return;outside[size_t(y)*W+x]=1;todo.push_back(y*W+x);};
-   for(int x=0;x<W;++x){visit(x,0);visit(x,H-1);}
-   for(int y=0;y<H;++y){visit(0,y);visit(W-1,y);}
-   while(!todo.empty()){const int i=todo.back();todo.pop_back();visit(i%W+1,i/W);visit(i%W-1,i/W);visit(i%W,i/W+1);visit(i%W,i/W-1);}
+   const auto surround=[&](const Mask& mask){
+    std::vector<uint8_t> out(size_t(W)*H,0);std::vector<int> todo;
+    const auto visit=[&](int x,int y){if(x<0||y<0||x>=W||y>=H||out[size_t(y)*W+x]||mask.at(x,y)!=clear)return;out[size_t(y)*W+x]=1;todo.push_back(y*W+x);};
+    for(int x=0;x<W;++x){visit(x,0);visit(x,H-1);}
+    for(int y=0;y<H;++y){visit(0,y);visit(W-1,y);}
+    while(!todo.empty()){const int i=todo.back();todo.pop_back();visit(i%W+1,i/W);visit(i%W-1,i/W);visit(i%W,i/W+1);visit(i%W,i/W-1);}
+    return out;};
+   // Default's inner rim may stand over a picture's edge; only what shows
+   // round the outside counts.
+   const auto outside=surround(plain),beta_outside=surround(beta);
    int uncovered=0;
    for(int y=0;y<H;++y)for(int x=0;x<W;++x){
     if(plain.at(x,y)==clear&&!outside[size_t(y)*W+x])assert(beta.at(x,y)==clear);
-    uncovered+=plain.at(x,y)!=clear&&beta.at(x,y)==clear;}
+    uncovered+=plain.at(x,y)!=clear&&beta_outside[size_t(y)*W+x];}
    assert(uncovered<W*H/300);
   }
   // Keyboard and mouse, Video, Save, Load: the rows, slots, picture and card.
@@ -126,12 +131,12 @@ int main(){
  a.hook=[](openrac_mod*,const char* name,const char* sig,void* replacement,void** original){if(std::string(name)=="Item_Colors"){assert(std::string(sig)=="void(i32,u32,u32,u32)");item_colors_cb=reinterpret_cast<ItemColors>(replacement);*original=reinterpret_cast<void*>(&fake_item_colors);return OPENRAC_HOOK_OK;}assert(std::string(name)=="Text_ById"&&std::string(sig)=="i32(i32)");lookup_cb=reinterpret_cast<TextLookup>(replacement);*original=reinterpret_cast<void*>(&fake_lookup);return OPENRAC_HOOK_OK;};
  a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){assert(phases==OPENRAC_OVERLAY_MENU);overlay_callback=f;return 0;};
  openrac_overlay o{};o.size=sizeof o;o.phase=OPENRAC_OVERLAY_MENU;
- o.rect=[](void*,float x,float y,float w,float h,uint32_t){if(blend_now!=0)++wash_rects;assert(x>=0&&y>=0&&x+w<=512&&y+h<=448);if(checking_native_body){assert(!(x<390&&x+w>122&&y<280&&y+h>108));}if(checking_gaps) { assert(!(y<94&&y+h>94)); assert(!(y<304&&y+h>304)); assert(!(y<43||y+h>403)); } ++drawn_rects;};
+ o.rect=[](void*,float x,float y,float w,float h,uint32_t){if(blend_now!=0)++wash_rects;assert(x>=0&&y>=0&&x+w<=512&&y+h<=448);if(checking_native_body){assert(!(x<390&&x+w>122&&y<280&&y+h>108));}if(checking_extent) { assert(!(y<43||y+h>403)); } ++drawn_rects;};
  o.set_blend=[](void*,uint32_t b){if(b>OPENRAC_OVERLAY_BLEND_SUBTRACT)return 0;blend_now=b;return 1;};
- o.image_quad=[](void*,int id,const float* xy,const float* uv,uint32_t c){assert(id>0);for(const auto& a:default_art)if(id==a.banner)++default_banner_draws;if(std::find(default_icons.begin(),default_icons.end(),id)!=default_icons.end())++default_icon_draws;if(id==native_ring_image){++ring_draws;if(c==0xF3F3F4FFu)++equipped_rings;}if(!(blend_now==OPENRAC_OVERLAY_BLEND_ALPHA))assert(!"overlay art drawn while a wash blend is active");for(size_t i=0;i<gadget_images.size();++i)if(id==gadget_images[i])drawn_gadget_colors[i]=c;if(id==classic_images[3])drawn_shadow=c;if(checking_slot_margins&&id==classic_images[5]){++margin_calls;const int col=int(std::lround((uv[0]*1649.f-269.f)/129.8f)),row=int(std::lround((uv[1]*928.f-124.f)/104.9f));assert(col>=0&&col<4&&row>=0&&row<6&&row*4+col!=snapshot.cursor);}if(capture_ink){if(first_ink_top==448)first_ink_top=xy[1];ink_top=std::min(ink_top,xy[1]);ink_bottom=std::max(ink_bottom,xy[5]);}if(check_prompt_bounds){assert(xy[0]>=prompt_left-.01f&&xy[2]<=prompt_right+.01f);}for(int j=0;j<8;j+=2){assert(xy[j]>=0&&xy[j]<=512&&xy[j+1]>=0&&xy[j+1]<=448);assert(uv[j]>=0&&uv[j]<=1&&uv[j+1]>=0&&uv[j+1]<=1);} if(checking_native_body){assert(!(xy[0]<390&&xy[2]>122&&xy[1]<280&&xy[5]>108));}if(checking_gaps){assert(!(xy[1]<94&&xy[5]>94));assert(!(xy[1]<304&&xy[5]>304));}if((c&255)<255)saw_alpha=true;++image_calls;};
+ o.image_quad=[](void*,int id,const float* xy,const float* uv,uint32_t c){assert(id>0);for(const auto& a:default_art)if(id==a.banner)++default_banner_draws;if(std::find(default_icons.begin(),default_icons.end(),id)!=default_icons.end())++default_icon_draws;if(id==native_ring_image){++ring_draws;if(c==0xF3F3F4FFu)++equipped_rings;}if(!(blend_now==OPENRAC_OVERLAY_BLEND_ALPHA))assert(!"overlay art drawn while a wash blend is active");for(size_t i=0;i<gadget_images.size();++i)if(id==gadget_images[i])drawn_gadget_colors[i]=c;if(id==classic_images[3])drawn_shadow=c;if(checking_slot_margins&&id==classic_images[5]){++margin_calls;const int col=int(std::lround((uv[0]*1649.f-269.f)/129.8f)),row=int(std::lround((uv[1]*928.f-124.f)/104.9f));assert(col>=0&&col<4&&row>=0&&row<6&&row*4+col!=snapshot.cursor);}if(capture_ink){if(first_ink_top==448)first_ink_top=xy[1];ink_top=std::min(ink_top,xy[1]);ink_bottom=std::max(ink_bottom,xy[5]);}if(check_prompt_bounds){assert(xy[0]>=prompt_left-.01f&&xy[2]<=prompt_right+.01f);}for(int j=0;j<8;j+=2){assert(xy[j]>=0&&xy[j]<=512&&xy[j+1]>=0&&xy[j+1]<=448);assert(uv[j]>=0&&uv[j]<=1&&uv[j+1]>=0&&uv[j+1]<=1);} if(checking_native_body){assert(!(xy[0]<390&&xy[2]>122&&xy[1]<280&&xy[5]>108));}if(checking_extent){}if((c&255)<255)saw_alpha=true;++image_calls;};
  o.text=[](void*,float x,float y,float h,uint32_t,const char*t){if(capture_ink){if(first_ink_top==448)first_ink_top=y;ink_top=std::min(ink_top,y);ink_bottom=std::max(ink_bottom,y+h);}if(check_prompt_bounds){assert(x>=prompt_left-.01f&&x+h*.75f*512.f/448.f/aspect*strlen(t)<=prompt_right+.01f);}drawn_text.emplace_back(t);};
  o.text_width=[](void*,float h,const char*t){return h*.75f*512.f/448.f/aspect*strlen(t);};
- assert(openrac_mod_load(&a,&m)==0);fire(OPENRAC_UI_SHOW);assert(title_now=="Mods");assert(last_probe_status.find("setting=0")!=std::string::npos);assert(labels[0]=="Mod 1");overlay_callback(nullptr,&o);assert(drawn_rects>0&&image_calls>0); checking_gaps=true; for(float a:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=a;o.aspect=a;overlay_callback(nullptr,&o);} aspect=16.f/9.f;o.aspect=aspect; checking_gaps=false; assert(std::find(drawn_text.begin(),drawn_text.end(),"MODS")!=drawn_text.end());
+ assert(openrac_mod_load(&a,&m)==0);fire(OPENRAC_UI_SHOW);assert(title_now=="Mods");assert(last_probe_status.find("setting=0")!=std::string::npos);assert(labels[0]=="Mod 1");overlay_callback(nullptr,&o);assert(drawn_rects>0&&image_calls>0); checking_extent=true; for(float a:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=a;o.aspect=a;overlay_callback(nullptr,&o);} aspect=16.f/9.f;o.aspect=aspect; checking_extent=false; assert(std::find(drawn_text.begin(),drawn_text.end(),"Mods")!=drawn_text.end());
  fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[0]=="Mod 9");
  fire(OPENRAC_UI_CHOOSE,0);assert(title_now=="Mod 9");assert(labels[1]=="* Setting 0: On");drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"* Setting 0")!=drawn_text.end());assert(std::find(drawn_text.begin(),drawn_text.end(),"On")!=drawn_text.end());
  fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[1]=="* Setting 8: On");
@@ -233,7 +238,7 @@ int main(){
  assert(openrac_mod_load(&a,&m)==0);fire(OPENRAC_UI_SHOW);assert(view==View::hub&&labels.size()==6&&native_hidden);
  assert(labels[0]=="Installed mods"&&labels[5]=="Back to Options");
  drawn_text.clear();for(float ar:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=ar;o.aspect=ar;overlay_callback(nullptr,&o);}aspect=16.f/9.f;o.aspect=aspect;
- assert(std::find(drawn_text.begin(),drawn_text.end(),"NATIVE+")!=drawn_text.end());
+ assert(std::find(drawn_text.begin(),drawn_text.end(),"Native+")!=drawn_text.end());
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[0]=="Mod 9");
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::detail);fire(OPENRAC_UI_BACK);assert(view==View::list);fire(OPENRAC_UI_BACK);assert(view==View::hub&&current_cursor==0);
  fire(OPENRAC_UI_CHOOSE,1);assert(view==View::appearance);
@@ -897,9 +902,9 @@ int main(){
  fake_xp1=fake_xp2=0x55F0C070;fake_icon_color=0x80F0F0B0;
  put(state_addr+0x18,wr);item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_c)==fake_icon_color);put(state_addr+0x18,0);
  item_colors_cb(1,0x00516020,col_b,col_c);assert(get(col_b)==fake_xp2&&get(col_c)==fake_icon_color);
- drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x302047F5u);
+ drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x21152FFFu);
  weapon_opacity_pref=91;
- weapon_theme_pref=0;frame_cb(nullptr);item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_c)==fake_icon_color);drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x052A3CF5u);assert(snapshot.weapons_underlay&&get(wo+0x40)==sprite_data+0x40);
+ weapon_theme_pref=0;frame_cb(nullptr);item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_c)==fake_icon_color);drawn_shadow=0;overlay_callback(nullptr,&o);assert(drawn_shadow==0x082D42FFu);assert(snapshot.weapons_underlay&&get(wo+0x40)==sprite_data+0x40);
  // HD assets and mapping: preserve the XP outputs and native icon fallback.
  assert(hd_weapons::slot("Heavy Lancer")==0&&hd_weapons::slot("Mega Heavy Lancer")==0&&hd_weapons::slot("RYNO II")==22&&hd_weapons::slot("Zodiac")==21&&hd_weapons::slot("Other Mod Weapon")==-1);
  assert(hd_weapons::slot("Ultra Megaturret ")==5&&hd_weapons::slot("Megaturret")==5&&hd_weapons::slot("Ultra Mega Rocket")==11&&hd_weapons::slot("Mega Rocket")==11&&hd_weapons::slot("Mega Decoy")==20);
@@ -1102,7 +1107,7 @@ int main(){
      assert(blend_now==OPENRAC_OVERLAY_BLEND_ALPHA);
      assert(drawn_gadget_colors[0]==((palette.classic_fill<<8)|102u));
      assert(drawn_gadget_colors[1]==((palette.classic_edge<<8)|255u));
-     assert(drawn_gadget_colors[3]==((palette.classic_fill<<8)|34u));
+     assert(drawn_gadget_colors[3]==((palette.shadow<<8)|255u));
      assert(drawn_gadget_colors[2]==((palette.light<<8)|255u));
  }
  weapon_theme_pref=old_theme;weapon_opacity_pref=old_opacity;frame_cb(nullptr);
