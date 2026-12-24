@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.124 The Native+ pause theme in the same frames
+
+- glawks asked for one angled design on every page. The Native+ pause theme still had its own small boxes, and left Help, Specials, their sub-pages, Keyboard and mouse, Video, Save and Load to the game. It now uses Default's frames, pointed rows and page windows everywhere, in Classic too (themed_pages()).
+- It keeps its own pause list, its scrolling Options list with the extra Native+ entry, and a Select/Back bar along the bottom (plus_footer). Help and Specials show the game's icons beside the rows. Camera, Sound, Controller, HelpDesk and Subtitles use the game's wording and row positions, as in Default; pointer_row follows. Custom's frames are made for it as well.
+- Tested: UBSan mock (mouse rows on Help, Specials, Options and submenus), real-SDK clang check, every page rendered in Classic and Violet, the pause list and four pages in Custom. Default and Beta renders match dev.123 pixel for pixel. glawks to check with the Native+ theme: Help, Specials, Save and Load open and close cleanly (Classic first), the mouse on every list, and switching between the three themes in game.
+
 ## 2026-12-24 — 0.1.0-dev.123 One frame design across the Default theme
 
 - glawks asked for a last look at Default: every page should share the first pause menu's angled design. Renders of all pages showed three kinds of pop-up frame, see-through square panels on Options, plain boxes on the Mods pages, and solid slabs on Movies, Skill Points, Save, Gadgets and Quick Select.
@@ -27,10 +33,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks: in the dev.119 picture, Gadgets had floating slot outlines and Monsterpedia overlapping text. Both came from made-up positions in the mock (Back Packs and Foot Items rows, help text box), not from the menu code. The mock now uses the values from glawks's game logs; with them the outlines sit on their slots and the text under the name bar.
 - Beta's Monsterpedia had ragged ends on the bar between the upper and lower windows; it is one solid bar now.
 - Tested: UBSan mock, real-SDK clang check, both pages rendered over glawks's captures. glawks to check: those two pages in Beta, with the dev.119 list.
-
-## 2026-12-24 — 0.1.0-dev.119 Beta's own windows on every page
-
-- glawks: the Beta theme should carry its style through all menus. New src/beta_shell.h has a Beta window for Weapons, Gadgets, Items, Quick Select, all Help and Specials pages, Keyboard and mouse, Video, Save and Load: thick rim, dark inner line, long top-left and bottom-right cuts with a light stripe, arrowheads beside titles. Chosen rows are a bright bar with dark text. Icons, pictures, bars and native text are untouched.
-- Help, Specials, their sub-pages and the four prompt-bar menus were native in Beta; themed_pages() now turns them on, in Classic too. The Help and Specials tabs use the Beta Options layout with the game's icons beside the rows, and the hub uses Beta rows. The Native+ theme is unchanged.
-- Only one set of page windows is uploaded (ensure_equipment_art), remade when the pause theme changes, to stay inside the 128 MB picture limit.
-- Tested: UBSan mock (openings equal Default's on every page, switching themes), real-SDK clang check, all pages rendered. glawks to check in Beta: every page above in Classic and a colour, readability of bright rows, mouse on Help and Specials, a short pause after switching theme, and that the Default theme looks as before.

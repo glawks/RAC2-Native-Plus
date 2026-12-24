@@ -1,4 +1,4 @@
-# RAC2 Native+ 0.1.0-dev.123
+# RAC2 Native+ 0.1.0-dev.124
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
@@ -24,7 +24,7 @@ The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod 
 
 ## Default theme Options screens (dev.78)
 
-With the Default pause theme and any colourway other than Classic, Native+ redraws the game's own Options layout in that colourway: the title banner with arrow caps, chevron rows with an icon box, the description panel and Exit, and the HelpDesk, Controller, Sound, Camera, Subtitles and Video (host bridge only) pages with their banner, body, link tabs and Toggle/Exit footer. All art is procedural (`src/native_menu.h`) and rendered at high resolution with smoothed edges, so it stays sharp at any output size. The game still owns navigation, values and sounds. Save, Load, Keyboard and mouse, and Video without the host bridge stay fully native (no tint). Default with Classic leaves every page untouched.
+With the Default pause theme and any colourway other than Classic, Native+ redraws the game's own Options layout in that colourway: the title banner with arrow caps, chevron rows with an icon box, the description panel and Exit, and the HelpDesk, Controller, Sound, Camera, Subtitles and Video (host bridge only) pages with their banner, body, link tabs and Toggle/Exit footer. All art is procedural (`src/native_menu.h`) and rendered at high resolution with smoothed edges, so it stays sharp at any output size. The game still owns navigation, values and sounds. Save, Load, Keyboard and mouse, and Video without the host bridge stay fully native (no tint). Default with Classic leaves every page untouched. The Native+ pause theme uses the same frames and pages in every colourway, Classic included, with its own pause list, a scrolling Options list and a Select/Back bar.
 
 ## Equipment colourways (dev.84)
 

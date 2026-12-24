@@ -479,7 +479,7 @@ int main(){
  put(gui+0x3D060u+0x2A8u,1);put(0x001A7BA4u,1);put(0x001A7BA8u,0);put(0x001A7BACu,2);
  put(state_addr+0x14,cam_page);frame_cb(nullptr);assert(camera_active&&!options_active&&snapshot.view==View::camera&&snapshot.cursor==1&&get(cam_widget+0x10)==5);
  assert(snapshot.rows[0].value=="Inverted"&&snapshot.rows[1].value=="Normal"&&snapshot.rows[2].value=="3 / 3");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Rotation speed")!=drawn_text.end());
+ drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Change camera rotation speed: ",0)==0;}));
  put(0x001A7BACu,1);frame_cb(nullptr);assert(snapshot.rows[2].value=="2 / 3");
  put(state_addr+0x18,other_page);frame_cb(nullptr);assert(!camera_active&&get(cam_widget+0x10)==1&&!snapshot.visible);
  put(state_addr+0x18,0);put(state_addr+0x14,cam_page);put(cam_widget,0x00300000);frame_cb(nullptr);assert(!camera_active&&get(cam_widget+0x10)==1);put(cam_widget,0x0033c590);
@@ -570,7 +570,7 @@ int main(){
  put(gui+0x3D5C0u+0x2A8u,0);put(0x001A7B98,0);put(0x001A7B9C,512);put(0x001A7BA0,1024);
  put(state_addr+0x14,sound_page);frame_cb(nullptr);assert(sound_active&&!camera_active&&!options_active&&get(sound_widget+0x10)==5&&snapshot.view==View::sound);
  assert(snapshot.rows[0].value=="100%"&&snapshot.rows[1].value=="50%"&&snapshot.rows[2].value=="Stereo");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Sound effects")!=drawn_text.end());
+ drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Sound effects volume:",0)==0;}));
  put(0x001A7BA0,0);put(0x001A7B9C,256);put(0x001A7B98,1);put(gui+0x3D5C0u+0x2A8u,2);frame_cb(nullptr);
  assert(snapshot.cursor==2&&snapshot.rows[0].value=="0%"&&snapshot.rows[1].value=="25%"&&snapshot.rows[2].value=="Mono");
  // The adapter cannot write volumes or capture the native input.
@@ -602,7 +602,7 @@ int main(){
  // No writes to host settings or interception of original menu input.
  assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);press(0);
  video_cursor=9;frame_cb(nullptr);assert(snapshot.cursor==6&&snapshot.rows[6].label=="Video row 9"&&snapshot.hint=="Display settings | 4-10 / 10");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Video row 9")!=drawn_text.end());
+ drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Video row 9: ",0)==0;}));
  video_cursor=10;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
  video_cursor=0;video_n=7;frame_cb(nullptr);assert(video_active&&snapshot.rows.size()==7);
  invalid_text=true;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
@@ -625,7 +625,7 @@ int main(){
  assert(controls_active&&!sound_active&&!camera_active&&!options_active&&get(control_widget+0x10)==5);
  assert(snapshot.view==View::controls&&snapshot.cursor==0&&snapshot.rows.size()==2);
  assert(snapshot.rows[0].label=="Vibration"&&snapshot.rows[0].value=="On"&&snapshot.rows[1].value=="Off");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Quick Select Pause")!=drawn_text.end());
+ drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Quick Select Pause: ",0)==0;}));
  put(gui+0x3CDB0u+0x2A8u,1);put(0x001A7BB2u,0x00000100u);frame_cb(nullptr);
  assert(snapshot.cursor==1&&snapshot.rows[0].value=="Off"&&snapshot.rows[1].value=="On");
  assert(get(gui+0x3D310u+0x2A8u)==0&&get(0x001A7B94u)==0x00000101u);
@@ -652,15 +652,15 @@ int main(){
  // then the native confirm input acts on the row. A page transition cancels it.
  put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active);
  put(state_addr+0x14,control_page);put(gui+0x3CDB0u+0x2a8,0);frame_cb(nullptr);assert(controls_active);
- input_state.pointer_inside=1;input_state.pointer_x=.5f;input_state.pointer_y=180.f/448.f;input_state.mouse_dy=1;
+ input_state.pointer_inside=1;input_state.pointer_x=.5f;input_state.pointer_y=213.f/448.f;input_state.mouse_dy=1;
  ++input_state.tick;assert(press(0)==0);assert(get(gui+0x3CDB0u+0x2a8)==1);frame_cb(nullptr);assert(snapshot.cursor==1);
  input_state.mouse_dy=0;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;
  assert(press(0)==OPENRAC_PAD_CROSS);assert(get(0x001A7BB2u)==0x00000101u);
  put(state_addr+0x18,other_page);assert(press(0)==0);frame_cb(nullptr);assert(!controls_active);
  input_state.mouse_pressed=0;put(state_addr+0x18,0);put(state_addr+0x14,other_page);frame_cb(nullptr);
  put(state_addr+0x14,sound_page);put(gui+0x3D5C0u+0x2a8,0);frame_cb(nullptr);assert(sound_active);
- input_state.pointer_y=180.f/448.f;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(0)==0&&get(gui+0x3D5C0u+0x2a8)==1);
- input_state.pointer_y=204.f/448.f;++input_state.tick;assert(press(0)==OPENRAC_PAD_CROSS&&get(gui+0x3D5C0u+0x2a8)==2);
+ input_state.pointer_y=213.f/448.f;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(0)==0&&get(gui+0x3D5C0u+0x2a8)==1);
+ input_state.pointer_y=250.f/448.f;++input_state.tick;assert(press(0)==OPENRAC_PAD_CROSS&&get(gui+0x3D5C0u+0x2a8)==2);
  input_state.mouse_pressed=0;input_state.pointer_inside=0;
  // Replay the level-19 callback addresses, including HelpDesk in slot 3.
  put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active);
@@ -675,7 +675,7 @@ int main(){
  put(gui+0x3D900u+0x2a8,0);ram[0x001A7B96u]=1;
  put(state_addr+0x14,subtitle_page);frame_cb(nullptr);assert(toggles_active&&snapshot.title=="Subtitles"&&snapshot.rows.size()==1&&snapshot.rows[0].label=="Subtitles"&&snapshot.rows[0].value=="On"&&get(subtitle_widget+0x10)==5);
  ram[0x001A7B96u]=0;frame_cb(nullptr);assert(snapshot.rows[0].value=="Off");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Subtitles")!=drawn_text.end());
+ drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Subtitles: ",0)==0;}));
  put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active&&get(subtitle_widget+0x10)==1);
  put(gui+0x3D310u+0x2a8,1);ram[0x001A7B95u]=0;ram[0x001A7B94u]=1;
  put(state_addr+0x14,help_page);frame_cb(nullptr);assert(toggles_active&&snapshot.title=="HelpDesk"&&snapshot.cursor==1&&snapshot.rows[0].value=="Off"&&snapshot.rows[1].value=="On"&&snapshot.rows[0].label=="Text"&&snapshot.rows[1].label=="Voice");
@@ -703,11 +703,11 @@ int main(){
  put(root_list+0x43c,5);put(root_list+0x440,1);put(root_list+0x444,7);put(root_list+0x448,1);put(root_list+0x44c,1);
  for(unsigned j=0;j<7;++j)put(root_list+0x418+j*4,1);
  put(state_addr+0x14,root19);frame_cb(nullptr);assert(root_active&&snapshot.view==View::pause_root&&snapshot.cursor==5&&snapshot.rows.size()==7&&snapshot.rows[5].label=="Options"&&get(rw+0x10)==5);
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"PAUSED")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
+ drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Paused")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
  assert(press(OPENRAC_PAD_DOWN)==OPENRAC_PAD_DOWN&&press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS); // untouched native inputs
  theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(snapshot.beta&&snapshot.cursor==5);
  drawn_text.clear();overlay_callback(nullptr,&o);
- assert(std::find(drawn_text.begin(),drawn_text.end(),"PAUSED")==drawn_text.end());
+ assert(std::find(drawn_text.begin(),drawn_text.end(),"Paused")==drawn_text.end());
  assert(std::find(drawn_text.begin(),drawn_text.end(),"Special")!=drawn_text.end());
  input_state.pointer_inside=1;input_state.pointer_x=.5f;
  for(int i=0;i<7;++i){
@@ -1874,15 +1874,20 @@ int main(){
      assert(ensure_runtime_icon(st,5,30,id,why,deferred)&&deferred==0&&why.find("disk hit")!=std::string::npos&&!plksr_job);
  }
  #endif
- // Beta themes Help and Specials too, in Classic as well; Default with
- // Classic and Native+ leave them to the game. Its windows replace the
+ // Beta and Native+ theme Help and Specials too, in Classic as well;
+ // Default with Classic leaves them to the game. Beta's windows replace the
  // others when the theme changes, once.
  pause_theme=PauseTheme::beta;weapon_theme_index=0;assert(themed_pages()&&!coloured_default());
  ensure_equipment_art();assert(equipment_art_beta&&classic_ready()&&beta_rings[4][2]>0);
  {const int before=next_image;ensure_equipment_art();assert(next_image==before);}
  for(int n:{6,7})for(int i=0;i<n;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.4f;in.pointer_y=(beta_tab_top+beta_tab_step(n)*i+10)/448.f;
      assert(pointer_row(in,View::options,true,n,0,true)==i);}
- pause_theme=PauseTheme::native_plus;assert(!themed_pages());
+ weapon_theme_index=0;pause_theme=PauseTheme::native_plus;assert(themed_pages()&&!coloured_default());
+ // Native+ hits the Default rows it draws: Help, Specials and a submenu.
+ for(int n:{6,7})for(int i=0;i<n;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.4f;in.pointer_y=(default_rows_top+(default_rows_bottom-default_rows_top)/n*(i+.4f))/448.f;
+     assert(pointer_row(in,View::options,true,n,0,true)==i);}
+ {openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.5f;
+  for(int i=0;i<3;++i){in.pointer_y=default_submenu_row(View::camera,3,i)/448.f;assert(pointer_row(in,View::camera,true,3,0)==i);}}
  ensure_equipment_art();assert(!equipment_art_beta&&beta_rings[4][2]<=0&&gadget_images[0]>0);
  pause_theme=PauseTheme::original;assert(!themed_pages());weapon_theme_index=2;assert(themed_pages());
  // Custom's own pictures: remade for a new colour, never for the same one.

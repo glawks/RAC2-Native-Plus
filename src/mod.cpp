@@ -51,7 +51,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.123";
+constexpr char version[] = "0.1.0-dev.124";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -253,9 +253,10 @@ uint32_t menu_colour(uint32_t rgba,int theme){
 }
 bool coloured_default(){return pause_theme==PauseTheme::original&&weapon_theme_index!=0;}
 // Pages Native+ redraws whole: Help, Specials and their sub-pages, Keyboard
-// and mouse, Video, Save and Load. Beta has its own windows in every
-// colourway (dev.119); Default with Classic is the game's own menu.
-bool themed_pages(){return coloured_default()||pause_theme==PauseTheme::beta;}
+// and mouse, Video, Save and Load. Beta has its own windows (dev.119) and
+// Native+ stands on Default's frames (dev.124), both in every colourway;
+// Default with Classic is the game's own menu.
+bool themed_pages(){return pause_theme!=PauseTheme::original||coloured_default();}
 // The inks of a page window. Beta's are the ones its rows and frames use.
 struct PageInks { uint32_t trim,light,shadow,panel; };
 PageInks beta_inks(int theme){return {menu_colour(0x659BB2FF,theme),menu_colour(0x91E1F9FF,theme),menu_colour(0x0A1E2AFF,theme),menu_colour(0x072D40FF,theme)};}
@@ -387,9 +388,10 @@ int pointer_row(const openrac_input& in, View mode, bool transparent, int count,
     const float scale=std::clamp((16.f/9.f)/aspect,0.85f,1.3334f);
     const float x=256.f+(in.pointer_x-.5f)*512.f*std::min(1.f,(4.f/3.f)/aspect), y=in.pointer_y*448.f;
     const float base=256.f+(x-256.f)/scale;
-    const bool stock=pause_theme==PauseTheme::original;
+    const bool plus=pause_theme==PauseTheme::native_plus;
+    const bool stock=pause_theme!=PauseTheme::beta;
     int first=0; float top=stock?140.f:144.f, step=std::min(24.f,(stock?146.f:151.f)/count), left=98.f,right=414.f;
-    if(mode==View::options){first=std::clamp(selected-10,0,std::max(0,count-11));top=108;step=263.f/11;left=82;right=270;}
+    if(mode==View::options){first=std::clamp(selected-10,0,std::max(0,count-11));top=108;step=263.f/11;left=plus?default_row_left:82;right=plus?default_row_right:270;}
     else if(mode==View::hub&&transparent){top=121;step=29;left=94;right=248;}
     else if(mode==View::pause_root){top=root_top;step=root_step;left=root_left;right=root_left+root_width;}
     const bool beta_root=mode==View::pause_root&&pause_theme==PauseTheme::beta;
@@ -398,9 +400,10 @@ int pointer_row(const openrac_input& in, View mode, bool transparent, int count,
     if(beta_tab){first=0;top=beta_tab_top;step=beta_tab_step(count);left=84;right=267;}
     const bool native_root=mode==View::pause_root&&coloured_default();
     if(native_root){top=native_top;step=native_step;left=native_left;right=native_left+native_width;}
-    const bool default_options=mode==View::options&&coloured_default();
+    // Native+ shares the Help and Specials rows; its own Options scrolls.
+    const bool default_options=mode==View::options&&(coloured_default()||(plus&&tab));
     if(default_options){first=0;left=default_row_left;right=default_row_right;top=default_rows_top;step=(default_rows_bottom-default_rows_top)/count;}
-    const bool default_submenu=coloured_default()&&(mode==View::camera||mode==View::sound||mode==View::controls||mode==View::toggles);
+    const bool default_submenu=(plus||coloured_default())&&(mode==View::camera||mode==View::sound||mode==View::controls||mode==View::toggles);
     if(default_submenu){
         // Centred text lines: hit the line's band across the body.
         if(base<112.f||base>=400.f)return -1;
@@ -473,12 +476,13 @@ struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; };
-struct Snapshot { uint32_t custom_rgb=0; int save_slot=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
+struct Snapshot { uint32_t custom_rgb=0; int save_slot=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool beta=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version; std::vector<Row> rows; };
 Snapshot menu_snapshot(){
     Snapshot s;
     s.weapon_theme=weapon_theme_index;s.custom_rgb=custom_rgb;
     s.native_layout=pause_theme==PauseTheme::original;
     s.beta=pause_theme==PauseTheme::beta;
+    s.plus=pause_theme==PauseTheme::native_plus;
     return s;
 }
 std::mutex snapshot_mutex;
@@ -4568,8 +4572,8 @@ void ensure_custom_art(bool pages){
     if(custom_art_wait>0)--custom_art_wait;
     const bool due=pages||!custom_unsaved||!custom_art_wait;
     if(due&&custom_menu_art!=custom_rgb){make_menu_art(custom_theme);custom_menu_art=custom_rgb;custom_art_wait=8;}
-    // The Mods pages of the Default theme stand on its Options frames.
-    if(due&&pause_theme==PauseTheme::original&&custom_default_art!=custom_rgb){make_default_art(custom_theme);custom_default_art=custom_rgb;custom_art_wait=8;}
+    // Default and Native+ stand on the Options frames.
+    if(due&&pause_theme!=PauseTheme::beta&&custom_default_art!=custom_rgb){make_default_art(custom_theme);custom_default_art=custom_rgb;custom_art_wait=8;}
     if(!pages)return;
     if(equipment_art_beta&&custom_rings!=custom_rgb){make_beta_rings(custom_theme);custom_rings=custom_rgb;}
 }
@@ -4850,6 +4854,13 @@ void default_popup(const Paint& p,float l,float t,float r,float b,float mid,floa
     p.default_panel(l,t,r-l,b-t);
     constexpr float half=popup_shell::prompt_w*.25f,lift=popup_shell::prompt_lift/1.5f,down=popup_shell::prompt_h/1.5f;
     if(!p.quad(art.prompt,mid-half*u,b+8.8f-lift,mid+half*u,b+8.8f+down))p.default_panel(mid-half*u,b+8.8f,2*half*u,down);
+}
+// Native+'s bar along the bottom of the root, Options, Help and Specials.
+void plus_footer(const Paint& p,float l,float t,float r,const char* back){
+    const float w=r-l;
+    p.default_panel(l,t,w,40);
+    p.gadget_prompt(l+w*.22f,t+20,w*.33f,0xE3F5FFFF,false,"Select");
+    p.gadget_prompt(l+w*.78f,t+20,w*.33f,0xE3F5FFFF,true,back);
 }
 void draw(void*,const openrac_overlay* o) {
     if(!o || o->size<offsetof(openrac_overlay,phase)+sizeof(o->phase) || o->phase!=OPENRAC_OVERLAY_MENU || !o->rect || !o->text || !o->text_width)return;
@@ -5180,15 +5191,18 @@ void draw(void*,const openrac_overlay* o) {
             }
             return;
         }
-        p.panel(px(138),20,pw(236),39);p.center(256,32,16,white,"PAUSED");
-        for(size_t i=0;i<s.rows.size();++i){const bool chosen=int(i)==s.cursor,available=s.rows[i].kind!=OPENRAC_UI_TEXT;const float y=root_top+root_step*i;
-            if(!p.skin(chosen?menu_art[p.theme].selected:menu_art[p.theme].row,px(root_left),y,pw(root_width),root_height,true))p.chamfer(px(root_left),y,pw(root_width),root_height,4,chosen?0x245B76FF:0x0A3349FF);
-            p.center(256,y+10,15,available?(chosen?white:pale):0x587D90FF,s.rows[i].label);
+        p.default_banner(px(151.4f),18,px(360.6f),63,"Paused");
+        for(size_t i=0;i<s.rows.size();++i){
+            const bool chosen=int(i)==s.cursor;const float y=root_top+root_step*i;
+            p.default_row(px(root_left),y,pw(root_width),root_height,chosen);
+            p.equipment_label(256,y+root_height*.5f,17,s.rows[i].kind==OPENRAC_UI_TEXT?dim:chosen?white:pale,s.rows[i].label);
         }
-        p.panel(px(76),396,pw(360),32);p.text(px(88),406,11,white,OPENRAC_UI_CROSS " Select",pw(160));p.text(px(424),406,11,white,OPENRAC_UI_TRIANGLE " Resume",pw(160),true);return;
+        plus_footer(p,px(76),388,px(436),"Resume");
+        return;
     }
-    if(s.view==View::options && !s.rows.empty() && s.native_layout) {
+    if(s.view==View::options && !s.rows.empty() && (s.native_layout||(s.plus&&s.icon_draws.size()==s.rows.size()))) {
         // Default theme: the native Options screen, redrawn in the colourway.
+        // Native+ uses it for Help and Specials, over its own bottom bar.
         const auto& art=default_art[p.theme];
         const auto& palette=weapon_palettes[p.theme];
         p.default_banner(px(151.4f),18,px(360.6f),63,s.title.empty()?"Options":s.title);
@@ -5218,7 +5232,8 @@ void draw(void*,const openrac_overlay* o) {
         const float rx=px(281),rw=pw(131);
         std::string rest=chosen.full_label;float y=90;
         while(!rest.empty()&&y<330){size_t k=rest.size();while(k>1&&p.width(rest.substr(0,k),13)>rw)--k;if(k<rest.size()){auto space=rest.rfind(' ',k);if(space!=std::string::npos&&space>0)k=space;}p.text(rx,y,13,white,rest.substr(0,k),rw);rest.erase(0,k);while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);y+=17;}
-        p.gadget_prompt(px(384),362,pw(60),white,true);
+        if(s.plus)plus_footer(p,px(80.5f),388,px(424),"Back");
+        else p.gadget_prompt(px(384),362,pw(60),white,true);
         return;
     }
     if(s.view==View::options && s.beta && !s.icon_draws.empty() && s.icon_draws.size()==s.rows.size()) {
@@ -5251,34 +5266,48 @@ void draw(void*,const openrac_overlay* o) {
         return;
     }
     if(s.view==View::options && !s.rows.empty()) {
-        const bool stock=s.native_layout;
-        const float lx=px(stock?80:76),lw=pw(stock?188:200),rx=px(stock?268:284),rw=pw(stock?154:152);
-        const float panel_y=stock?69:78, panel_h=stock?311:310;
-        p.panel(px(138),stock?18:29,pw(236),39);p.center(256,stock?30:41,16,white,stock?"Options":"OPTIONS");
-        p.panel(lx,panel_y,lw,panel_h);p.panel(rx,panel_y,rw,panel_h);
-        if(!stock)p.text(lx+pw(10),89,10,pale,"GAME SETTINGS",lw-pw(20));
+        // Native+ (Default's frames, a heading over each window and rows that
+        // scroll for its extra entry) and Beta.
+        const bool plus=!s.beta;
+        const float lx=px(plus?80.5f:76),lw=pw(plus?184.5f:200),rx=px(plus?269:284),rw=pw(plus?155:152);
+        const float row_x=plus?px(default_row_left):lx+pw(6),row_w=plus?pw(default_row_right-default_row_left):lw-pw(12);
+        if(plus){
+            p.default_banner(px(151.4f),18,px(360.6f),63,"Options");
+            p.default_panel(lx,70,lw,312);p.default_panel(rx,70,rw,312);
+        }else{
+            p.panel(px(138),29,pw(236),39);p.center(256,41,16,white,"OPTIONS");
+            p.panel(lx,78,lw,310);p.panel(rx,78,rw,310);
+        }
+        p.text(lx+pw(plus?20:10),89,10,pale,"GAME SETTINGS",lw-pw(plus?40:20));
         constexpr int visible_rows=11;
-        const float step=(stock?295.f:263.f)/visible_rows;
+        const float step=263.f/visible_rows;
         const int first=std::clamp(s.cursor-visible_rows+1,0,std::max(0,static_cast<int>(s.rows.size())-visible_rows));
         const int end=std::min(static_cast<int>(s.rows.size()),first+visible_rows);
         for(int i=first;i<end;++i){
-            const bool chosen=i==s.cursor;const float y=(stock?75:108)+step*(i-first);
-            if(s.beta)p.beta_row(lx+pw(6),y,lw-pw(12),step-2,chosen);
-            else if(!p.skin(chosen?menu_art[p.theme].selected:menu_art[p.theme].row,lx+pw(6),y,lw-pw(12),step-2,true))
-                p.chamfer(lx+pw(6),y,lw-pw(12),step-2,3,chosen?0x245B76FF:0x0A3349FF);
-            if(stock)p.equipment_label(lx+lw/2,y+(step-2)/2,14,chosen?white:pale,s.rows[i].label);
-            else p.text(lx+pw(s.beta?33:12),y+(s.beta?3:4),std::min(13.f,step-7),s.beta&&chosen?0x143849FF:chosen?white:pale,s.rows[i].label,lw-pw(s.beta?66:24));
+            const bool chosen=i==s.cursor;const float y=108+step*(i-first);
+            if(plus){
+                p.default_row(row_x,y,row_w,step-2,chosen);
+                p.equipment_label(row_x+row_w*.5f,y+(step-2)*.5f,14,chosen?white:pale,s.rows[i].label);
+            }else{
+                p.beta_row(row_x,y,row_w,step-2,chosen);
+                p.text(lx+pw(33),y+3,std::min(13.f,step-7),chosen?0x143849FF:pale,s.rows[i].label,lw-pw(66));
+            }
         }
-        if(!stock&&static_cast<int>(s.rows.size())>visible_rows)p.text(lx+lw-pw(10),89,9,pale,std::to_string(first+1)+"-"+std::to_string(end)+" / "+std::to_string(s.rows.size()),pw(85),true);
+        if(static_cast<int>(s.rows.size())>visible_rows)p.text(lx+lw-pw(plus?20:10),89,9,pale,std::to_string(first+1)+"-"+std::to_string(end)+" / "+std::to_string(s.rows.size()),pw(85),true);
         const auto& chosen=s.rows[std::clamp(s.cursor,0,static_cast<int>(s.rows.size())-1)];
-        if(!stock){
-        if(s.beta){p.chamfer(rx+pw(7),90,rw-pw(14),48,4,0x659BB2FF);p.chamfer(rx+pw(9),92,rw-pw(18),44,3,0x072D40FF);}
-        else p.chamfer(rx+pw(7),90,rw-pw(14),48,4,0x24547AFF);
-        p.text(rx+pw(12),102,12,white,chosen.label,rw-pw(24));
-        p.text(rx+pw(12),121,9,pale,"OPTIONS",rw-pw(24));}
-        std::string rest=chosen.full_label;float y=stock?84:153;
-        while(!rest.empty()&&y<300){size_t n=rest.size();while(n>1&&p.width(rest.substr(0,n),11)>rw-pw(24))--n;if(n<rest.size()){auto space=rest.rfind(' ',n);if(space!=std::string::npos&&space>0)n=space;}p.text(rx+pw(12),y,11,pale,rest.substr(0,n),rw-pw(24));rest.erase(0,n);while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);y+=17;}
-        if(stock){p.text(rx+rw-pw(12),358,12,white,OPENRAC_UI_TRIANGLE " Exit",rw,true);return;}
+        const float tx=rx+pw(plus?16:12),tw=rw-pw(plus?32:24);
+        if(plus){
+            p.text(tx,88,14,white,chosen.label,tw);
+            p.rect(tx,108,tw,1.2f,0x5894B4FF);
+        }else{
+            p.chamfer(rx+pw(7),90,rw-pw(14),48,4,0x659BB2FF);p.chamfer(rx+pw(9),92,rw-pw(18),44,3,0x072D40FF);
+            p.text(tx,102,12,white,chosen.label,tw);
+            p.text(tx,121,9,pale,"OPTIONS",tw);
+        }
+        const float body=plus?13.f:11.f;
+        std::string rest=chosen.full_label;float y=plus?120:153;
+        while(!rest.empty()&&y<300){size_t n=rest.size();while(n>1&&p.width(rest.substr(0,n),body)>tw)--n;if(n<rest.size()){auto space=rest.rfind(' ',n);if(space!=std::string::npos&&space>0)n=space;}p.text(tx,y,body,pale,rest.substr(0,n),tw);rest.erase(0,n);while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);y+=17;}
+        if(plus){plus_footer(p,px(80.5f),388,px(424),"Back");return;}
         p.panel(px(76),396,pw(360),32);p.text(px(88),406,11,white,OPENRAC_UI_CROSS " Select",pw(160));p.text(px(424),406,11,white,OPENRAC_UI_TRIANGLE " Back",pw(160),true);
         return;
     }
@@ -5293,10 +5322,10 @@ void draw(void*,const openrac_overlay* o) {
             {"Learn the menu controls", "and current limitations.", ""},
             {"Return to the original", "game Options menu.", ""}
         };
-        const bool stock=s.native_layout;
+        const bool stock=!s.beta;
         const float lx=px(88), lw=pw(166), rx=px(262), rw=pw(162);
         if(stock){
-            // Default: the frames of its own Options page.
+            // Default and Native+: the frames of the Options page.
             p.default_banner(px(151.4f),36,px(360.6f),81,"Native+");
             p.default_panel(lx,88,lw,226);p.default_panel(rx,88,rw,226);
         }else{
@@ -5308,12 +5337,9 @@ void draw(void*,const openrac_overlay* o) {
         for(size_t i=0;i<s.rows.size();++i) {
             const bool chosen=static_cast<int>(i)==s.cursor;const float y=121+29.f*i;
             if(stock)p.default_row(lx+pw(8),y,lw-pw(16),25,chosen);
-            else if(s.beta)p.beta_row(lx+pw(6),y,lw-pw(12),25,chosen);
-            else if(!p.skin(chosen?menu_art[p.theme].selected:menu_art[p.theme].row,lx+pw(6),y,lw-pw(12),25,true))
-                p.chamfer(lx+pw(6),y,lw-pw(12),25,3,chosen?0x245B76FF:0x0A3349FF);
+            else p.beta_row(lx+pw(6),y,lw-pw(12),25,chosen);
             if(stock)p.equipment_label(lx+lw*.5f,y+12.5f,14,chosen?white:pale,s.rows[i].label);
-            else if(s.beta)p.text(lx+pw(30),y+4,12,chosen?0x143849FF:pale,s.rows[i].label,lw-pw(58));
-            else p.text(lx+pw(12),y+6,12,chosen?white:pale,s.rows[i].label,lw-pw(24));
+            else p.text(lx+pw(30),y+4,12,chosen?0x143849FF:pale,s.rows[i].label,lw-pw(58));
         }
         const int k=std::clamp(s.cursor,0,5);
         if(stock){
@@ -5334,8 +5360,8 @@ void draw(void*,const openrac_overlay* o) {
         p.text(px(412),341,11,white,OPENRAC_UI_TRIANGLE " Back",pw(152),true);
         return;
     }
-    if(s.native_layout&&(s.view==View::camera||s.view==View::sound||s.view==View::controls||s.view==View::toggles||s.view==View::video)){
-        // Default theme: the native submenu layout, redrawn in the colourway.
+    if(!s.beta&&(s.view==View::camera||s.view==View::sound||s.view==View::controls||s.view==View::toggles||s.view==View::video)){
+        // Default and Native+: the native submenu layout, redrawn in the colourway.
         float l=103.7f,r=407.f;
         if(s.view==View::sound){l=101.f;r=409.6f;}
         else if(s.view==View::controls){l=139.5f;r=371.f;}
@@ -5372,8 +5398,8 @@ void draw(void*,const openrac_overlay* o) {
         return;
     }
     constexpr float headX=138, headW=236, bodyX=88, bodyW=336, footX=182, footW=148;
-    // Default: the same pop-up as its Camera page, with pointed rows.
-    const bool stock=s.native_layout;
+    // Default and Native+: the same pop-up as the Camera page, with pointed rows.
+    const bool stock=!s.beta;
     std::string heading=s.view==View::list?stock?"Mods":"MODS":s.title;
     if(stock)default_popup(p,px(bodyX),96.8f,px(bodyX+bodyW),300.5f,256,pw(1.f),heading);
     else p.panel(px(headX),43,pw(headW),49);
@@ -5410,18 +5436,14 @@ void draw(void*,const openrac_overlay* o) {
             const auto& r=s.rows[i];float y=(stock?140:144)+step*i;
             bool selected=static_cast<int>(i)==s.cursor&&r.kind!=OPENRAC_UI_TEXT;
             if(stock)p.default_row(left,y,inner,step-2,selected);
-            else if(s.beta)p.beta_row(left,y,inner,step-2,selected);
-            else if(!p.skin(selected?menu_art[p.theme].selected:menu_art[p.theme].row,left,y,inner,step-2,true)){
-                p.chamfer(left,y,inner,step-2,3,selected?0xD7F4FFFF:0x4B839EFF);
-                p.chamfer(left+1,y+1,inner-2,step-4,2,selected?0x245B76FF:0x0A3349FF);
-            }
+            else p.beta_row(left,y,inner,step-2,selected);
             std::string val=r.value;
             if(r.kind==OPENRAC_UI_CHOICE&&r.action!=Action::custom_colour)val=r.action==Action::font?font_styles[r.choice!=0]:r.action==Action::typeface?typefaces[std::min(r.choice,2u)]:r.action==Action::weapon_theme?weapon_theme_names[std::min(r.choice,uint32_t(theme_count-1))]:r.action==Action::pause_style?pause_styles[std::min(r.choice,2u)]:switches[r.choice!=0];
             std::string label=r.full_label.empty()?r.label:r.full_label;
             const float labelSpace=val.empty()?inner-14:inner*0.60f-10;
             const float valueSpace=inner*0.40f-10;
             const auto ink=s.beta&&selected?0x143849FF:selected?white:pale;
-            const float inset=s.beta?inner*.15f:stock?pw(12):6.f;
+            const float inset=s.beta?inner*.15f:pw(12);
             // Beta's bar has a notch along its bottom: its middle is higher.
             const float text_y=y+(step-2-h)/2-(s.beta?(step-2)*.09f:0.f);
             p.text(left+inset,text_y,h,ink,label,labelSpace-(inset-6));
