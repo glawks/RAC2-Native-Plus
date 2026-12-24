@@ -2,6 +2,13 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-16 — 0.1.0-dev.113 Specials sub-pages themed
+
+- glawks asked for the Specials sub-menus next. Cheats (DrawUnlockableOptionsMenu), Skill Points (DrawFiveRowProgressMenu + help text + preview) and Movies (menu_draw_extras_page_list + preview) are identified from glawks's dev.95 log; Random Stuff (extras_menu_*), First Person Mode (menu_handle_page_toggle_input / menu_toggle_option_draw), Short Cuts (menu_entry_list_draw) and the Cinematics movie list (movie_list_draw) by rac2-decomp level addresses only, not yet seen in a log.
+- New src/specials_shell.h, traced from glawks's 2560x1440 captures. Cheats, Random Stuff and First Person Mode: the popup frame (sprites 0x8B-0x8D, all hidden) becomes a Native+ banner, box and prompt box; Random Stuff keeps its picture through an opening. Skill Points, Movies, Short Cuts: the light rims (0xD9 with 0xDA or 0xDD) are hidden, the dark fills stay under openings for the preview and the scroll arrows; an opaque selection lane covers the game's highlight box.
+- Every text is the game's own, blanked by id (row lines and values through their sprintf formats, put back on leaving) and drawn in the Native+ font at the game's places: selected and earned rows in the theme's light colour, locked rows grey, the five-row lists fade their outer rows like the game.
+- Tested: UBSan mock (all seven pages, sprites hidden and restored, formats restored, extra widget or missing label stays native), real-SDK clang check, masks previewed over glawks's captures. glawks to check: each sub-page and its frame edges, toggling cheats and First Person Mode, scrolling the lists, the Random Stuff picture, `Native+ Help page:` lines if a page stays native.
+
 ## 2026-12-12 — 0.1.0-dev.112 Game frame hidden on Help sub-pages, Monsterpedia bars
 
 - glawks (dev.111): the game's window still shows faintly through the Native+ panels. Cause: the resident sprites' scale (+12) is about 4e-4 in their own units, and hide_help_sprites refused anything under 0.01, so no sprite was ever hidden (the dev.107 "game frame kept" lines). Any finite scale above 0 is now accepted: Controller 0x8C and Ship Help 0xD2/0xD3 rims are hidden for the first time, and Monsterpedia hides all four of its sprites (0xAE/0xAF fills, 0xB0/0xB1 rims).

@@ -1517,6 +1517,88 @@ int main(){
          std::memcpy(ram+0x001A7A40,flags_before.data(),flags_before.size());put(0x001A7908,0);
          std::memset(ram+xp,0,0x130);help_refused_source=0;extra_lookup=nullptr;
      }
+     // Keyboard and mouse, Video, Save and Load (dev.118): the game's prompt
+     // bar keeps its dark sprites and loses its light ones; title and hints
+     // are Native+'s, the rows and slots stay the game's.
+     {
+         constexpr uint32_t cells=0x0055B000,strings=0x0055C000,save_page=0x0055A000,save_list=0x0055A200;
+         const uint32_t kb=gui+0x3D060u+8u,pop=gui+0x3CAA8u+8u;
+         std::vector<uint8_t> gui_before(ram+gui+0x3CAA8u,ram+gui+0x3D310u);
+         static const char* words[]={"Keyboard and mouse","\x10 Toggle","\x12 Exit","Save Game","\x10 Select file","\x12 Exit"};
+         for(uint32_t i=0;i<6;++i)std::strcpy(reinterpret_cast<char*>(ram+strings+0x40*i),words[i]);
+         const auto bar=[&](uint32_t b,uint32_t cell,uint32_t text){
+             put(b,cell+0x80);put(cell+0x80,float_bits(255.f));put(cell+0x84,float_bits(195.f));
+             put(b+0x188,0x0091u|(0x0092u<<16));put(b+0x18C,0x0093u);put(b+0x190,0);
+             for(uint32_t i=0;i<3;++i)put(b+0x0C+0x4C*i+0x0C,cell+0x10*i);
+             put(cell,0x60442D00u);put(cell+0x10,0x70C08850u);put(cell+0x20,0x50302010u);
+             put(b+0x290,1);put(b+0x294,1);put(b+0x298,1);put(b+0x29C,1);
+             put(b+0x1D8,text);put(b+0x268,text+0x40);put(b+0x220,text+0x80);
+         };
+         const auto native=[&](uint32_t b,uint32_t cell,uint32_t text){
+             return get(b+0x188)==(0x0091u|(0x0092u<<16))&&get(b+0x18C)==0x0093u&&get(cell)==0x60442D00u&&get(cell+0x10)==0x70C08850u&&get(cell+0x20)==0x50302010u&&
+                    get(b+0x1D8)==text&&get(b+0x268)==text+0x40&&get(b+0x220)==text+0x80;};
+         const auto hint=[&](int kind,const char* text){const auto& d=snapshot.editor_texts;return std::any_of(d.begin(),d.end(),[&](const EditorDraw& e){return e.kind==kind&&e.text==text;});};
+         bar(kb,cells,strings);bar(pop,cells+0x100,strings+0xC0);
+         // The rows' pages: reached through the validated Options list.
+         const uint32_t tab_before=get(opt_list+0x2fc);
+         const bool font_before=font_pref;font_pref=false;read_prefs();shell_refused_source=0;
+         put(opt_list+0x2fc,1);put(opt_list+0x1cc,11);put(opt_list+0x2f4,opt_table);
+         validated_options_table=opt_table;openrac_play_status now{};assert(status_now(now));validated_options_loads=now.loads;validated_options_level=now.level;
+         assert(current_options_links().parent);
+         for(const uint32_t page:{kbm_clone,video_clone}){
+             put(state_addr+0x18,0);put(state_addr+0x14,page);frame_cb(nullptr);
+             assert(editor_source==page&&snapshot.view==View::shell_submenu&&snapshot.title=="Keyboard and mouse");
+             // Sprite 1 is the light rim; 0 and 2 stay, in the theme's fill.
+             assert(get(kb+0x188)==0x0091u&&get(kb+0x18C)==0x0093u);
+             const auto fill=rgb_to_guest(weapon_palettes[weapon_theme_index].underlay);
+             assert(get(cells)==(0x60000000u|fill)&&get(cells+0x20)==(0x50000000u|fill)&&get(cells+0x10)==0x70C08850u);
+             assert(hint(editor_centre,"Keyboard and mouse")&&hint(editor_prompt_equip,"Toggle")&&hint(editor_prompt_exit,"Exit"));
+             assert(get(kb+0x1D8)==fake_blank&&get(kb+0x268)==fake_blank&&get(kb+0x220)==fake_blank);
+             assert(!(get(read_word(page+0xec)+0x10)&4u)); // the port's rows still draw
+             frame_cb(nullptr);assert(hint(editor_prompt_equip,"Toggle")&&get(kb+0x188)==0x0091u);
+             image_calls=0;overlay_callback(nullptr,&o);assert(image_calls>=4);
+             // The port puts a footer in the hint box and empties the hints.
+             ram[strings+0x40]=0;frame_cb(nullptr);
+             assert(!hint(editor_prompt_equip,"Toggle")&&get(kb+0x268)==strings+0x40&&hint(editor_prompt_exit,"Exit"));
+             ram[strings+0x40]=0x10;
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+             assert(!editor_source&&native(kb,cells,strings));
+         }
+         // Native+'s own page is never taken.
+         put(state_addr+0x14,static_page);frame_cb(nullptr);assert(snapshot.view!=View::shell_submenu&&native(kb,cells,strings));
+         // Without a dark sprite nothing would back the rows: all sprites stay.
+         put(cells,0x70C08850u);put(cells+0x20,0x70C08850u);put(state_addr+0x14,kbm_clone);frame_cb(nullptr);
+         assert(snapshot.view==View::shell_submenu&&get(kb+0x188)==(0x0091u|(0x0092u<<16)));
+         put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);put(cells,0x60442D00u);put(cells+0x20,0x50302010u);
+         assert(native(kb,cells,strings));
+         // A bar that makes no sense keeps the page native.
+         put(kb+0x290,7);frame_cb(nullptr);assert(!editor_source&&snapshot.view!=View::shell_submenu);put(kb+0x290,1);
+         assert(native(kb,cells,strings));
+         // Save (both updates) and Load: the slot list names the page.
+         put(rt+0x18,10);put(rt+0x1C+8*9,0xD6);put(rt+0x1C+8*9+4,rs+0x40*9);put(rs+0x40*9+12,float_bits(4e-4f));
+         put(save_page+0xEC,0x0055A300);put(0x0055A300,0x00333300);put(0x0055A304,0x00333340);put(0x0055A310,1);
+         put(save_page+0xF0,save_list);put(save_list+4,at("func_002DDA10"));put(save_list+0x10,1);put(save_list+0x40,2);
+         for(const char* update:{"func_002DCB58","func_002DD400","func_002DCFE8"}){
+             put(save_list,at(update));put(state_addr+0x14,save_page);frame_cb(nullptr);
+             assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==2&&snapshot.title=="Save Game");
+             assert(hint(editor_prompt_equip,"Select file")&&hint(editor_prompt_exit,"Exit")&&get(pop+0x188)==0x0091u&&get(rs+0x40*9+12)==0);
+             assert(get(save_list+0x10)==1&&get(0x0055A310)==1);
+             image_calls=0;overlay_callback(nullptr,&o);assert(image_calls>=7); // three layers, four slot frames
+             put(pop+0x294,0);frame_cb(nullptr);assert(!hint(editor_prompt_exit,"Exit")&&hint(editor_centre,"Save Game"));put(pop+0x294,1);
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+             assert(!editor_source&&native(pop,cells+0x100,strings+0xC0)&&get(rs+0x40*9+12)==float_bits(4e-4f));
+         }
+         put(save_list,0x00333380);frame_cb(nullptr);assert(!editor_source&&native(pop,cells+0x100,strings+0xC0));
+         // The windows' openings: rows, slots, picture, name, memory card.
+         {   const auto a=save_shell::submenu(),b=save_shell::save();
+             for(int x=100;x<670;x+=10)for(int y=165;y<430;y+=10)assert(a.at(x,y)==classic_weapons::clear);
+             for(int x=262;x<710;x+=8)for(int y=184;y<340;y+=6)assert(b.at(x,y)==classic_weapons::clear);
+             for(int i=0;i<4;++i)for(int x=45;x<232;x+=8)assert(b.at(x,int((130+247.7f*i)*7/12))==classic_weapons::clear);
+             assert(b.at(610,540)==classic_weapons::clear&&b.at(240,120)==classic_weapons::panel&&a.at(384,152-6)==classic_weapons::trim);}
+         std::memcpy(ram+gui+0x3CAA8u,gui_before.data(),gui_before.size());
+         font_pref=font_before;read_prefs();
+         put(opt_list+0x2fc,tab_before);std::memset(ram+save_page,0,0x400);
+     }
      std::memcpy(ram+rt,table_before.data(),table_before.size());
      std::memset(ram+cp,0,0x130);std::memset(ram+sp,0,0x130);put(state_addr+0x14,mp);
      // Default + Classic leaves both native.
