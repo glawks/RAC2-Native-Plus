@@ -2,6 +2,13 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-24 — 0.1.0-dev.115 Smooth diagonal lines
+
+- glawks: diagonal lines are jagged on every overlay menu. Cause: the window masks were hard on/off pixels (768x672, 1649x928 for Weapons) stretched to the screen, and the small cut-corner boxes were stacked one-unit rectangles.
+- classic_weapons::Mask now holds 4x4 samples per texture pixel; rgba/resolve turn them into coverage. Where two inks meet, the lower one fills what the upper leaves and runs one pixel under it, so no game picture shows in the seam. Equipment pages draw shadow, panel, trim, light in that order (equipment_layers). Paint::chamfer uses one white cut-corner image (128x128).
+- Texture sizes are unchanged because of the 128 MB overlay picture limit (dev.110); the only new picture is the 64 KB chamfer one.
+- Tested: UBSan mock (new coverage and seam asserts), real-SDK clang check, before/after of Gadgets, Help Log and Weapons simulated at 2560x1440. glawks to check: diagonals on Weapons, Gadgets, Items, Quick Select, Help and Specials sub-pages, Mods pages and the Beta and themed Pause rows; all page icons still there.
+
 ## 2026-12-17 — 0.1.0-dev.114 Weapons page icons for level-5 names
 
 - glawks's dev.113 log: Ultra Megaturret, Ultra Mega Rocket and Mega Decoy were drawn with the game's small icons on the Weapons page (`result=unmatched name`), although their upscaled icons were preloaded (items 41, 27, 17). The page finds a weapon's slot by its shown name, and the name table only knew "Megaturret Glove", "Mega Rocket Cannon" and "Decoy Glove".

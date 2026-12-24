@@ -998,10 +998,10 @@ int main(){
  // Native grid layout (RAC2 NTSC descriptors) and window sprites, as the game sets them.
  constexpr uint32_t chrome=0x00570000;
  put(go+0x400,chrome);put(chrome,float_bits(250.f));put(chrome+4,float_bits(207.f));
- put(0x1AE440,3);put(0x1AE444,2);put(0x1AE458,float_bits(54.f));put(0x1AE45C,float_bits(45.f));put(0x1AE460,float_bits(-158.f));put(0x1AE464,float_bits(-96.f));
+ put(0x1AE440,3);put(0x1AE444,2);put(0x1AE458,float_bits(54.f));put(0x1AE45C,float_bits(46.f));put(0x1AE460,float_bits(-158.f));put(0x1AE464,float_bits(-95.f));
  put(0x1AE0B0,3);put(0x1AE0B4,0xffffffffu);
- put(0x1AE4A0,2);put(0x1AE4A4,1);put(0x1AE4B8,float_bits(54.f));put(0x1AE4BC,float_bits(45.f));put(0x1AE4C0,float_bits(-104.f));put(0x1AE4C4,float_bits(60.f));
- put(0x1AE470,3);put(0x1AE474,1);put(0x1AE488,float_bits(54.f));put(0x1AE48C,float_bits(45.f));put(0x1AE490,float_bits(-158.f));put(0x1AE494,float_bits(150.f));
+ put(0x1AE4A0,2);put(0x1AE4A4,1);put(0x1AE4B8,float_bits(54.f));put(0x1AE4BC,float_bits(46.f));put(0x1AE4C0,float_bits(-105.f));put(0x1AE4C4,float_bits(40.f));
+ put(0x1AE470,3);put(0x1AE474,1);put(0x1AE488,float_bits(54.f));put(0x1AE48C,float_bits(46.f));put(0x1AE490,float_bits(-158.f));put(0x1AE494,float_bits(130.f));
  ram[0x259CE0+10+6]=17;put(state_addr+0x40,17);
  put(go+0x130,chrome+0x10);put(chrome+0x10,float_bits(100.f));put(chrome+0x14,float_bits(100.f));put(go+0x130+0x40,chrome+0x100);
  constexpr uint32_t fill_offsets[]={0,0x4c,0x98,0xe4},fill_values[]={0x60442D00u,0x60241700u,0x55F0C070u,0x55F0C070u};
@@ -1014,7 +1014,7 @@ int main(){
      const auto saved=weapon_theme_pref;weapon_theme_pref=2;frame_cb(nullptr);
      assert(get(go+0x130+0x40)==0&&snapshot.slot_marks.size()==9);
      const auto& first=snapshot.slot_marks.front();
-     assert(std::abs(first.x-(64.f+146.f*.75f))<.01f&&std::abs(first.y-111.f*448.f/416.f)<.01f&&first.equipped);
+     assert(std::abs(first.x-(64.f+146.f*.75f))<.01f&&std::abs(first.y-112.f*448.f/416.f)<.01f&&first.equipped);
      assert(std::count_if(snapshot.slot_marks.begin(),snapshot.slot_marks.end(),[](const SlotMark& m){return m.equipped;})==1);
      for(unsigned i=0;i<4;++i){const auto v=get(chrome+0x200+4*i);assert(v==native_chrome_colour(fill_values[i],2)&&v!=fill_values[i]&&(v>>24)==(fill_values[i]>>24));}
      assert(get(chrome+0x200)==(0x60000000u|rgb_to_guest(weapon_palettes[2].underlay)));
@@ -1394,7 +1394,7 @@ int main(){
          constexpr uint32_t pp=0x00556000,pw=0x00557000,pl=0x00557100,pv=0x00557200;
          put(pp+0xec,pw);put(pw,at("func_002CDB30"));put(pw+4,at("func_002CDD88"));put(pw+0x10,1);
          put(pp+0xec+4,pl);put(pl,at("func_002CC490"));put(pl+4,at("func_002CC6B0"));put(pl+0x10,1);
-         put(pl+0x18,uint32_t(-100));put(pl+0x1c,250);put(pl+0x20,300);put(pl+0x24,60);put(pl+0x30,4);put(pl+0x34,0x3113);
+         put(pl+0x18,uint32_t(-173));put(pl+0x1c,265);put(pl+0x20,437);put(pl+0x24,70);put(pl+0x30,20);put(pl+0x34,0x3113);
          put(pp+0xec+8,pv);put(pv,at("func_002DA328"));put(pv+4,at("func_002DA9A8"));put(pv+0x10,9);
          put(rt+0x18,8);
          for(uint32_t i=4;i<8;++i){put(rt+0x1C+8*i,i<6?0xB0u+(i-4):0xAEu+(i-6));put(rt+0x1C+8*i+4,rs+0x40*i);put(rs+0x40*i+12,float_bits(i==7?3.8e-4f:1.f));}
