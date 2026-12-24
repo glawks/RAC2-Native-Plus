@@ -2,6 +2,7 @@
 // Copyright (c) 2026 glawks
 #include <cassert>
 #include <iostream>
+#include <map>
 #include <cstring>
 #include <sys/mman.h>
 #include "../src/mod.cpp"
@@ -16,6 +17,8 @@ static uint16_t press(uint16_t held){uint16_t raw=~held;uint8_t bytes[2]={uint8_
 static uint16_t stick(uint8_t y,uint16_t held=0){uint16_t raw=~held;uint8_t bytes[6]={uint8_t(raw),uint8_t(raw>>8),128,128,128,y};pad_cb(nullptr,0,bytes,6);assert(bytes[5]==128);return uint16_t(~(uint16_t(bytes[0])|(uint16_t(bytes[1])<<8)));}
 static bool hub_pref=false; static bool font_pref=false; static int level_now=1; static uint32_t loads_now=0;
 static std::string theme_pref="default";
+static int64_t custom_pref[3]={80,215,160};static int custom_saves=0;
+static std::map<int,size_t> live_images;static size_t live_bytes=0,peak_bytes=0,peak_images=0;
 static void(*settings_cb)(void*); static int64_t weapon_theme_pref=0, weapon_opacity_pref=91; static int64_t typeface_pref=0,upscaler_pref=0; static int next_image=1, image_calls=0, hide_on=0, hide_off=0; static void(*frame_cb)(void*); // Sparse 4 GB reservation mirrors OpenRAC's guest address offsets; only touched pages consume RAM.
 static uint8_t* ram=static_cast<uint8_t*>(mmap(nullptr,0x100000000ULL,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0)); static constexpr uint32_t state_addr=0x001F2840, game_addr=0x001A8BB0, source_addr=0x002856e0, widget_a=0x00290000, widget_b=0x00291000; static void put(uint32_t a,uint32_t v){std::memcpy(ram+a,&v,4);} static uint32_t get(uint32_t a){uint32_t v;std::memcpy(&v,ram+a,4);return v;} static bool saw_alpha=false;
 static int default_banner_draws=0, default_icon_draws=0, wash_rects=0;
@@ -100,7 +103,7 @@ int main(){
  put(game_addr,3);put(state_addr+4,1);put(state_addr+0x14,source_addr);put(source_addr+0xec,widget_a);put(source_addr+0xf0,widget_b);put(widget_a,0x33c590);put(widget_a+4,0x33c738);put(widget_a+0x10,1);put(widget_b,0x33c590);put(widget_b+4,0x33c738);put(widget_b+0x10,2);
  a.log=[](openrac_mod*,int,const char* msg){logs.emplace_back(msg);};a.fail=[](openrac_mod*,const char*){};
  a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE);const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
- a.setting_int=[](openrac_mod*,const char*k){return !strcmp(k,"weapons_icon_upscaler")?upscaler_pref:!strcmp(k,"weapon_theme_v2")?weapon_theme_pref:!strcmp(k,"weapon_panel_opacity")?weapon_opacity_pref:typeface_pref;};a.setting_set_int=[](openrac_mod*,const char*k,int64_t v){if(!strcmp(k,"weapon_theme_v2"))weapon_theme_pref=v;else typeface_pref=v;return 0;};
+ a.setting_int=[](openrac_mod*,const char*k)->int64_t{for(int i=0;i<3;++i)if(!strcmp(k,custom_keys[i]))return custom_pref[i];return !strcmp(k,"weapons_icon_upscaler")?upscaler_pref:!strcmp(k,"weapon_theme_v2")?weapon_theme_pref:!strcmp(k,"weapon_panel_opacity")?weapon_opacity_pref:typeface_pref;};a.setting_set_int=[](openrac_mod*,const char*k,int64_t v){for(int i=0;i<3;++i)if(!strcmp(k,custom_keys[i])){custom_pref[i]=v;++custom_saves;return 0;}if(!strcmp(k,"weapon_theme_v2"))weapon_theme_pref=v;else typeface_pref=v;return 0;};
  a.setting_string=[](openrac_mod*,const char* k){assert(!strcmp(k,"pause_theme"));return theme_pref.c_str();};
  a.setting_set_string=[](openrac_mod*,const char* k,const char* v){assert(!strcmp(k,"pause_theme"));theme_pref=v;return 0;};
  a.on_settings=[](openrac_mod*,void(*fn)(void*),void*){settings_cb=fn;return 0;};
@@ -113,8 +116,8 @@ int main(){
  a.ui_main_item=[](openrac_mod*,const char*,const char*,int){return title_result;};a.ui_pause_item=[](openrac_mod*,const char*,int){return pause_result;};
  a.ui_set=[](openrac_mod*,int,const openrac_ui_content*c){assert(c->item_count<=12);assert(strlen(c->title)<=47);title_now=c->title;footer_now.clear();for(unsigned i=0;i<c->footer_count;++i)footer_now.emplace_back(c->footer[i]);labels.clear();for(unsigned i=0;i<c->item_count;++i){assert(strlen(c->items[i].label)<=47);labels.emplace_back(c->items[i].label);}return 0;};
  a.ui_cursor=[](openrac_mod*,int,int i){if(i>=0)current_cursor=i;return current_cursor;};a.ui_open=[](openrac_mod*,int p){assert(p==-1);++back_count;return 0;};a.ui_confirm=[](openrac_mod*,int,const char*,uint32_t){++confirms;return 0;};
- a.overlay_image_create=[](openrac_mod*,const openrac_overlay_image* i){assert(i->rgba);if(i->width==256&&i->height==256){assert(i->rgba[3]==0);assert(i->rgba[(128*256+128)*4+3]==0);}if(i->width==128&&i->height==128){assert(i->rgba[3]==0);assert(i->rgba[(64*128+64)*4+3]==255);}return next_image++;};
- a.overlay_image_destroy=[](openrac_mod*,int){return 0;};
+ a.overlay_image_create=[](openrac_mod*,const openrac_overlay_image* i){assert(i->rgba);if(i->width==256&&i->height==256){assert(i->rgba[3]==0);assert(i->rgba[(128*256+128)*4+3]==0);}if(i->width==128&&i->height==128){assert(i->rgba[3]==0);assert(i->rgba[(64*128+64)*4+3]==255);}const size_t bytes=size_t(i->width)*i->height*4;live_images[next_image]=bytes;live_bytes+=bytes;peak_bytes=std::max(peak_bytes,live_bytes);peak_images=std::max(peak_images,live_images.size());return next_image++;};
+ a.overlay_image_destroy=[](openrac_mod*,int id){const auto it=live_images.find(id);if(it!=live_images.end()){live_bytes-=it->second;live_images.erase(it);}return 0;};
  a.hud_hide=[](openrac_mod*,int v){if(v)++hide_on;else ++hide_off;return 0;};
  a.data_dir=[](openrac_mod*){return icon_cache_root.c_str();};
  a.game_data_dir=[](openrac_mod*,const char* game,char* out,uint32_t size){assert(!strcmp(game,"rac2"));if(icon_test_root.size()+1>size)return 0;std::memcpy(out,icon_test_root.c_str(),icon_test_root.size()+1);return int(icon_test_root.size());};
@@ -244,7 +247,46 @@ int main(){
  fire(OPENRAC_UI_CHANGE,theme_row,3);assert(weapon_theme_pref==3&&weapon_theme_index==3&&rows[theme_row].choice==3);
  fire(OPENRAC_UI_CHANGE,theme_row,9);assert(weapon_theme_pref==3);
  weapon_theme_pref=2;assert(settings_cb);settings_cb(nullptr);assert(weapon_theme_index==2&&rows[theme_row].choice==2);
- fire(OPENRAC_UI_CHANGE,theme_row,0);assert(weapon_theme_pref==0&&weapon_theme_index==0);
+ // Custom adds a row for each channel, right under the colourway.
+ fire(OPENRAC_UI_CHANGE,theme_row,custom_theme);
+ {
+     const int red=find_row("Red");
+     assert(red==theme_row+1&&find_row("Blue")==theme_row+3&&rows.size()<=12);
+     assert(rows[red].value=="80"&&rows[red].choice==16&&menu_art[custom_theme].frame>0);
+     const int frame=menu_art[custom_theme].frame;
+     fire(OPENRAC_UI_CHANGE,red,40);assert(custom_pref[0]==200&&custom_rgb==0xC8D7A0&&menu_art[custom_theme].frame!=frame);
+     assert(!live_images.count(frame)&&live_images.count(menu_art[custom_theme].frame));
+     fire(OPENRAC_UI_CHANGE,red,99);assert(custom_pref[0]==200);
+     // An exact launcher value is kept and shown.
+     custom_pref[1]=37;settings_cb(nullptr);assert(rows[red+1].value=="37"&&rows[red+1].choice==7);
+     // Held right: the page takes the first step, then it repeats and saves once.
+     fire(OPENRAC_UI_CHANGE,red+1,10);current_cursor=red+1;overlay_callback(nullptr,&o);
+     const auto kept=input_state;const auto kept_input=a.input;a.input=[]()->const openrac_input*{return &input_state;};input_state.size=sizeof input_state;input_state.focused=1;input_state.captured=0;input_state.overlay=0;input_state.mouse_pressed=0;input_state.mouse_held=0;input_state.mouse_dx=input_state.mouse_dy=0;
+     int saves=custom_saves;
+     for(int i=0;i<200;++i){++input_state.tick;press(OPENRAC_PAD_RIGHT);if(i==40)assert(custom_channel(custom_rgb,1)>50&&custom_channel(custom_rgb,1)<255);}
+     assert(custom_channel(custom_rgb,1)==255&&custom_saves==saves&&custom_pref[1]==50);
+     ++input_state.tick;press(0);assert(custom_pref[1]==255&&custom_saves==saves+1);
+     // Mouse: press on the bar, drag past its end, release. No confirm leaks.
+     const float step=std::min(24.f,151.f/rows.size()),scale=std::clamp((16.f/9.f)/aspect,.85f,1.3334f);
+     const auto at=[&](float base){input_state.pointer_x=.5f+(base-256.f)*scale/(512.f*std::min(1.f,(4.f/3.f)/aspect));};
+     input_state.pointer_inside=1;input_state.pointer_y=(144+step*(red+2)+4)/448.f;at((slider_span().left+slider_span().right)/2);
+     ++input_state.tick;input_state.mouse_pressed=input_state.mouse_held=OPENRAC_MOUSE_LEFT;saves=custom_saves;
+     assert(!(press(OPENRAC_PAD_CROSS)&OPENRAC_PAD_CROSS)&&custom_channel(custom_rgb,2)==128&&current_cursor==red+2);
+     ++input_state.tick;input_state.mouse_pressed=0;at(slider_span().right+30);press(0);assert(custom_channel(custom_rgb,2)==255&&custom_saves==saves);
+     ++input_state.tick;input_state.mouse_held=0;assert(!(press(OPENRAC_PAD_CROSS)&OPENRAC_PAD_CROSS)&&custom_pref[2]==255&&custom_saves==saves+1);
+     input_state.tick+=4;assert(press(OPENRAC_PAD_CROSS)&OPENRAC_PAD_CROSS);
+     const uint32_t last_tick=input_state.tick;input_state=kept;input_state.tick=last_tick+1;a.input=kept_input;reset_pointer_input();
+     for(float ar:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=ar;o.aspect=ar;drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"200")!=drawn_text.end());}aspect=16.f/9.f;o.aspect=aspect;
+     current_cursor=theme_row;
+ }
+ // Any colour gives readable panels: dark fill, clear border, pale icons.
+ for(unsigned r=0;r<256;r+=15)for(unsigned g=0;g<256;g+=15)for(unsigned b=0;b<256;b+=15){
+     const uint32_t rgb=r<<16|g<<8|b;const auto p=custom_palette(rgb);
+     assert(rgb_luma(p.edge)>=123&&rgb_luma(p.fill)<=42&&rgb_luma(p.shadow)<rgb_luma(p.fill)&&rgb_luma(p.icon)>=rgb_luma(p.edge));
+     if(rgb_luma(rgb)>=125)assert(p.edge==rgb);
+ }
+ custom_pref[0]=80;custom_pref[1]=215;custom_pref[2]=160;settings_cb(nullptr);
+ fire(OPENRAC_UI_CHANGE,theme_row,0);assert(weapon_theme_pref==0&&weapon_theme_index==0&&std::find(labels.begin(),labels.end(),"Red")==labels.end());
  fire(OPENRAC_UI_BACK);assert(view==View::hub&&current_cursor==1);
  fire(OPENRAC_UI_CHOOSE,2);assert(view==View::preferences);fire(OPENRAC_UI_BACK);assert(view==View::hub&&current_cursor==2);
  fire(OPENRAC_UI_CHOOSE,3);assert(view==View::diagnostics&&labels.size()==8);fire(OPENRAC_UI_CHOOSE,find_row("Back to Native+"));assert(view==View::hub&&current_cursor==3);
@@ -673,7 +715,7 @@ int main(){
  // Layout and colourway are independent, including a live return to stock.
  for(const auto* layout:{"default","beta","native_plus"}){
      theme_pref=layout;
-     for(int colour=1;colour<5;++colour){
+     for(int colour=1;colour<theme_count;++colour){
          weapon_theme_pref=colour;settings_cb(nullptr);frame_cb(nullptr);
          assert(root_active&&snapshot.weapon_theme==colour);
          assert(snapshot.native_layout==(theme_pref=="default")&&snapshot.beta==(theme_pref=="beta"));
@@ -1053,7 +1095,7 @@ int main(){
  }
  for(auto off:gl)assert(get(go+off+0x40)==0);assert(get(go+0x250)==fake_swing&&get(go+0x2d8)==0&&get(go+0x320)==0&&get(gw+0x10)==1&&get(gv+0x10)==13);
  const auto old_theme=weapon_theme_pref,old_opacity=weapon_opacity_pref;
- for(int theme=0;theme<5;++theme){
+ for(int theme=0;theme<theme_count;++theme){
      weapon_theme_pref=theme;weapon_opacity_pref=40;frame_cb(nullptr);
      drawn_gadget_colors={};blend_now=0;overlay_callback(nullptr,&o);
      const auto& palette=weapon_palettes[theme];
@@ -1128,7 +1170,7 @@ int main(){
  put(io+0x438,1);put(io+0x368,io+0x400);put(io+0x3b0,io+0x410);put(io+0x3f8,io+0x420);
  put(state_addr+0x14,ip);overhaul_items=true;
  std::vector<uint8_t> original_items(ram+io,ram+io+0x450);
- for(int theme=0;theme<5;++theme){
+ for(int theme=0;theme<theme_count;++theme){
      weapon_theme_pref=theme;frame_cb(nullptr);
      assert(snapshot.view==View::items&&snapshot.weapon_theme==theme&&snapshot.equipment_source==ip);
      const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls==before+3);
@@ -1646,7 +1688,7 @@ int main(){
  put(qp+0xe0,wr);put(qp+0xec+6*4,qw);put(qw,root_update+0x578);put(qw+4,root_update+0x608);
  put(qo+0xa58,1);put(qo+0x810,gui+0x36f10);overhaul_quick_select=true;
  put(state_addr+0x14,qp);std::vector<uint8_t> original_editor(ram+qo,ram+qo+0xa5c);
- for(int theme=0;theme<5;++theme){
+ for(int theme=0;theme<theme_count;++theme){
      weapon_theme_pref=theme;frame_cb(nullptr);assert(snapshot.view==View::quick_select&&snapshot.weapon_theme==theme);
      const int draws=image_calls;overlay_callback(nullptr,&o);assert(image_calls==draws+3);
  }
@@ -1838,7 +1880,18 @@ int main(){
  pause_theme=PauseTheme::native_plus;assert(!themed_pages());
  ensure_equipment_art();assert(!equipment_art_beta&&beta_rings[4][2]<=0&&gadget_images[0]>0);
  pause_theme=PauseTheme::original;assert(!themed_pages());weapon_theme_index=2;assert(themed_pages());
+ // Custom's own pictures: remade for a new colour, never for the same one.
+ for(const auto theme:{PauseTheme::beta,PauseTheme::original}){
+     pause_theme=theme;weapon_theme_index=custom_theme;set_custom_rgb(0xFF8020);
+     ensure_equipment_art();ensure_custom_art(true);
+     assert((theme==PauseTheme::beta?beta_rings[custom_theme][2]:default_art[custom_theme].skin)>0);
+     const int before=next_image;ensure_custom_art(true);assert(next_image==before);
+     set_custom_rgb(0x2080FF);ensure_custom_art(true);assert(next_image>before);
+ }
+ std::cout<<"overlay pictures: peak "<<peak_images<<", "<<peak_bytes/1048576.<<" MB\n";
+ assert(peak_images<=256&&peak_bytes<=128u*1048576u);
  openrac_mod_unload();
+ assert(live_images.empty());
  munmap(ram,0x100000000ULL);
  std::cout<<"Mock menu integration tests passed\n";
 }

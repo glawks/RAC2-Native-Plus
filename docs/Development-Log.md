@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.122 Custom RGB colourway
+
+- glawks asked for an RGB colour selector. Menu colourway has a sixth value, Custom: Red, Green and Blue bars appear under it on the Appearance page (Left/Right in steps of 5, hold to repeat, mouse drag), and the launcher has custom_red/green/blue (0 to 255). It works with all three pause themes.
+- The colour is the border colour; custom_palette() derives fill, shadow and icon colours at the depth of the fixed colourways. Colours under luma 125 are brightened. Custom's pictures are made only when it is used and remade when the colour changes (about 20 ms, spaced out during a drag); a drag or hold saves once, on release.
+- Tested: UBSan mock (steps, hold, drag, launcher values, readable palette over the RGB range, 256 picture / 128 MB limits), real-SDK clang check, Appearance and Options rendered in six colours. glawks to check in game: dragging and holding the bars, that the colour is kept after a restart, and Weapons, Gadgets, Items, Quick Select and Help in Custom.
+
 ## 2026-12-24 — 0.1.0-dev.121 Pass over every Beta page
 
 - glawks asked for a quick pass over the remaining Beta pages. All were rendered over glawks's captures. Fixed doubled borders in the corners of Skill Points, Movies, Short Cuts and the movie list, Ship Help's lower window, and the Items and Quick Select titles.
@@ -28,10 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - The rows of Keyboard and mouse and Video stay in the game's font: the port prints them itself and SDK 1.42 gives mods no way to read rows or cursor. Slots, icons, picture, place name, MODS badge and memory card also stay native; the chosen slot's frame is near white (the game's highlight, sprite 0xD6, is hidden).
 - Save and Load are found by the slot list widget (draw 002DDA10; update 002DCB58, 002DD400 or 002DCFE8, rac2-decomp addresses, not yet seen in a log). Sprites are sorted into fill and rim by their colour; if none is dark they all stay. Default + Classic and the title screen's Load stay native.
 - Tested: UBSan mock (all pages, restore on leaving, bad bar and Native+'s own page untouched), real-SDK clang check, masks laid over the captures. glawks to check: the four pages in a coloured theme, rows readable, KB sub-pages and Yes/No questions, saving over a used slot, and the `Native+ menu window:` log lines.
-
-## 2026-12-24 — 0.1.0-dev.117 Menu cleanup
-
-- Review of every overlay page in dev.115 renders. Panels on the Mods pages, Options and submenus drew their centre more see-through than their edges, a hard step inside the frame: Paint::skin now uses one opacity (91%, like the Weapons panels). Beta row links are their own picture, drawn only on the pause rows that have one below: no slivers in short lists, no stub under the last row.
-- The notch above the prompt box is filled on Cheats, Random Stuff, First Person Mode and Controller. Specials lists: thinner selection lane, neighbouring rows 1.5 units further out at size 18. Monsterpedia: stat names raised off the bars, bars inset and in the icon colour where the border already has the light colour (all but Classic). Default Options, Help and Specials: icon boxes stay inside the panel border.
-- One key spelling everywhere ([Enter], [Bksp]); "ONE NATIVE ENTRY" removed from the hub; build.ps1 names its ZIP from openrac-mod.json (was fixed at dev.97) and the load log prints the real version (was dev.84); unused outline, equipment_tint and under_registered removed.
-- Tested: UBSan mock (new link, notch, opacity and bar asserts), real-SDK clang check, pages rendered at 1920x1080 with the real fonts. build.ps1 was not run (Windows only). glawks to check: all of the above in game, readability of the more solid panels, the ZIP name in dist.

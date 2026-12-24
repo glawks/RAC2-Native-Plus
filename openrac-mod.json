@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.1.0-dev.121",
+  "version": "0.1.0-dev.122",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -81,8 +81,38 @@
       "type": "int",
       "default": 2,
       "min": 0,
-      "max": 4,
-      "description": "0 Classic, 1 Blue, 2 Violet, 3 Amber, 4 Grey. Also selectable by name in Appearance.",
+      "max": 5,
+      "description": "0 Classic, 1 Blue, 2 Violet, 3 Amber, 4 Grey, 5 Custom. Also selectable by name in Appearance.",
+      "section": "Appearance"
+    },
+    {
+      "key": "custom_red",
+      "name": "Custom colour: red",
+      "type": "int",
+      "default": 80,
+      "min": 0,
+      "max": 255,
+      "description": "Used by Menu colourway 5 (Custom). In game, Appearance has a bar for each.",
+      "section": "Appearance"
+    },
+    {
+      "key": "custom_green",
+      "name": "Custom colour: green",
+      "type": "int",
+      "default": 215,
+      "min": 0,
+      "max": 255,
+      "description": "Used by Menu colourway 5 (Custom).",
+      "section": "Appearance"
+    },
+    {
+      "key": "custom_blue",
+      "name": "Custom colour: blue",
+      "type": "int",
+      "default": 160,
+      "min": 0,
+      "max": 255,
+      "description": "Used by Menu colourway 5 (Custom).",
       "section": "Appearance"
     },
     {

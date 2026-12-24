@@ -1,4 +1,4 @@
-# RAC2 Native+ 0.1.0-dev.121
+# RAC2 Native+ 0.1.0-dev.122
 
 Experimental Windows x64 mod for RAC2 NTSC-U, pinned to SDK 1.42.0. Import the source ZIP into ForgeDock and build using `call build.cmd`. Replace the previous Native+ package rather than installing both. The release ZIP is produced under `dist/`.
 
@@ -34,7 +34,9 @@ Gadgets, Items and Quick Select use the same hybrid as Weapons. The game still d
 
 Choose **Default**, **Beta** or **Native+** under **Native+ Options → Appearance → Pause menu theme** or in the launcher’s Appearance section. Default uses the game's menus. Beta recreates the preview's linked blue rows, pointed cyan ends and bright selected face, with room for Special. Options and its supported submenus use the same row treatment. Native+ keeps its framed layout. From dev.77, Beta also draws its own panel frames (thick trim, dark inset, long diagonal cuts) behind Options and its submenus, so they no longer mix Native+ frames with Beta rows. From dev.119, Beta has its own windows on every other page too: Weapons, Gadgets, Items, Quick Select, Help, Specials and their sub-pages, Keyboard and mouse, Video, Save and Load, in every colourway including Classic. The new three-way preference starts on Default, including when upgrading from dev.74.
 
-**Menu colourway** applies the existing Classic, Blue, Violet, Amber or Grey palette across equipment, the pause menu, supported Options pages and the Native+ browser. The saved equipment colour is reused. Default + Classic uses the original game widgets. Other colours on Default use native-style overlay panels, with the game's selection and actions. Pages without a supported overlay use the game artwork.
+**Menu colourway** applies the Classic, Blue, Violet, Amber, Grey or Custom palette across equipment, the pause menu, supported Options pages and the Native+ browser. The saved equipment colour is reused. Default + Classic uses the original game widgets. Other colours on Default use native-style overlay panels, with the game's selection and actions. Pages without a supported overlay use the game artwork.
+
+**Custom** (dev.122) is your own colour. Choose it in game and Red, Green and Blue bars appear under it: step with Left and Right (hold to keep going), or click and drag with the mouse. In the launcher, set Menu colourway to 5 and enter Custom colour red, green and blue (0 to 255). The colour is used for borders; panels, shadows and icons are derived from it. Very dark colours are brightened so borders and text stay readable.
 
 ## Quick Select editor test
 
