@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,7 +52,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.124";
+constexpr char version[] = "0.1.0-dev.125";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1317,10 +1318,18 @@ void preload_runtime_icons(){
     }
     page_icons_complete=!page_pending;
 }
+bool quick_select_themed();
 void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t tint){
     if(!original_item_colors)return;
     original_item_colors(item,first,second,tint);
     if(item>0&&item<128&&item_color_output(tint))std::memcpy(&item_icon_colour[unsigned(item)],api->memory+tint,4);
+    // The game shows an empty wheel slot's XP bar full (meter 100 of 100,
+    // menu_update_eight_item_rows). A see-through fill makes it empty. The
+    // bar's own visibility must stay: Custom Weapon Framework reads it.
+    if(item<=0&&quick_select_themed()&&item_color_output(first)&&item_color_output(second)){
+        for(auto addr:{first,second}){uint32_t value;std::memcpy(&value,api->memory+addr,4);value&=0x00ffffffu;std::memcpy(api->memory+addr,&value,4);}
+        return;
+    }
     if(!weapons.themed||!overhaul_weapons||!custom_weapons_shell||!equipment_page_current(weapons.source))return;
     openrac_play_status st{};
     if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!weapon_identity(weapons,st))return;
@@ -1472,8 +1481,11 @@ const NativeLayout* native_layout(View view){
     return view==View::gadgets?&gadgets_layout:view==View::items?&items_layout:view==View::quick_select?&quick_layout:view==View::help_items?&help_layout:nullptr;
 }
 struct ColourCell{uint32_t address=0,original=0,written=0;};
-struct NativeChrome{uint32_t object=0,loads=0,gate=0,gate_original=0;int level=-1;View view=View::list;WeaponText rim{};std::vector<ColourCell> colours;uint32_t scale=0,scale_x=0,scale_y=0,wheel_scale=0,wheel_x=0,wheel_y=0;};
+// A wheel icon hidden through the alpha byte of its own colour word.
+struct WheelCell{uint32_t address=0,alpha=0;};
+struct NativeChrome{uint32_t object=0,loads=0,gate=0,gate_original=0;int level=-1;View view=View::list;WeaponText rim{};std::vector<ColourCell> colours;uint32_t scale=0,scale_x=0,scale_y=0;std::array<WheelCell,8> wheel{};};
 NativeChrome native_chrome;
+bool quick_select_themed(){return native_chrome.object&&native_chrome.view==View::quick_select&&equipment_page_current(editor_source);}
 View native_chrome_view(){return native_chrome.object?native_chrome.view:View::list;}
 std::string native_chrome_sample;
 constexpr float hud_to_overlay_x=.75f, hud_to_overlay_y=448.f/416.f;
@@ -1759,6 +1771,7 @@ void apply_help_paragraph(uint32_t obj,Snapshot& next,std::string& sample){
 // iconSize hides only the icons; Native+ draws the upscaled ones in their
 // place. All or nothing: if any visible icon is not ready, the game's stay.
 int page_icon_slot(unsigned icon,unsigned frame);
+bool colour_owned(uint32_t obj,uint32_t size,uint32_t address,const std::vector<uint32_t>& sprites);
 uint32_t guest_to_overlay(uint32_t v);
 void apply_help_icons(uint32_t obj,Snapshot& next,std::string& sample){
     auto& e=editor_text;
@@ -1985,42 +1998,67 @@ int page_icon_slot(unsigned icon,unsigned frame){
     return -1;
 }
 uint32_t guest_to_overlay(uint32_t v){return ((v&255u)<<24)|((v&0xff00u)<<8)|((v&0xff0000u)>>8)|std::min(255u,((v>>24)*255u+64u)/128u);}
-// Quick Select wheel (rac2-decomp 0033F030: radial_menu_construct/draw):
-// eight icon widgets at +0x5EC + 0x3C*i, 32x32 at their top-left position,
-// visible through +0x10, icon and frame in the +0x34 pair, colour at +0xc.
-// Widgets 1..7 share widget 0's size array, so one zeroed size hides all
-// eight; Native+ then draws them, or none if any icon is missing.
-void apply_wheel_icons(uint32_t obj,Snapshot& next,std::string& sample){
-    auto& c=native_chrome;
-    auto unhide=[&]{if(c.wheel_scale&&guest_range(c.wheel_scale,8)&&read_word(c.wheel_scale)==0&&read_word(c.wheel_scale+4)==0){write_word(c.wheel_scale,c.wheel_x);write_word(c.wheel_scale+4,c.wheel_y);}c.wheel_scale=0;};
-    if(!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")||read_word(obj+0xa58)!=1){unhide();return;}
-    const uint32_t scale=read_word(obj+0x5EC+4);
-    if(!guest_range(scale,8)||(c.wheel_scale&&c.wheel_scale!=scale)){unhide();sample+=" wheel=native(size)";return;}
-    unsigned refs=0;for(uint32_t off=0;off+4<=0xa5c;off+=4)refs+=read_word(obj+off)==scale;
-    if(refs!=8){unhide();sample+=" wheel=native(shared size "+std::to_string(refs)+")";return;}
-    float sx=guest_float(scale),sy=guest_float(scale+4);
-    if(c.wheel_scale==scale&&read_word(scale)==0&&read_word(scale+4)==0){std::memcpy(&sx,&c.wheel_x,4);std::memcpy(&sy,&c.wheel_y,4);}
-    if(!std::isfinite(sx)||!std::isfinite(sy)||sx<=0||sy<=0||sx>256||sy>256){unhide();sample+=" wheel=native(size)";return;}
-    const float hud_hw=sx<=4.f?16.f*sx:sx*.5f,hud_hh=sy<=4.f?16.f*sy:sy*.5f;
-    std::vector<IconDraw> draws;unsigned missing=0;
-    {   std::lock_guard<std::mutex> lock(runtime_icons_mutex);
-        for(uint32_t i=0;i<8;++i){
-            const auto w=obj+0x5EC+0x3C*i,pos=read_word(w),flag=read_word(w+0x10),pair=read_word(w+0x34),colour=read_word(w+0xc);
-            if(!guest_range(pos,8)||!guest_range(flag,4)||!guest_range(pair,8)||!guest_range(colour,4)){unhide();sample+=" wheel=native(widget)";return;}
-            if(!(guest_float(flag)>0.f))continue;
-            const float fi=guest_float(pair),ff=guest_float(pair+4),px=guest_float(pos),py=guest_float(pos+4);
-            if(!std::isfinite(fi)||!std::isfinite(ff)||fi<=0||fi>65535||ff<0||ff>15||finite_or(px,1e9f)>1e8f||finite_or(py,1e9f)>1e8f){unhide();sample+=" wheel=native(value)";return;}
-            const unsigned icon=unsigned(fi),frame=unsigned(ff);
-            const int slot=page_icon_slot(icon,frame);
-            if(slot<0){++missing;continue;}
-            draws.push_back({64.f+(px+hud_hw)*hud_to_overlay_x,(py+hud_hh)*hud_to_overlay_y,hud_hw*hud_to_overlay_x,hud_hh*hud_to_overlay_y,slot,icon,frame,guest_to_overlay(read_word(colour))});
-        }
+// Quick Select wheel (rac2-decomp radial_menu_construct/draw and
+// menu_update_eight_item_rows): eight icon widgets at +0x5EC + 0x3C*i, 32x32
+// at their top-left position, visible through +0x10, icon and frame in the
+// +0x34 pair, colour at +0xc. The game rewrites a widget's RGB every tick but
+// keeps its alpha byte, so a zero alpha hides that icon alone. An icon Native+
+// has no picture for (a custom weapon's own) stays the game's; before dev.125
+// one such icon left the whole wheel native.
+void release_wheel_cell(WheelCell& cell){
+    if(cell.address&&guest_range(cell.address,4)){
+        const auto colour=read_word(cell.address);
+        if(!(colour>>24))write_word(cell.address,colour|cell.alpha);
     }
-    if(missing||draws.empty()){unhide();sample+=" wheel=native(missing "+std::to_string(missing)+")";return;}
-    if(!c.wheel_scale){c.wheel_scale=scale;c.wheel_x=read_word(scale);c.wheel_y=read_word(scale+4);}
-    write_word(scale,0);write_word(scale+4,0);
-    char hex[80];std::snprintf(hex,sizeof hex," wheel=Native+ %u size=%.1f,%.1f",unsigned(draws.size()),sx,sy);sample+=hex;
-    for(auto& d:draws)next.icon_draws.push_back(d);
+    cell={};
+}
+// Slot centres in the game's 512x416 HUD space, clockwise steps of 45 degrees
+// from the top, measured on glawks's 2880x1800 capture. The slots are sprites
+// with their places drawn in; the game's icons sit up to 1 px off them.
+// Returns the icon's own centre when no slot is near.
+constexpr float wheel_icon_size=30.f; // as large as on the grid beside it
+std::pair<float,float> wheel_slot_centre(float x,float y){
+    constexpr float cx=363.4f,cy=124.7f;
+    constexpr float dx[]={0,57.5f,81.4f,57.5f,0,-57.5f,-81.4f,-57.5f},dy[]={-75.3f,-54.f,0,54.f,75.3f,54.f,0,-54.f};
+    for(int i=0;i<8;++i)if(std::abs(x-cx-dx[i])<4.f&&std::abs(y-cy-dy[i])<4.f)return {cx+dx[i],cy+dy[i]};
+    return {x,y};
+}
+void apply_wheel_icons(uint32_t obj,Snapshot& next,std::string& sample){
+    auto& cells=native_chrome.wheel;
+    const auto release_all=[&]{for(auto& cell:cells)release_wheel_cell(cell);};
+    if(!api->setting_bool||!api->setting_bool(self,"weapons_hd_icons")||read_word(obj+0xa58)!=1){release_all();return;}
+    const uint32_t scale=read_word(obj+0x5EC+4);
+    if(!guest_range(scale,8)){release_all();sample+=" wheel=native(size)";return;}
+    const float sx=guest_float(scale),sy=guest_float(scale+4);
+    if(!std::isfinite(sx)||!std::isfinite(sy)||sx<=0||sy<=0||sx>256||sy>256){release_all();sample+=" wheel=native(size)";return;}
+    const float hud_hw=sx<=4.f?16.f*sx:sx*.5f,hud_hh=sy<=4.f?16.f*sy:sy*.5f;
+    unsigned drawn=0;std::string native;
+    std::lock_guard<std::mutex> lock(runtime_icons_mutex);
+    for(uint32_t i=0;i<8;++i){
+        auto& cell=cells[i];
+        const auto w=obj+0x5EC+0x3C*i,pos=read_word(w),flag=read_word(w+0x10),pair=read_word(w+0x34),colour=read_word(w+0xc);
+        const auto keep=[&](const std::string& why){release_wheel_cell(cell);native+=(native.empty()?"":",")+std::to_string(i)+":"+why;};
+        if(!guest_range(pos,8)||!guest_range(flag,4)||!guest_range(pair,8)||!guest_range(colour,4)){keep("widget");continue;}
+        if(!(guest_float(flag)>0.f)){release_wheel_cell(cell);continue;} // empty slot
+        if(!colour_owned(obj,0xa5c,colour,{0x5EC+0x3C*i})){keep("shared colour");continue;}
+        const float fi=guest_float(pair),ff=guest_float(pair+4),px=guest_float(pos),py=guest_float(pos+4);
+        if(!std::isfinite(fi)||!std::isfinite(ff)||fi<=0||fi>65535||ff<0||ff>15||finite_or(px,1e9f)>1e8f||finite_or(py,1e9f)>1e8f){keep("value");continue;}
+        const unsigned icon=unsigned(fi),frame=unsigned(ff);
+        const int slot=page_icon_slot(icon,frame);
+        if(slot<0){keep(std::to_string(icon));continue;}
+        if(cell.address!=colour)release_wheel_cell(cell);
+        auto value=read_word(colour);
+        if(value>>24)cell={colour,value&0xff000000u};
+        else if(!cell.address)continue; // the game's own invisible icon
+        write_word(colour,value&0x00ffffffu);
+        value=(value&0x00ffffffu)|cell.alpha;
+        const auto centre=wheel_slot_centre(px+hud_hw,py+hud_hh);
+        const float size=wheel_icon_size/32.f;
+        next.icon_draws.push_back({64.f+centre.first*hud_to_overlay_x,centre.second*hud_to_overlay_y,hud_hw*size*hud_to_overlay_x,hud_hh*size*hud_to_overlay_y,slot,icon,frame,guest_to_overlay(value)});
+        ++drawn;
+    }
+    sample+=" wheel=Native+ "+std::to_string(drawn);
+    if(!native.empty())sample+=" native("+native+")";
 }
 // Replace every icon on the page or none: all cells share one sprite, which
 // is hidden by zeroing its scale (restored on exit). Called with the chrome
@@ -2042,20 +2080,31 @@ void apply_page_icons(const NativeLayout& layout,uint32_t obj,Snapshot& next,std
     // icons centred on it sat half an icon up and left of the cells).
     const float hud_hw=sx<=4.f?16.f*sx:sx*.5f,hud_hh=sy<=4.f?16.f*sy:sy*.5f;
     const float hw=hud_hw*hud_to_overlay_x,hh=hud_hh*hud_to_overlay_y;
-    std::vector<IconDraw> draws;unsigned missing=0;
+    std::set<int> items;std::vector<IconDraw> draws;unsigned missing=0;
     {   std::lock_guard<std::mutex> lock(runtime_icons_mutex);
         for(const auto& g:layout.grids){
             GridGeometry geo;if(!grid_geometry(g,geo)){unhide();sample+=" icons=native(grid)";return;}
+            // The game's icons sit about 1 px right of the slot frames; centre
+            // them across. Their height is right for the bar under them.
+            float nudge=0;
+            const auto slot_step=api->relocate_data(g.step),slot_base=api->relocate_data(g.base);
+            if(guest_range(slot_step,8)&&guest_range(slot_base,8)&&guest_float(slot_step)==geo.isx){
+                const float off=guest_float(slot_base)-(geo.ibx+hud_hw);
+                if(std::isfinite(off)&&std::abs(off)<3.f)nudge=off;
+            }
             for(int row=0;row<geo.rows;++row)for(int col=0;col<geo.columns;++col){
                 const int index=row*geo.columns+col;
                 if(index==geo.hidden[0]||index==geo.hidden[1])continue;
                 const auto cell=native_cell_icon(geo.cells+10u*unsigned(index));
                 if(!cell.shown)continue;
+                // Custom Weapon Framework's second page puts one item in many
+                // cells and gives each its own icon as the game draws it.
+                if(cell.item>0&&!items.insert(cell.item).second){unhide();sample+=" icons=native(repeated item)";return;}
                 const int slot=page_icon_slot(cell.icon,cell.frame);
                 if(slot<0){++missing;continue;}
                 uint32_t tint=cell.disabled?0x80808080u:0x60F0F0B0u;
                 if(g.meter&&cell.item>0&&cell.item<128&&item_icon_colour[cell.item])tint=item_icon_colour[cell.item];
-                const float gx=geo.isx*col+geo.ibx+ox+hud_hw,gy=geo.isy*row+geo.iby+oy+hud_hh;
+                const float gx=geo.isx*col+geo.ibx+ox+hud_hw+nudge,gy=geo.isy*row+geo.iby+oy+hud_hh;
                 draws.push_back({64.f+gx*hud_to_overlay_x,gy*hud_to_overlay_y,hw,hh,slot,cell.icon,cell.frame,guest_to_overlay(tint)});
             }
         }
@@ -2075,7 +2124,7 @@ void restore_native_chrome(){
             if(c.rim.field&&read_word(c.rim.field-0x40)==c.rim.position&&read_word(c.rim.field)==0)write_word(c.rim.field,c.rim.original);
             if(c.gate&&guest_range(c.gate,4)&&read_word(c.gate)==float_bits(0.f))write_word(c.gate,c.gate_original);
             if(c.scale&&guest_range(c.scale,8)&&read_word(c.scale)==0&&read_word(c.scale+4)==0){write_word(c.scale,c.scale_x);write_word(c.scale+4,c.scale_y);}
-            if(c.wheel_scale&&guest_range(c.wheel_scale,8)&&read_word(c.wheel_scale)==0&&read_word(c.wheel_scale+4)==0){write_word(c.wheel_scale,c.wheel_x);write_word(c.wheel_scale+4,c.wheel_y);}
+            for(auto& cell:c.wheel)release_wheel_cell(cell);
         }
     }
     native_chrome={};native_chrome_sample.clear();

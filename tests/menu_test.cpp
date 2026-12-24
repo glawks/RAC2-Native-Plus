@@ -1094,6 +1094,11 @@ int main(){
      ram[0x001A7AF8+18]=1;ram[0x259CE0+20+6]=18;ram[weapon_records+4*0xE0+0x3c]=0x21;ram[weapon_records+4*0xE0+0x3d]=0xEA;
      frame_cb(nullptr);assert(get(scale)==float_bits(1.f)&&snapshot.icon_draws.empty());
      ram[0x001A7AF8+18]=0;frame_cb(nullptr);assert(get(scale)==0);
+     // The icon is centred across on its slot frame when the two nearly agree.
+     put(0x1AE450,float_bits(-173.f));frame_cb(nullptr);assert(std::abs(snapshot.icon_draws.front().x-(64.f+(54.f-158.f+250.f)*.75f))<.01f);
+     put(0x1AE450,float_bits(-158.f));
+     // One item in two cells (Custom Weapon Framework's page 2): all native.
+     {const auto old=ram[0x259CE0+20+6];ram[0x259CE0+20+6]=17;frame_cb(nullptr);assert(get(scale)==float_bits(1.f)&&snapshot.icon_draws.empty());ram[0x259CE0+20+6]=old;frame_cb(nullptr);assert(get(scale)==0);}
      restore_native_chrome();assert(get(scale)==float_bits(1.f)&&get(scale+4)==float_bits(1.f));
      hd_pref=false;frame_cb(nullptr);assert(get(scale)==float_bits(1.f)&&snapshot.icon_draws.empty()); // setting off: native
      hd_weapon_images[30]=-1;hd_weapon_ids[30]=0;ram[0x001A7AF8+17]=0;frame_cb(nullptr);assert(get(scale)==float_bits(1.f));
@@ -1731,22 +1736,41 @@ int main(){
      put(qo+0x81c,0);input_state.mouse_dy=0;input_state.pointer_inside=0;
      // dev.105: the left stick moves like the D-pad on the grids and the wheel.
      weapon_stick_test();put(qo+0x81c,5);weapon_stick_test();put(qo+0x81c,0);
-     // dev.91 wheel: eight 32x32 icons sharing one size array are hidden
-     // together and drawn by Native+ at their top-left positions.
+     // dev.125 wheel: each icon is hidden through its own colour's alpha and
+     // drawn by Native+ in the middle of its slot; one Native+ has no picture
+     // for (a custom weapon's, key 61520 up) stays the game's by itself.
      {   const uint32_t wt=0x00577000,size=wt+0x800;put(size,float_bits(32.f));put(size+4,float_bits(32.f));
+         const float wx[]={348,406,430,406,348,290,266,290},wy[]={33,55,109,163,185,163,109,55};
+         const auto colour=[&](uint32_t i){return wt+i*0x40+0x30;};
+         const auto draws=[&]{return std::count_if(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[](const IconDraw& d){return d.icon>=0xEA40&&d.icon<0xEA48;});};
          for(uint32_t i=0;i<8;++i){const auto w=qo+0x5EC+0x3C*i,b=wt+i*0x40;
-             put(w,b);put(b,float_bits(300.f+i));put(b+4,float_bits(100.f));put(w+4,size);put(w+0x10,b+0x10);put(b+0x10,float_bits(i==7?0.f:1.f));
+             put(w,b);put(b,float_bits(wx[i]));put(b+4,float_bits(wy[i]));put(w+4,size);put(w+0x10,b+0x10);put(b+0x10,float_bits(i==7?0.f:1.f));
              put(w+0x34,b+0x20);put(b+0x20,float_bits(float(0xEA40+i)));put(b+0x24,float_bits(0.f));put(w+0xc,b+0x30);put(b+0x30,0x60F0F0B0u);}
-         hd_pref=true;frame_cb(nullptr);assert(get(size)==float_bits(32.f)); // icons not generated: native
+         hd_pref=true;frame_cb(nullptr);for(uint32_t i=0;i<8;++i)assert(get(colour(i))==0x60F0F0B0u); // icons not generated: native
          for(int i=0;i<7;++i){hd_weapon_images[40+i]=900+i;hd_weapon_ids[40+i]=0xEA40+i;hd_icon_frames[40+i]=0;}
-         frame_cb(nullptr);assert(get(size)==0&&get(size+4)==0);
-         const auto wheel=std::count_if(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[](const IconDraw& d){return d.icon>=0xEA40&&d.icon<0xEA48;});assert(wheel==7);
-         const auto& w0=*std::find_if(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[](const IconDraw& d){return d.icon==0xEA40;});
-         assert(std::abs(w0.x-(64.f+316.f*.75f))<.01f&&std::abs(w0.y-116.f*448.f/416.f)<.01f&&std::abs(w0.hw-12.f)<.01f);
-         put(wt+7*0x40+0x10,float_bits(1.f));frame_cb(nullptr);assert(get(size)==float_bits(32.f)); // eighth icon has none: all native
-         put(wt+7*0x40+0x10,0);frame_cb(nullptr);assert(get(size)==0);
-         put(state_addr+0x18,wr);frame_cb(nullptr);assert(get(size)==float_bits(32.f)&&get(size+4)==float_bits(32.f));put(state_addr+0x18,0);frame_cb(nullptr);
-         for(int i=0;i<7;++i){hd_weapon_images[40+i]=-1;hd_weapon_ids[40+i]=0;}hd_pref=false;frame_cb(nullptr);assert(get(size)==float_bits(32.f));
+         frame_cb(nullptr);for(uint32_t i=0;i<8;++i)assert(get(colour(i))==(i==7?0x60F0F0B0u:0x00F0F0B0u));
+         assert(draws()==7&&get(size)==float_bits(32.f));
+         for(uint32_t i=0;i<7;++i){const auto& d=*std::find_if(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[&](const IconDraw& x){return x.icon==0xEA40+i;});
+             const float gx=64.f+(wx[i]+16.f)*.75f,gy=(wy[i]+16.f)*448.f/416.f;
+             assert(std::abs(d.x-gx)<1.2f&&std::abs(d.y-gy)<1.2f&&std::abs(d.hw-11.25f)<.01f&&d.tint==guest_to_overlay(0x60F0F0B0u));}
+         // The game rewrites the RGB each tick and keeps the alpha.
+         put(colour(2),0x00112233u);frame_cb(nullptr);assert(get(colour(2))==0x00112233u);
+         assert(std::any_of(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[](const IconDraw& d){return d.icon==0xEA42&&d.tint==guest_to_overlay(0x60112233u);}));
+         // A custom weapon in slot 3: only that slot is the game's.
+         put(wt+3*0x40+0x20,float_bits(61520.f));frame_cb(nullptr);
+         assert(get(colour(3))==0x60F0F0B0u&&get(colour(0))==0x00F0F0B0u&&draws()==6);
+         put(wt+3*0x40+0x20,float_bits(float(0xEA43)));frame_cb(nullptr);assert(get(colour(3))==0x00F0F0B0u&&draws()==7);
+         // A colour two widgets share is not ours to hide.
+         put(qo+0x5EC+0x3C*7+0xc,colour(6));frame_cb(nullptr);assert(get(colour(6))==0x60F0F0B0u&&draws()==6);put(qo+0x5EC+0x3C*7+0xc,colour(7));frame_cb(nullptr);assert(draws()==7);
+         // An empty slot's XP bar: no fill; an owned item's keeps its colours.
+         const uint32_t bar_a=0xE0000100u,bar_b=0xE0000104u,bar_c=0xE0000108u;
+         item_colors_cb(0,bar_a,bar_b,bar_c);assert(!(get(bar_a)>>24)&&!(get(bar_b)>>24));
+         item_colors_cb(1,bar_a,bar_b,bar_c);assert(get(bar_a)==fake_xp1&&get(bar_b)==fake_xp2);
+         // Leaving the page, or the setting off, gives every icon back.
+         put(state_addr+0x18,wr);frame_cb(nullptr);for(uint32_t i:{0u,1u,3u,6u,7u})assert(get(colour(i))==0x60F0F0B0u);assert(get(colour(2))==0x60112233u);
+         item_colors_cb(0,bar_a,bar_b,bar_c);assert(get(bar_a)==fake_xp1); // another page's own bars
+         put(state_addr+0x18,0);frame_cb(nullptr);assert(get(colour(0))==0x00F0F0B0u);
+         for(int i=0;i<7;++i){hd_weapon_images[40+i]=-1;hd_weapon_ids[40+i]=0;}hd_pref=false;frame_cb(nullptr);assert(get(colour(0))==0x60F0F0B0u);
      }
      // Leaving restores the native labels.
      put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source);

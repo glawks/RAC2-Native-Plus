@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.125 Upscaled icons on the Quick Select wheel
+
+- glawks sent a dev.124 capture: wheel icons blurry beside the sharp grid, icons not central, full bars on empty slots. The wheel was replaced all or nothing, so one custom weapon (its icon key, 61520 up, is not on the disc) left all eight native. Each icon is now hidden by its own colour's alpha, which the game keeps; a custom weapon's stays the game's by itself.
+- Wheel icons sit in the middle of their slots at the grid's size (30 HUD px). Grid icons on Quick Select, Gadgets and Items are centred across on their slot frame (about 1 px left). A grid with one item in several cells (Custom Weapon Framework's page 2) keeps the game's icons.
+- The bars are XP bars; the game sets an empty wheel slot's to 100 of 100. Its fill is now see-through on the Quick Select page. The "Page 1/2" label is Custom Weapon Framework's overlay text (menu_pages.hpp, draw, centre 256, y 18), not ours.
+- Tested: UBSan mock (mixed wheel, restore on leaving, setting off, shared colour, empty bars), real-SDK clang check. glawks to check in game: the wheel with and without a custom weapon, assigning and clearing slots, empty slots' bars, the framework's page 2, and leaving Quick Select.
+
 ## 2026-12-24 — 0.1.0-dev.124 The Native+ pause theme in the same frames
 
 - glawks asked for one angled design on every page. The Native+ pause theme still had its own small boxes, and left Help, Specials, their sub-pages, Keyboard and mouse, Video, Save and Load to the game. It now uses Default's frames, pointed rows and page windows everywhere, in Classic too (themed_pages()).
@@ -27,9 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - Items: the strip under the picture cut through its border; the border now runs below it. Specials lists: more room between the bottom line of text and the border. Submenu and Options rows: text sits higher, clear of the notch in the Beta bar.
 - The mock uses logged text boxes for Weapons/Gadgets Help, Moves and Ship Help too. The Help Log and Skill Points boxes are not in a log yet; the pictures place them by eye.
 - Tested: UBSan mock (openings still equal Default's), real-SDK clang check, pages rendered. glawks to check in Beta: the pages above, then the dev.119 list.
-
-## 2026-12-24 — 0.1.0-dev.120 Clean join on Beta's Monsterpedia
-
-- glawks: in the dev.119 picture, Gadgets had floating slot outlines and Monsterpedia overlapping text. Both came from made-up positions in the mock (Back Packs and Foot Items rows, help text box), not from the menu code. The mock now uses the values from glawks's game logs; with them the outlines sit on their slots and the text under the name bar.
-- Beta's Monsterpedia had ragged ends on the bar between the upper and lower windows; it is one solid bar now.
-- Tested: UBSan mock, real-SDK clang check, both pages rendered over glawks's captures. glawks to check: those two pages in Beta, with the dev.119 list.
