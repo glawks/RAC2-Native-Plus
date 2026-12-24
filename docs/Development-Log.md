@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-24 — 0.1.0-dev.130 Save slot text in the Native+ font
+
+- glawks asked for the text inside the save slots in the Native+ font, with the icons kept. Time, count, bolts, date and "EMPTY" on Save, Load and the overwrite question are now Native+'s, at the game's own places (layout words from 001ABBF0, rows from 00139410).
+- The game still draws its slots, so its icons stay. Its texts are blanked through their five sprintf formats (001ABC28, 001ABAF0, 001ABB20, 001ABC38, 001ABC48) and the text id 0x2F14, and put back on leaving. If a format or value cannot be read, all four slots stay the game's ("slot texts kept" in the log).
+- The "MODS" label is OpenRAC's own drawing and stays as it is.
+- Tested: UBSan mock (each number range, empty slots, loading, restore, an unknown format), real-SDK clang check, rendered beside glawks's capture. glawks to check in game: the values match the game's, their place beside the icons, and Save and Load after leaving and coming back.
+
 ## 2026-12-24 — 0.1.0-dev.129 Yes and No on the overwrite question, clean slot corners
 
 - glawks's dev.128 captures: the overwrite question had no buttons, and each save slot's frame stuck out at its top right corner. The rest of the page looked right.
@@ -28,10 +35,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks: Native+ draws weapon icons over the framework's page 2 and its frame covers the page label. Native+ now reads the framework's service (copy of its header in src/openrac-weapons/service.h). On a custom page, page 1's icons are dropped and the framework's own show. Older frameworks are recognised by their borrowed item 33.
 - With framework 0.63.0 or later, Native+ claims the page label and draws it in the title bar ("1/2 > RT", "LT < 2/2") on Weapons and Quick Select, in every pause theme. When Native+ does not draw that title, the framework keeps its label. The framework itself now puts the level in weapon names ("Blaster V3").
 - Tested: UBSan mock (page 2, claim and release, native title), real-SDK clang check, both pages rendered. glawks to check with both new builds: paging back and forth on Weapons and Quick Select, icons on each page, the label in Default and Beta, and Native+ without the framework.
-
-## 2026-12-24 — 0.1.0-dev.125 Upscaled icons on the Quick Select wheel
-
-- glawks sent a dev.124 capture: wheel icons blurry beside the sharp grid, icons not central, full bars on empty slots. The wheel was replaced all or nothing, so one custom weapon (its icon key, 61520 up, is not on the disc) left all eight native. Each icon is now hidden by its own colour's alpha, which the game keeps; a custom weapon's stays the game's by itself.
-- Wheel icons sit in the middle of their slots at the grid's size (30 HUD px). Grid icons on Quick Select, Gadgets and Items are centred across on their slot frame (about 1 px left). A grid with one item in several cells (Custom Weapon Framework's page 2) keeps the game's icons.
-- The bars are XP bars; the game sets an empty wheel slot's to 100 of 100. Its fill is now see-through on the Quick Select page. The "Page 1/2" label is Custom Weapon Framework's overlay text (menu_pages.hpp, draw, centre 256, y 18), not ours.
-- Tested: UBSan mock (mixed wheel, restore on leaving, setting off, shared colour, empty bars), real-SDK clang check. glawks to check in game: the wheel with and without a custom weapon, assigning and clearing slots, empty slots' bars, the framework's page 2, and leaving Quick Select.

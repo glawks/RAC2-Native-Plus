@@ -53,7 +53,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.129";
+constexpr char version[] = "0.1.0-dev.130";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -3181,10 +3181,12 @@ void restore_hidden_sprites(){
     help_hidden_sprites.clear();
 }
 uint32_t help_frame_logged=0;
-void restore_help_sprites(){
-    restore_hidden_sprites();help_frame_logged=0;
+void restore_help_formats(){
     for(const auto& f:help_format_patches)if(guest_range(f.at,4)&&read_word(f.at)==(f.original&~0xFFu))write_word(f.at,f.original);
     help_format_patches.clear();
+}
+void restore_help_sprites(){
+    restore_hidden_sprites();help_frame_logged=0;restore_help_formats();
 }
 // The format's text as the game had it (from the patch once blanked).
 bool help_format_text(uint32_t at,std::string& out){
@@ -4083,6 +4085,70 @@ bool apply_shell_bar(View view,uint32_t bar,bool prompt,Snapshot& next,std::stri
     menu_window_log(next.title+" sprites"+sample+(dark?"":" (kept, no fill)"));
     return true;
 }
+// sprintf for the save slots' number formats: %d, %x and %% with an optional
+// zero and width ("%02d:%02d"). The formats come from the game's memory, so
+// they never reach the C library's own.
+bool number_format(const std::string& format,std::initializer_list<int> values,std::string& out){
+    out.clear();auto value=values.begin();
+    for(size_t i=0;i<format.size();++i){
+        if(format[i]!='%'){out+=format[i];continue;}
+        if(++i<format.size()&&format[i]=='%'){out+='%';continue;}
+        const bool zero=i<format.size()&&format[i]=='0';size_t width=0;
+        for(;i<format.size()&&format[i]>='0'&&format[i]<='9';++i)width=std::min<size_t>(width*10+size_t(format[i]-'0'),16);
+        if(i>=format.size()||value==values.end())return false;
+        char digits[16];
+        if(format[i]=='d')std::snprintf(digits,sizeof digits,"%d",*value++);
+        else if(format[i]=='x')std::snprintf(digits,sizeof digits,"%x",unsigned(*value++));
+        else return false;
+        const std::string text(digits);
+        if(text.size()<width)out.append(width-text.size(),zero?'0':' ');
+        out+=text;
+    }
+    return value==values.end();
+}
+// The four slots' texts (save_slot_list_draw, dev.130): time, a count, bolts
+// and date, or "EMPTY". The game keeps drawing its icons; its texts are
+// blanked through their formats and the text id, and Native+ prints the same
+// values at the same places. If one cannot be read, all stay the game's.
+std::string save_slots_status;
+bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& why){
+    const auto data=[](uint32_t a){return api->relocate_data(a);};
+    const uint32_t formats[]={data(0x001ABC28u),data(0x001ABAF0u),data(0x001ABB20u),data(0x001ABC38u),data(0x001ABC48u)};
+    std::string time_fmt,plain_fmt,thousands_fmt,millions_fmt,date_fmt,empty;
+    if(!help_format_text(formats[0],time_fmt)||!help_format_text(formats[1],plain_fmt)||!help_format_text(formats[2],thousands_fmt)||
+       !help_format_text(formats[3],millions_fmt)||!help_format_text(formats[4],date_fmt)){why="formats";return false;}
+    if(!original_text_lookup||!page_text(0x2F14,uint32_t(original_text_lookup(0x2F14)),empty)){why="empty text";return false;}
+    // Line height, gap, icon width and height, count offset, text x and y.
+    const auto layout=data(0x001ABBF0u),card=data(0x001393E0u),pause=data(0x001F2840u),screen=data(0x001A7420u);
+    if(!guest_range(layout,28)||!guest_range(card,0x168)||!guest_range(pause,0x168)||!guest_range(screen,4)||!guest_range(list,0x44)){why="tables";return false;}
+    int at[7];for(unsigned i=0;i<7;++i){at[i]=int32_t(read_word(layout+4*i));if(at[i]<-512||at[i]>512){why="layout "+std::to_string(i)+"="+std::to_string(at[i]);return false;}}
+    const int line=at[0],gap=at[1],icon_h=at[3],count_x=at[4],text_x=at[5],text_y=at[6];
+    const int left=int32_t(read_word(list+0x18)),top=int32_t(read_word(list+0x1C)),wide=int32_t(read_word(list+0x20));
+    if(left<-512||left>512||top<-512||top>512||wide<0||wide>1024){why="slot list place";return false;}
+    std::vector<EditorDraw> texts;
+    const auto put=[&](float x,int y,int kind,std::string text){texts.push_back({64.f+.75f*x,float(y+text_y)*448.f/416.f+9.7f,18.f,0,kind,std::move(text)});};
+    const bool listed=read_word(screen)!=10&&read_word(card+8)==2&&int32_t(read_word(card+0x15C))<3&&int32_t(read_word(card+0x164))<0&&int32_t(read_word(pause+0x164))>10;
+    if(listed)for(int slot=0;slot<4;++slot){
+        const uint32_t row=card+0x30u+28u*unsigned(slot);
+        const int y=top+slot*(3*line+gap);
+        if(read_word(row)==~0u){put(float(left)+float(wide/2),y+line,editor_centre,empty);continue;}
+        const int ticks=int32_t(read_word(row+12)),count=std::min(int(int32_t(read_word(row+8))),99),bolts=std::min(int(int32_t(read_word(row+4))),9999999);
+        int hours=ticks/216000,minutes=ticks/3600-hours*60;if(hours>99){hours=99;minutes=59;}
+        const auto day=[&](unsigned i){return int(api->memory[row+20+i]);};
+        std::string time,number,date,extra;
+        if(!number_format(time_fmt,{hours,minutes},time)||
+           !(bolts<1000?number_format(plain_fmt,{bolts},number):bolts<1000000?number_format(thousands_fmt,{bolts/1000,bolts%1000},number):
+             number_format(millions_fmt,{bolts/1000000,bolts%1000000/1000,bolts%1000},number))||
+           !number_format(date_fmt,{day(2),day(1),day(3)},date)||(count&&!number_format(plain_fmt,{count},extra))){why="slot "+std::to_string(slot)+" values";return false;}
+        const float x=float(text_x+icon_h+6);
+        put(x,y,3,time);if(count)put(float(text_x+icon_h+2+count_x),y,3,extra);
+        put(x,y+line,3,number);put(x,y+2*line,3,date);
+    }
+    if(!blank_help_formats({formats[0],formats[1],formats[2],formats[3],formats[4]})){why="formats not blanked";return false;}
+    help_blank_ids={0x2F14};help_text_source=source;
+    for(auto& t:texts)next.editor_texts.push_back(std::move(t));
+    return true;
+}
 // A page's widget by its draw function (and update function, if given), or 0.
 uint32_t page_widget(const openrac_play_status& st,uint32_t source,const char* draw,const char* update){
     if(!guest_range(source,0x130))return 0;
@@ -4249,6 +4315,9 @@ bool sync_shell_page(const openrac_play_status& st,View view,uint32_t source,uin
     if(view==View::shell_save){
         next.save_slot=int(read_word(list+0x40));
         apply_save_windows(st,source,list,prompt,next);
+        std::string slots;
+        if(!apply_save_slots(source,list,next,slots)){restore_help_formats();help_blank_ids.clear();help_text_source=0;}
+        if(slots!=save_slots_status){save_slots_status=slots;if(!slots.empty())log(OPENRAC_LOG_INFO,"Native+ menu window: slot texts kept: "+slots);}
         // The game's highlight (resident sprite 214) lies under the frames.
         std::string sprites;
         if(!hide_help_sprites(gui,{0xD6},sprites)&&help_frame_logged!=source){help_frame_logged=source;log(OPENRAC_LOG_INFO,"Native+ menu window: slot highlight kept: "+sprites);}

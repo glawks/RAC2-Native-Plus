@@ -1750,6 +1750,36 @@ int main(){
              put(save_list+0x40,1);frame_cb(nullptr);assert(hint(editor_centre,"EMPTY"));
              // No name can be read: its window stays open for the game's.
              put(card+0x30+28*1,3);put(names+8*3,0x3700);frame_cb(nullptr);assert(snapshot.fills.size()==2);
+             // The slots' own texts (dev.130): same values, same places, the
+             // game's blanked. Icons are drawn by the game either way.
+             {
+                 constexpr uint32_t fmt[]={0x001ABC28,0x001ABAF0,0x001ABB20,0x001ABC38,0x001ABC48};
+                 static const char* const as[]={"%02d:%02d","%d","%d,%03d","%d,%03d,%03d","%02x/%02x/%02x"};
+                 std::vector<uint8_t> small(ram+0x001ABAF0,ram+0x001ABC60);const uint32_t screen=get(0x001A7420);
+                 for(int i=0;i<5;++i)std::strcpy(reinterpret_cast<char*>(ram+fmt[i]),as[i]);
+                 const int at_[]={21,5,20,20,75,10,2};for(uint32_t i=0;i<7;++i)put(0x001ABBF0+4*i,uint32_t(at_[i]));
+                 put(save_list+0x18,20);put(save_list+0x1C,40);put(save_list+0x20,100);put(0x001A7420,9);
+                 const auto row=[&](uint32_t i,uint32_t bolts,uint32_t count,uint32_t ticks){const uint32_t a=card+0x30+28*i;put(a,0);put(a+4,bolts);put(a+8,count);put(a+12,ticks);put(a+20,0x26122400u);};
+                 row(0,9994513,1,4*3600);row(2,12005,0,216000*120);row(3,7,120,216000+3600*5);
+                 put(card+0x30+28,0xFFFFFFFFu);
+                 frame_cb(nullptr);
+                 for(const char* t:{"00:04","9,994,513","12/24/26","12,005","99:59","7","01:05","99","1"})assert(hint(3,t));
+                 {const auto& d=snapshot.editor_texts;assert(std::count_if(d.begin(),d.end(),[](const EditorDraw& e){return e.text=="EMPTY";})==2);
+                  const auto t=std::find_if(d.begin(),d.end(),[](const EditorDraw& e){return e.text=="00:04";});assert(std::abs(t->x-(64.f+.75f*36.f))<.01f&&std::abs(t->y-(42.f*448.f/416.f+9.7f))<.01f);}
+                 for(const auto f:fmt)assert(ram[f]==0);
+                 assert(lookup_cb(0x2F14)==int32_t(fake_blank));
+                 frame_cb(nullptr);assert(hint(3,"9,994,513"));overlay_callback(nullptr,&o);
+                 // Loading: nothing is listed, by the game or by Native+.
+                 put(card+0x15C,4);frame_cb(nullptr);assert(!hint(3,"00:04"));put(card+0x15C,2);
+                 // Leaving puts the formats back; an unknown one keeps all native.
+                 put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
+                 for(int i=0;i<5;++i)assert(!std::strcmp(reinterpret_cast<char*>(ram+fmt[i]),as[i]));
+                 assert(lookup_cb(0x2F14)!=int32_t(fake_blank));
+                 std::strcpy(reinterpret_cast<char*>(ram+fmt[4]),"%s");frame_cb(nullptr);
+                 assert(snapshot.view==View::shell_save&&!hint(3,"00:04")&&ram[fmt[0]]=='%'&&lookup_cb(0x2F14)!=int32_t(fake_blank));
+                 std::memcpy(ram+0x001ABAF0,small.data(),small.size());put(0x001A7420,screen);
+                 for(uint32_t i=0;i<4;++i)std::memset(ram+card+0x30+28*i+4,0,24);
+             }
              // Busy: the message replaces picture and name.
              put(pic+0x44,1);put(card+0x15C,4);put(state_addr+0x138,1);put(state_addr+0x13C,0x2E01);frame_cb(nullptr);
              assert(snapshot.fills.size()==4&&snapshot.description.on&&snapshot.description.text.rfind("Saving Data.",0)==0&&!hint(editor_centre,"EMPTY"));
