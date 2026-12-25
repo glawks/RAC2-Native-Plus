@@ -21,6 +21,19 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  menu-tests:
+    name: Menu tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Menu tests against the mock SDK
+        run: |
+          g++ -std=c++17 -pthread -fsanitize=undefined -Itests/mock tests/menu_test.cpp -o menu_test
+          ./menu_test
+
   build:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
@@ -74,17 +87,12 @@ jobs:
         run: |
           TESTING=ON
           if [ "${{ matrix.skip_tests }}" = "true" ]; then TESTING=OFF; fi
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING="$TESTING" -DNATIVEPLUS_REQUIRE_ALL=ON ${{ matrix.configure }}
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING="$TESTING" -DNATIVEPLUS_REQUIRE_ALL=ON -DOpenRACMod_DIR="${SDK//\\//}/cmake" ${{ matrix.configure }}
       - name: Compile
         run: cmake --build build --parallel
       - name: Run tests
         if: ${{ !matrix.skip_tests }}
         run: ctest --test-dir build --output-on-failure --no-tests=error
-      - name: Menu tests against the mock SDK
-        if: matrix.platform == 'linux-x86_64'
-        run: |
-          g++ -std=c++17 -pthread -fsanitize=undefined -Itests/mock tests/menu_test.cpp -o build/menu_test
-          build/menu_test
       - name: Package platform mod
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -109,7 +117,7 @@ jobs:
 
   merge:
     name: Assemble combined five-platform mod ZIP
-    needs: build
+    needs: [build, menu-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
