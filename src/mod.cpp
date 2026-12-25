@@ -13,6 +13,12 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 #include <array>
 #include <chrono>
@@ -53,7 +59,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.1.0-dev.130";
+constexpr char version[] = "0.2.0";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -153,6 +159,11 @@ void run_plksr(std::shared_ptr<PlksrJob> job){
     // own threads always win (dev.88 dropped the game to 10 fps).
     const bool background=SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_BEGIN)!=0;
     if(!background)SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_IDLE);
+#elif defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY,0);
+#elif defined(__linux__)
+    // Linux keeps a nice value per thread; this one ends with its icon.
+    setpriority(PRIO_PROCESS,static_cast<id_t>(syscall(SYS_gettid)),19);
 #endif
     try{
         if(!job->net){

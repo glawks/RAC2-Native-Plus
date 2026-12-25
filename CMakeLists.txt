@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (c) 2026 glawks
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
 project(rac2_native_plus LANGUAGES C CXX)
 find_package(OpenRACMod 1.42 REQUIRED)
 find_package(Python3 COMPONENTS Interpreter QUIET)
+# Release builds stop when an optional download (PLKSR weights, fonts) is
+# missing; other builds go on with the fallback and a warning.
+option(NATIVEPLUS_REQUIRE_ALL "Fail instead of building without PLKSR or the fonts" OFF)
 # Pinned mirror of Zenju's xBRZ 1.8 (only compile the scaler, not the PNG CLI).
 # For offline builds set -DNATIVEPLUS_XBRZ_SOURCE_DIR=<extracted xbrzscale root>.
 set(NATIVEPLUS_XBRZ_SOURCE_DIR "$ENV{NATIVEPLUS_XBRZ_SOURCE_DIR}" CACHE PATH "Local xbrzscale source root")
@@ -31,7 +34,6 @@ set_target_properties(nativeplus_xbrz PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_features(nativeplus_xbrz PUBLIC cxx_std_17 PRIVATE cxx_std_20)
 target_include_directories(nativeplus_xbrz PUBLIC "${xbrz_dir}")
 target_compile_definitions(nativeplus_xbrz PUBLIC NATIVEPLUS_WITH_XBRZ=1)
-configure_file("${xbrz_dir}/License.txt" "${CMAKE_CURRENT_BINARY_DIR}/xBRZ-LICENSE.txt" COPYONLY)
 # Potrace 1.16: core C library only; no CLI, SVG parser or AI runtime.
 option(NATIVEPLUS_WITH_POTRACE "Build the Glawks CPU tracing pipeline" ON)
 set(NATIVEPLUS_POTRACE_SOURCE_DIR "$ENV{NATIVEPLUS_POTRACE_SOURCE_DIR}" CACHE PATH "Local Potrace 1.16 source root")
@@ -62,12 +64,11 @@ if(NATIVEPLUS_WITH_POTRACE)
   if(NOT MSVC)
     target_link_libraries(nativeplus_potrace PUBLIC m)
   endif()
-  configure_file("${potrace_root}/COPYING" "${CMAKE_CURRENT_BINARY_DIR}/Potrace-COPYING.txt" COPYONLY)
 endif()
 # PLKSR-Rep (team VIPSL, NTIRE 2026 Mobile Real-World SR; MIT): Icon Lab 0.13's
 # "PLKSR + Glawks Detail". The checkpoint is fetched and SHA-256 checked at
 # build time, converted by tools/plksr_convert.py (Python standard library)
-# into flat float32 data and embedded in the DLL. Plain C++ CPU inference
+# into flat float32 data and embedded in the library. Plain C++ CPU inference
 # (src/plksr_rep.hpp); no PyTorch, ONNX or other AI runtime. Offline builds:
 # -DNATIVEPLUS_PLKSR_WEIGHTS=<vipsl-plksr-rep.pth> or the environment variable.
 # If the weights cannot be had the build continues without PLKSR and Adaptive
@@ -128,6 +129,9 @@ elseif(NATIVEPLUS_WITH_PLKSR)
   endif()
 endif()
 message(STATUS "Native+ PLKSR + Detail: ${nativeplus_plksr_ready}")
+if(NATIVEPLUS_REQUIRE_ALL AND NOT nativeplus_plksr_ready)
+  message(FATAL_ERROR "NATIVEPLUS_REQUIRE_ALL: PLKSR is not in this build")
+endif()
 set(FONT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated-fonts")
 file(MAKE_DIRECTORY "${FONT_DIR}")
 if(Python3_Interpreter_FOUND)
@@ -140,11 +144,20 @@ else()
   message(WARNING "Python 3 not found; using pixel fallback")
   file(REMOVE "${FONT_DIR}/nativeplus_fonts_generated.h")
 endif()
+# The generator writes a font's OFL notice only when it has that font.
+foreach(font oxanium rajdhani)
+  if(NATIVEPLUS_REQUIRE_ALL AND NOT EXISTS "${FONT_DIR}/${font}-OFL.txt")
+    message(FATAL_ERROR "NATIVEPLUS_REQUIRE_ALL: the ${font} font is not in this build")
+  endif()
+endforeach()
 openrac_add_mod(native_plus MANIFEST openrac-mod.json SOURCES src/mod.cpp)
+# Plain char is unsigned on Linux aarch64; keep it as on every other platform.
+if(NOT MSVC)
+  target_compile_options(native_plus PRIVATE -fsigned-char)
+endif()
 target_include_directories(native_plus PRIVATE "${FONT_DIR}")
 
 target_link_libraries(native_plus PRIVATE nativeplus_xbrz)
-add_custom_command(TARGET native_plus POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/xBRZ-LICENSE.txt" "${CMAKE_BINARY_DIR}/package/native_plus/xBRZ-LICENSE.txt" COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.md" "${CMAKE_BINARY_DIR}/package/native_plus/NOTICE.md")
 if(nativeplus_plksr_ready)
   target_sources(native_plus PRIVATE src/plksr_weights.cpp)
   target_compile_definitions(native_plus PRIVATE NATIVEPLUS_WITH_PLKSR=1)
@@ -153,15 +166,31 @@ if(nativeplus_plksr_ready)
     target_sources(native_plus PRIVATE "${nativeplus_plksr_dir}/plksr_weights.rc")
     set_source_files_properties("${nativeplus_plksr_dir}/plksr_weights.rc" PROPERTIES OBJECT_DEPENDS "${nativeplus_plksr_bin}")
   else()
-    target_compile_definitions(native_plus PRIVATE NATIVEPLUS_PLKSR_BIN="${nativeplus_plksr_bin}")
+    # Embedded by the assembler (.incbin in src/plksr_weights.cpp).
+    set_source_files_properties(src/plksr_weights.cpp PROPERTIES
+      COMPILE_DEFINITIONS "NATIVEPLUS_PLKSR_BIN=\"${nativeplus_plksr_bin}\""
+      OBJECT_DEPENDS "${nativeplus_plksr_bin}")
   endif()
-  # The weights are inside the DLL, so their MIT notices go beside it.
-  add_custom_command(TARGET native_plus POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/licenses/PLKSR-LICENSE.txt" "${CMAKE_BINARY_DIR}/package/native_plus/lib/windows-x86_64/PLKSR-LICENSE.txt" COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/licenses/PLKSR-LICENSE.txt" "${CMAKE_BINARY_DIR}/package/native_plus/PLKSR-LICENSE.txt")
 endif()
 if(NATIVEPLUS_WITH_POTRACE)
   target_link_libraries(native_plus PRIVATE nativeplus_potrace)
-  add_custom_command(TARGET native_plus POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/Potrace-COPYING.txt" "${CMAKE_BINARY_DIR}/package/native_plus/Potrace-COPYING.txt")
 endif()
+# Notices for the parts inside the library, beside the manifest. The SDK's
+# package_mod.py only takes files named README*, LICENSE* and COPYING*.
+get_target_property(nativeplus_package native_plus OPENRAC_MOD_PACKAGE_DIR)
+file(COPY_FILE "${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.md" "${nativeplus_package}/LICENSE-NOTICES.md")
+file(COPY_FILE "${xbrz_dir}/License.txt" "${nativeplus_package}/LICENSE-xBRZ.txt")
+if(NATIVEPLUS_WITH_POTRACE)
+  file(COPY_FILE "${potrace_root}/COPYING" "${nativeplus_package}/LICENSE-Potrace.txt")
+endif()
+if(nativeplus_plksr_ready)
+  file(COPY_FILE "${CMAKE_CURRENT_SOURCE_DIR}/licenses/PLKSR-LICENSE.txt" "${nativeplus_package}/LICENSE-PLKSR.txt")
+endif()
+foreach(font oxanium rajdhani)
+  if(EXISTS "${FONT_DIR}/${font}-OFL.txt")
+    file(COPY_FILE "${FONT_DIR}/${font}-OFL.txt" "${nativeplus_package}/LICENSE-${font}-OFL.txt")
+  endif()
+endforeach()
 # A real xBRZ integration smoke test, compiled against the same upstream library.
 include(CTest)
 if(BUILD_TESTING)
@@ -174,7 +203,7 @@ if(BUILD_TESTING)
   if(MSVC)
     target_compile_options(nativeplus_icon_test PRIVATE /UNDEBUG)
   else()
-    target_compile_options(nativeplus_icon_test PRIVATE -UNDEBUG)
+    target_compile_options(nativeplus_icon_test PRIVATE -UNDEBUG -fsigned-char)
   endif()
   add_test(NAME nativeplus_icon_test COMMAND nativeplus_icon_test)
   # PLKSR-Rep C++ inference vs the PyTorch reference (tiny fixture network);
@@ -191,7 +220,7 @@ if(BUILD_TESTING)
   if(MSVC)
     target_compile_options(nativeplus_plksr_test PRIVATE /UNDEBUG /bigobj)
   else()
-    target_compile_options(nativeplus_plksr_test PRIVATE -UNDEBUG)
+    target_compile_options(nativeplus_plksr_test PRIVATE -UNDEBUG -fsigned-char)
   endif()
   add_test(NAME nativeplus_plksr_test COMMAND nativeplus_plksr_test)
 endif()
