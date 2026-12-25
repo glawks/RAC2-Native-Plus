@@ -1,0 +1,305 @@
+# Build, test and package Native+ for five desktop platforms, and join them into
+# one ZIP. Branch and pull request runs keep the ZIPs as artifacts. A matching
+# vX.Y.Z tag publishes them, attested, as a release; a commit on main named
+# "release: publish vX.Y.Z" makes that tag and starts its run.
+# Same flow as Custom Weapon Framework (from OpenRAC's Mod SDK template).
+name: Cross-platform build and release
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rac2-native-plus-ci-${{ github.ref }}
+  # Release builds should not be cancelled by a second tag event.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  menu-tests:
+    name: Menu tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Menu tests against the mock SDK
+        run: |
+          g++ -std=c++17 -pthread -fsanitize=undefined -Itests/mock tests/menu_test.cpp -o menu_test
+          ./menu_test
+
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            os: windows-2025
+          - platform: linux-x86_64
+            os: ubuntu-22.04
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+          - platform: macos-arm64
+            os: macos-15
+            configure: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          - platform: macos-x86_64
+            os: macos-15
+            configure: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+            skip_tests: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: python -m pip install ninja
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { "$($matches[1])=$($matches[2])" | Out-File -Append $env:GITHUB_ENV }
+          }
+      - name: Fetch and verify official OpenRAC Mod SDK
+        run: echo "SDK=$(python tools/fetch_sdk.py)" >> "$GITHUB_ENV"
+      # One download from Google Drive serves later runs; CMake checks its hash.
+      - name: Cache the PLKSR weights
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/plksr/vipsl-plksr-rep.pth
+          key: plksr-2990afbf1460cf4b6cb6b34a5c2994ec6f4d3a64328565c87bd2fa85b23484af
+      - name: Configure
+        run: |
+          TESTING=ON
+          if [ "${{ matrix.skip_tests }}" = "true" ]; then TESTING=OFF; fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING="$TESTING" -DNATIVEPLUS_REQUIRE_ALL=ON -DOpenRACMod_DIR="${SDK//\\//}/cmake" ${{ matrix.configure }}
+      - name: Compile
+        run: cmake --build build --parallel
+      - name: Run tests
+        if: ${{ !matrix.skip_tests }}
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Package platform mod
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python "$SDK/tools/package_mod.py" build/package/* -o dist
+          ls -lh dist
+          python - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          archives = list(Path("dist").glob(f"*-{os.environ['PLATFORM']}.zip"))
+          assert len(archives) == 1, f"Expected one archive for {os.environ['PLATFORM']}: {archives}"
+          with zipfile.ZipFile(archives[0]) as z:
+              names = set(z.namelist())
+              assert {"LICENSE", "README.md", "openrac-mod.json"} <= names, sorted(names)
+          print("Verified package:", archives[0])
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rac2-native-plus-${{ matrix.platform }}-test
+          path: dist/*.zip
+          if-no-files-found: error
+
+  merge:
+    name: Assemble combined five-platform mod ZIP
+    needs: [build, menu-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Fetch and verify official OpenRAC Mod SDK
+        run: echo "SDK=$(python tools/fetch_sdk.py)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rac2-native-plus-*-test
+          path: dist
+          merge-multiple: true
+      - name: Merge all five native builds
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("openrac-mod.json").read_text())
+          version = manifest["version"]
+          platforms = ["windows-x86_64", "linux-x86_64", "linux-aarch64",
+                       "macos-arm64", "macos-x86_64"]
+          expected = [Path("dist") / f"rac2-native-plus-{version}-{p}.zip" for p in platforms]
+          for path in expected:
+              if not path.is_file():
+                  raise SystemExit(f"Missing platform package: {path}")
+          print("Found all five platform archives")
+          PY
+          version=$(python -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          python "$SDK/tools/package_mod.py" --merge dist/rac2-native-plus-"$version"-*.zip -o dist/rac2-native-plus-"$version".zip
+          python - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          version = json.loads(Path("openrac-mod.json").read_text())["version"]
+          archive = Path("dist") / f"rac2-native-plus-{version}.zip"
+          expected = {"windows-x86_64", "linux-x86_64", "linux-aarch64",
+                      "macos-arm64", "macos-x86_64"}
+          with zipfile.ZipFile(archive) as z:
+              manifest = json.loads(z.read("openrac-mod.json"))
+              assert set(manifest["plugin"]) == expected, manifest.get("plugin")
+              for platform, lib in manifest["plugin"].items():
+                  assert lib in z.namelist(), f"Missing {platform}: {lib}"
+              print("Verified bundled libraries:", ", ".join(sorted(expected)))
+          PY
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - name: Validate archive, versions, GPL licence and checksums
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          version=$(python -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          if [ "$IS_TAG" = "true" ]; then
+            python tools/verify_release.py --tag "$RELEASE_TAG" --dist dist
+          else
+            # Run the same validation code on branch builds without
+            # publishing or needing a real Git tag.
+            python tools/verify_release.py --tag "v$version" --dist dist
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rac2-native-plus-all-platforms-test
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  # A branch build may request a release, but only a tag-ref run can attest it.
+  prepare-release:
+    name: Dispatch matching tag release
+    needs: merge
+    if: "${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && startsWith(github.event.head_commit.message, 'release: publish v')) }}"
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: rac2-native-plus-prepare-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create matching tag and dispatch tag workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          tag="v$version"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]
+          if [[ "$(git log -1 --pretty=%s)" != "release: publish $tag" ]]; then
+            echo "::error::Release commit subject must match the manifest version"
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged"
+            exit 0
+          fi
+          # A failed gh API lookup can emit a JSON error body to stdout.
+          # Inspect the exit status first and create a tag only for HTTP 404.
+          if existing=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha' 2>"$RUNNER_TEMP/tag-lookup-error"); then
+            if [[ ! "$existing" =~ ^[0-9a-f]{40}$ || "$existing" != "$GITHUB_SHA" ]]; then
+              echo "::error::$tag already points to another commit or returned an unexpected SHA"
+              exit 1
+            fi
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/tag-lookup-error"; then
+            gh api --method POST "repos/$GH_REPO/git/refs" \
+              -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --silent
+          else
+            cat "$RUNNER_TEMP/tag-lookup-error" >&2
+            echo "::error::Unable to check release tag"
+            exit 1
+          fi
+          # GITHUB_TOKEN tag pushes do not start push workflows. Dispatch explicitly
+          # at the tag to obtain the real refs/tags/... provenance.
+          gh workflow run build-and-release.yml --ref "$tag" --repo "$GH_REPO"
+
+  release:
+    name: Publish verified GitHub Release
+    needs: merge
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rac2-native-plus-all-platforms-test
+          path: dist
+      - name: Verify tag, combined mod and hashes before publishing
+        run: |
+          echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          python3 tools/verify_release.py --tag "$GITHUB_REF_NAME" --dist dist
+      - name: Attest final release ZIPs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: 'dist/*.zip'
+      - name: Create release and upload checked ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          version = json.loads(Path("openrac-mod.json").read_text())["version"]
+          sdk = json.loads(Path("sdk.lock").read_text())["version"]
+          tag = os.environ["RELEASE_TAG"]
+          sha = os.environ["GITHUB_SHA"]
+          # What is new in this release, when docs/releases/ has a file for it.
+          news_file = Path("docs/releases") / f"{tag}.md"
+          news = news_file.read_text(encoding="utf-8").strip() if news_file.is_file() else "See docs/Development-Log.md for what is new."
+          notes = f"""{news}
+
+          ### Install
+
+          Paste this repository's address in the OpenRAC launcher's Mods tab, or add `rac2-native-plus-{version}.zip` there. That ZIP works on every platform; the others hold one platform each.
+
+          Built from commit `{sha}` with OpenRAC Mod SDK `{sdk}`. To check a download was built here: `gh attestation verify <file> --repo {os.environ["GH_REPO"]}`.
+          """
+          Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+          version=$(python3 -c 'import json; print(json.load(open("openrac-mod.json"))["version"])')
+          # Do not silently replace an already-published version.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; leaving its assets unchanged"
+          else
+            args=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then args+=(--prerelease); fi
+            gh release create "$RELEASE_TAG" --verify-tag --title "RAC2 Native+ $version" --notes-file release-notes.md "${args[@]}" dist/*.zip dist/SHA256SUMS
+          fi

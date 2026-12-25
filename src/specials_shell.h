@@ -41,6 +41,8 @@ inline classic_weapons::Mask popup(float left,bool picture=false){
 // the game's scroll arrows (an opening; their 2-unit frame lines sit under a
 // Native+ rim) and an opaque selection lane over the game's highlight box
 // (fixed HUD rows 312..335, whose width follows the blanked row text).
+// The scroll box's opening. Native+ fills it and draws the arrows (dev.128).
+constexpr float scroll_left=61.5f,scroll_top=449.f,scroll_right=94.5f,scroll_bottom=593.f;
 inline classic_weapons::Mask preview(bool skill){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
@@ -51,7 +53,7 @@ inline classic_weapons::Mask preview(bool skill){
     // Title plate, its rule and the lower window's.
     shape({{30,64},{56,37.5f},{484,37.5f},{505,62},{505,74.5f},{30,74.5f}},light);
     shape({{32,65},{57,39.8f},{483,39.8f},{503,63},{503,72.2f},{32,72.2f}},panel);
-    shape({{25,79},{742,79},{742,83.5f},{25,83.5f}},trim);
+    shape({{25,79},{736,79},{740,83.5f},{25,83.5f}},trim);
     shape({{42,432},{742,432},{742,436.5f},{42,436.5f}},trim);
     // Scroll arrows: a Native+ rim over the game's frame lines.
     frame.view({{55,442},{101,442},{101,600},{55,600}},{{61.5f,449.f},{94.5f,449.f},{94.5f,593.f},{61.5f,593.f}},4.f);

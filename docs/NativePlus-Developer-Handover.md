@@ -1,6 +1,6 @@
 # RAC2 Native+ — developer handbook and AI handover
 
-For dev67 see [Development Log](Development-Log.md) and the [current testing instructions](../README.md#dev67-testing). The handbook below describes dev66.
+For dev67 see [Development Log](Development-Log.md) and the [current testing instructions](Development-Notes.md#dev67-testing). The handbook below describes dev66.
 
 **Maintainer:** glawks (glawks)  
 **Documentation snapshot:** 4 December 2026  
