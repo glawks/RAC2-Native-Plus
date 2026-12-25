@@ -3,7 +3,7 @@
 """Generate antialiased ASCII glyph atlases for Native+; no TTF is shipped.
 Run at build time. Cache verified upstream sources and their license notices.
 """
-import argparse, hashlib, os, pathlib, subprocess, sys, urllib.request
+import argparse, hashlib, importlib, os, pathlib, subprocess, sys, urllib.request
 
 FONTS = [
  ('oxanium','ofl/oxanium/Oxanium%5Bwght%5D.ttf','ead485c7bf517197db91ef657614ac37d8007775','38913c09407f12006ade3c8391bc3ad48fadc4ee'),
@@ -31,6 +31,8 @@ def pillow(cache):
         except ImportError:
             print('Native+: installing Pillow into font build cache',flush=True)
             subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--target',str(target),'Pillow>=10,<13'],check=True,timeout=90)
+            # The folder did not exist when it joined sys.path; look again.
+            importlib.invalidate_caches()
             from PIL import Image, ImageFont, ImageDraw
     return Image,ImageFont,ImageDraw
 
