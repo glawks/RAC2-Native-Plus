@@ -3,7 +3,7 @@
 """Generate antialiased ASCII glyph atlases for Native+; no TTF is shipped.
 Run at build time. Cache verified upstream sources and their license notices.
 """
-import argparse, hashlib, importlib, os, pathlib, subprocess, sys, urllib.request
+import argparse, hashlib, importlib, os, pathlib, subprocess, sys, time, urllib.request
 
 FONTS = [
  ('oxanium','ofl/oxanium/Oxanium%5Bwght%5D.ttf','ead485c7bf517197db91ef657614ac37d8007775','38913c09407f12006ade3c8391bc3ad48fadc4ee'),
@@ -17,7 +17,15 @@ def blob_sha(data):
 def fetch(cache, name, url, sha):
     path=cache/(sha+'-'+name)
     if path.exists() and blob_sha(path.read_bytes())==sha: return path
-    with urllib.request.urlopen(BASE+url, timeout=15) as f: data=f.read(2_000_000)
+    # GitHub's file server is sometimes busy for a moment (HTTP 503).
+    for wait in (2,5,10,20,None):
+        try:
+            with urllib.request.urlopen(BASE+url, timeout=15) as f: data=f.read(2_000_000)
+            break
+        except OSError as e:
+            busy=getattr(e,'code',None) in (None,429,500,502,503,504)
+            if wait is None or not busy: raise
+            print(f'Native+ font download: {e}; trying again in {wait} s',flush=True);time.sleep(wait)
     if blob_sha(data)!=sha: raise ValueError('Upstream source changed: '+url)
     path.write_bytes(data)
     return path
