@@ -11,7 +11,7 @@ An [OpenRAC](https://openrac.dev) mod that redraws the pause menus of Ratchet & 
 - **Six colourways:** Classic, Blue, Violet, Amber, Grey, or your own red, green and blue.
 - **Sharper icons:** weapon, gadget and item icons are rebuilt at a higher resolution from your own copy of the game.
 - **Mouse support** on the equipment screens and menu lists, and the left stick works as a D-pad.
-- **Mod browser:** see your installed mods and change their settings from the pause menu.
+- **Mod browser:** see your installed mods and their current settings from the pause menu. Native+'s own settings can be changed there; other mods' are changed in the launcher.
 
 The game still handles selection, saving and sounds. If Native+ does not recognise a page, the game's own page stays.
 
