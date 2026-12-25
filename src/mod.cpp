@@ -99,7 +99,9 @@ std::atomic<uint32_t> hd_weapon_seen{0};
 // Slots 0..23: the Weapons grid (preload_items order). Slots 24..: other
 // icons the Gadgets, Items and Quick Select grids show, keyed by HUD icon
 // and frame (dev.90). Same generator, cache and PLKSR worker.
-constexpr int weapon_icon_slots=24,icon_slots=72;
+// The last slots are quick xBRZ Detail icons for the Help and Specials rows,
+// used until PLKSR has made theirs (page_icon_slot finds the PLKSR one first).
+constexpr int weapon_icon_slots=24,standin_slot=72,standin_slots=13,icon_slots=standin_slot+standin_slots;
 std::array<int,icon_slots> hd_weapon_images{};
 std::array<int,icon_slots> hd_weapon_items{};
 std::array<unsigned,icon_slots> hd_weapon_ids{};
@@ -107,7 +109,7 @@ std::array<unsigned,icon_slots> hd_icon_frames{};
 std::array<uint32_t,icon_slots> hd_weapon_tints{};
 // Wanted page icons (slot 24+i), from the grids' own cell tables.
 struct PageIcon { unsigned icon=0,frame=0;int item=0; bool operator==(const PageIcon& o)const{return icon==o.icon&&frame==o.frame;} };
-std::array<PageIcon,icon_slots-weapon_icon_slots> page_icon_keys{};
+std::array<PageIcon,standin_slot-weapon_icon_slots> page_icon_keys{};
 // Colour Item_Colors last gave each item (Quick Select's weapon grid has
 // XP bars, so the game colours those icons by upgrade, as on Weapons).
 std::array<uint32_t,128> item_icon_colour{};
@@ -1265,6 +1267,7 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
         auto profile=selected_profile(runtime_upscaler,item);
         // Without PLKSR (not built in, or weights rejected) use xBRZ Detail
         // under its own g1 key, exactly as Icon Lab's make_adaptive falls back.
+        if(profile==GlawksProfile::plksr_detail&&slot>=standin_slot){profile=GlawksProfile::detail;why+=" stand-in; xBRZ Detail";}
         if(profile==GlawksProfile::plksr_detail&&!plksr_available()){profile=GlawksProfile::detail;why+=" plksr unavailable; xBRZ Detail";}
         std::string variant=is_glawks(runtime_upscaler)?profile_cache_tag(profile):"";
         std::filesystem::path cache_root;
@@ -1331,6 +1334,23 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
     }catch(const std::exception& e){why+=" exception: ";why+=e.what();return false;}
     return hd_weapon_images[slot]>0;
 }
+void collect_tab_icons(std::vector<PageIcon>& out);
+// PLKSR takes two seconds or more for each icon, only while playing, and the
+// Help and Specials rows come after every weapon and item. Without these the
+// first minutes of a first run showed the game's own Help and Specials pages.
+// One icon per tick; later loads read them from the disk cache.
+void preload_tab_standins(const openrac_play_status& st){
+    if(nativeplus::icons::selected_profile(runtime_upscaler,0)!=nativeplus::icons::GlawksProfile::plksr_detail||!plksr_available())return;
+    std::vector<PageIcon> wanted;collect_tab_icons(wanted);
+    for(std::size_t i=0;i<wanted.size()&&i<std::size_t(standin_slots);++i){
+        const auto& k=wanted[i];const int slot=standin_slot+int(i);
+        if(hd_weapon_items[slot]==0&&hd_weapon_ids[slot]==k.icon&&hd_icon_frames[slot]==k.frame)continue;
+        std::string why;int deferred=0;
+        ensure_runtime_icon(st,0,slot,k.icon,why,deferred,k.frame);
+        log(OPENRAC_LOG_INFO,"Native+ Runtime page stand-in: slot="+std::to_string(slot)+" "+why);
+        return;
+    }
+}
 // Game-thread only, after the game tick. Never read changing guest state from a
 // worker or do file I/O / image generation inside the native draw hook.
 void collect_page_icons(std::vector<PageIcon>& out);
@@ -1347,6 +1367,7 @@ void preload_runtime_icons(){
     const auto upscaler=api->setting_int?static_cast<nativeplus::icons::Upscaler>(std::clamp<int64_t>(api->setting_int(self,"weapons_icon_upscaler"),0,8)):nativeplus::icons::Upscaler::glawks_adaptive;
     if(outline!=runtime_outline||upscaler!=runtime_upscaler){clear_runtime_icons();runtime_outline=outline;runtime_upscaler=upscaler;log(OPENRAC_LOG_INFO,std::string("Native+ Runtime generator: ")+nativeplus::icons::upscaler_name(upscaler));}
     runtime_icon_level(st);
+    preload_tab_standins(st);
     unsigned processed=0;bool pending=false;
     for(int slot=0;slot<int(preload_items.size());++slot){
         const int item=preload_items[slot];const unsigned rec=api->memory[map+item];
@@ -1381,7 +1402,7 @@ void preload_runtime_icons(){
         for(int i=0;i<weapon_icon_slots;++i)if(hd_weapon_ids[i]==k.icon&&k.frame==0&&hd_weapon_images[i]>0)return true;return false;}),wanted.end());
     if(wanted.size()>page_icon_keys.size())wanted.resize(page_icon_keys.size());
     // Keep slots whose icon is still wanted; give new icons the free ones.
-    std::array<bool,icon_slots-weapon_icon_slots> keep{};
+    std::array<bool,standin_slot-weapon_icon_slots> keep{};
     for(std::size_t i=0;i<page_icon_keys.size();++i)keep[i]=page_icon_keys[i].icon&&std::find(wanted.begin(),wanted.end(),page_icon_keys[i])!=wanted.end();
     for(const auto& k:wanted)if(std::find(page_icon_keys.begin(),page_icon_keys.end(),k)==page_icon_keys.end())
         for(std::size_t i=0;i<page_icon_keys.size();++i)if(!keep[i]){page_icon_keys[i]=k;keep[i]=true;break;}
@@ -1402,7 +1423,7 @@ void preload_runtime_icons(){
         if(deferred==1)break;
     }
     if(!page_pending&&!page_icons_complete){
-        const auto ready=std::count_if(hd_weapon_images.begin()+weapon_icon_slots,hd_weapon_images.end(),[](int image){return image>0;});
+        const auto ready=std::count_if(hd_weapon_images.begin()+weapon_icon_slots,hd_weapon_images.begin()+standin_slot,[](int image){return image>0;});
         log(OPENRAC_LOG_INFO,"Native+ Runtime page icons: complete wanted="+std::to_string(wanted.size())+" ready="+std::to_string(ready));
     }
     page_icons_complete=!page_pending;

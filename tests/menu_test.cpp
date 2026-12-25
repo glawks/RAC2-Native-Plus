@@ -7,6 +7,11 @@
 #include <sys/mman.h>
 #include "../src/mod.cpp"
 #include "runtime_icon_fixture.hpp"
+#ifdef NATIVEPLUS_WITH_PLKSR
+// The tiny test network instead of the real weights.
+#include "plksr_fixture.hpp"
+bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size){*data=plksr_fixture::weights;*size=sizeof plksr_fixture::weights;return true;}
+#endif
 static std::string icon_test_root,icon_cache_root;
 static std::vector<std::string> logs;
 static int mod_total=20, title_result=0,pause_result=0, back_count=0, confirms=0;
@@ -2042,6 +2047,17 @@ int main(){
      {const bool ok=ensure_runtime_icon(st,5,30,id,why,deferred);if(!ok||why.find("disk saved")==std::string::npos)std::cerr<<why<<"\n";assert(ok&&why.find("disk saved")!=std::string::npos);}
      clear_runtime_icons();
      assert(ensure_runtime_icon(st,5,30,id,why,deferred)&&deferred==0&&why.find("disk hit")!=std::string::npos&&!plksr_job);
+     // 0.2.0: a Help or Specials row gets a quick xBRZ icon on the first tick,
+     // even while PLKSR works on another icon; PLKSR's replaces it when ready.
+     clear_runtime_icons();runtime_icon_level(st);assert(plksr_available()&&themed_pages());
+     constexpr uint32_t specials=0x002652F0u+0x40u;const auto saved=get(specials);put(specials,id);
+     assert(!ensure_runtime_icon(st,6,31,id,why,deferred,1)||deferred==0);
+     const auto running=plksr_job;
+     for(int i=0;i<standin_slots+2;++i)preload_tab_standins(st);
+     const int quick=page_icon_slot(id,0);assert(quick>=standin_slot&&quick<icon_slots&&plksr_job==running);
+     {const int before=next_image;preload_tab_standins(st);assert(next_image==before);} // made once
+     assert(ensure_runtime_icon(st,5,30,id,why,deferred)&&page_icon_slot(id,0)==30);
+     put(specials,saved);clear_runtime_icons();
  }
  #endif
  // Beta and Native+ theme Help and Specials too, in Classic as well;
