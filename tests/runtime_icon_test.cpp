@@ -64,23 +64,22 @@ int main(){
 #else
     assert(!generate(*icon,{256,.07f,1.1f,true,Upscaler::xbrz}));
 #endif
-    // Adaptive dev.66 selection, exact override parameters, and selective cache invalidation.
+    // Adaptive v3 (Icon Lab 0.13): PLKSR + Detail except Blitz Gun (26) and Visibomb Gun (14).
     std::array<int,24> items{{30,42,22,24,23,41,26,45,31,29,37,27,28,25,32,16,18,12,53,14,17,43,44,9}};
-    std::array<int,8> profile_counts{};
+    std::array<int,5> profile_counts{};
     for(int item:items)++profile_counts[int(adaptive_profile(item))];
-    assert((profile_counts==std::array<int,8>{{8,8,0,4,1,1,1,1}}));
+    assert((profile_counts==std::array<int,5>{{2,0,0,0,22}}));
+    assert(adaptive_profile(26)==GlawksProfile::standard&&adaptive_profile(14)==GlawksProfile::standard&&adaptive_profile(9)==GlawksProfile::plksr_detail);
     using P=GlawksProfile;
-    const std::array<P,24> legacy{{P::detail,P::standard,P::detail,P::detail,P::detail,P::precision,P::standard,P::detail,P::standard,P::precision,P::standard,P::standard,P::detail,P::precision,P::precision,P::precision,P::standard,P::detail,P::standard,P::standard,P::detail,P::precision,P::precision,P::precision}};
-    const std::array<P,24> current{{P::detail,P::standard,P::detail,P::detail,P::detail,P::miniturret_glove,P::standard,P::detail,P::standard,P::precision,P::standard,P::standard,P::detail,P::hoverbomb_gun,P::precision,P::precision,P::standard,P::detail,P::standard,P::standard,P::detail,P::zodiac,P::precision,P::clank_zapper}};
     int invalidated=0;
     for(unsigned i=0;i<items.size();++i){
         const auto item=items[i]; const auto p=selected_profile(Upscaler::glawks_adaptive,item);
-        assert(p==current[i]);
         for(bool hollow:{false,true}){
-            const auto oldpath=mask_path(root,60100+i,*icon,hollow,Upscaler::glawks_adaptive,std::string("g1_")+profile_name(legacy[i]));
+            // Blitz/Visibomb keep their g1_standard masks; every PLKSR icon gets a new g3 key.
+            const auto oldpath=mask_path(root,60100+i,*icon,hollow,Upscaler::glawks_adaptive,"g1_standard");
             const auto newpath=mask_path(root,60100+i,*icon,hollow,Upscaler::glawks_adaptive,profile_cache_tag(p));
             assert(write_mask(oldpath,*filled));
-            const bool changed=p!=legacy[i]; assert((oldpath!=newpath)==changed);
+            const bool changed=p!=P::standard; assert((oldpath!=newpath)==changed);
             assert(bool(read_mask(newpath))==!changed);
             if(!hollow&&changed)++invalidated;
         }
@@ -88,18 +87,19 @@ int main(){
         assert(selected_profile(Upscaler::glawks_detail,item)==P::detail);
         assert(selected_profile(Upscaler::glawks_thin,item)==P::thin);
         assert(selected_profile(Upscaler::glawks_precision,item)==P::precision);
+        assert(selected_profile(Upscaler::glawks_plksr_detail,item)==P::plksr_detail);
     }
-    assert(invalidated==4);
+    assert(invalidated==22);
+    assert(profile_cache_tag(P::plksr_detail)=="g3_plksr_detail"&&profile_cache_tag(P::detail)=="g1_detail"&&profile_cache_tag(P::standard)=="g1_standard");
+    assert(is_glawks(Upscaler::glawks_plksr_detail)&&std::string(upscaler_name(Upscaler::glawks_plksr_detail))=="glawks_plksr_detail");
     auto exact=[](P p,TraceParams e){auto q=trace_params(p);assert(q.blur==e.blur&&q.close==e.close&&q.contrast==e.contrast&&q.sharpen==e.sharpen&&q.threshold==e.threshold&&q.stroke==e.stroke&&q.alphamax==e.alphamax&&q.tolerance==e.tolerance);};
-    exact(P::clank_zapper,{.60,1.0,3.00,200,198,-1,1.34,1.00});
-    exact(P::miniturret_glove,{1.05,1.5,1.15,200,182,-1,1.34,1.00});
-    exact(P::hoverbomb_gun,{1.10,0,2.65,150,254,0,.05,.03});
-    exact(P::zodiac,{.40,0,1.95,0,230,1,.79,.62});
-    assert(adaptive_profile(32)==GlawksProfile::precision&&adaptive_profile(999)==GlawksProfile::standard);
+    exact(P::detail,{.85,0,1.75,100,112,0,.65,.05});
+    exact(P::plksr_detail,{.85,0,1.75,100,112,0,.65,.05});
+    exact(P::standard,{1.50,1,1,75,112,0,.65,.05});
     assert(mask_path(root,60100,*icon,false,Upscaler::glawks_adaptive,"g1_detail")!=mask_path(root,60100,*icon,false,Upscaler::glawks_adaptive,"g1_precision"));
     Image ring{256,256,std::vector<Byte>(256*256*4,255)};
     for(int y=0;y<256;++y)for(int x=0;x<256;++x){int d=(x-128)*(x-128)+(y-128)*(y-128);ring.rgba[4*(y*256+x)+3]=(d<90*90&&d>40*40)||(x>26&&x<36&&y>25&&y<35)?255:0;}
-    for(auto p:{GlawksProfile::standard,GlawksProfile::detail,GlawksProfile::thin,GlawksProfile::precision,GlawksProfile::clank_zapper,GlawksProfile::miniturret_glove,GlawksProfile::hoverbomb_gun,GlawksProfile::zodiac}){
+    for(auto p:{GlawksProfile::standard,GlawksProfile::detail,GlawksProfile::thin,GlawksProfile::precision,GlawksProfile::plksr_detail}){
         auto input=trace_input(ring,p);assert(input.size()==256*256&&input[128*256+128]==0&&input[128*256+190]==255);
 #ifdef NATIVEPLUS_WITH_POTRACE
         auto traced=trace_mask(ring,p);assert(traced&&valid(*traced));
@@ -113,10 +113,10 @@ int main(){
 #endif
     }
 #if defined(NATIVEPLUS_WITH_POTRACE) && defined(NATIVEPLUS_WITH_XBRZ)
-    for(auto p:{GlawksProfile::standard,GlawksProfile::detail,GlawksProfile::thin,GlawksProfile::precision,GlawksProfile::clank_zapper,GlawksProfile::miniturret_glove,GlawksProfile::hoverbomb_gun,GlawksProfile::zodiac}){auto result=generate_glawks(*icon,p,false);assert(result&&valid(*result)&&result->rgba[3]==0);}
+    for(auto p:{GlawksProfile::standard,GlawksProfile::detail,GlawksProfile::thin,GlawksProfile::precision,GlawksProfile::plksr_detail}){auto result=generate_glawks(*icon,p,false);assert(result&&valid(*result)&&result->rgba[3]==0);}
     for(unsigned i=0;i<items.size();++i){auto source=local.icon(runtime_fixture::hud_id(i+1));assert(source);auto result=generate_glawks(*source,adaptive_profile(items[i]),false);assert(result&&valid(*result));}
 #endif
-    std::cout<<"PASS: Adaptive dev.66 mapping, exact override values, 20 retained and 4 invalidated cache entries, prefilters; Potrace and combined scaler tests when compiled in\n";
+    std::cout<<"PASS: Adaptive v3 mapping (22 PLKSR + Detail, 2 Standard), Detail values, 2 retained and 22 invalidated cache entries, prefilters; Potrace and combined scaler tests when compiled in\n";
     auto changed=*icon;changed.rgba[0]^=1;assert(path!=mask_path(root,60100,changed,true));
     {std::fstream f(path,std::ios::in|std::ios::out|std::ios::binary);f.seekp(-1,std::ios::end);f.put(char(123));}
     assert(!read_mask(path));assert(write_mask(path,*outline));assert(read_mask(path)->rgba==outline->rgba);

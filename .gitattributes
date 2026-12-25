@@ -1,0 +1,6 @@
+# The OpenRAC SDK puts these files in each platform's ZIP as they are. The same
+# bytes on Windows, Linux and macOS let package_mod.py --merge join the ZIPs.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.zip binary

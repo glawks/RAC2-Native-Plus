@@ -39,9 +39,8 @@ ctest --test-dir build -C Release --output-on-failure
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $package=Join-Path $PSScriptRoot 'build\package\native_plus'
 if (-not (Test-Path (Join-Path $package 'lib\windows-x86_64\native_plus.dll'))) { throw 'Expected Windows DLL missing' }
-Get-ChildItem (Join-Path $PSScriptRoot "build\generated-fonts") -Filter "*-OFL.txt" -ErrorAction SilentlyContinue | Copy-Item -Destination $package -Force
-Copy-Item -Path (Join-Path $PSScriptRoot 'LICENSE'), (Join-Path $PSScriptRoot 'NOTICE.md'), (Join-Path $PSScriptRoot 'build\xBRZ-LICENSE.txt') -Destination $package -Force
-if (Test-Path 'build\Potrace-COPYING.txt') { Copy-Item 'build\Potrace-COPYING.txt' -Destination $package -Force }
+# CMake has already put the licence notices beside the manifest.
+$modVersion = (Get-Content (Join-Path $PSScriptRoot 'openrac-mod.json') -Raw | ConvertFrom-Json).version
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -Path "$package\*" -DestinationPath 'dist\rac2-native-plus-0.1.0-dev.66-windows-x86_64.zip' -Force
+Compress-Archive -Path "$package\*" -DestinationPath "dist\rac2-native-plus-$modVersion-windows-x86_64.zip" -Force
 Write-Host 'Release ZIP created in dist.'

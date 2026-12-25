@@ -15,13 +15,13 @@ inline int slot(std::string name){
     if(name=="chopper"||name=="multistar")return 2;
     if(name=="seekergun"||name=="hk22gun"||name=="hk22gun")return 3;
     if(name=="pulserifle"||name=="vaporizer")return 4;
-    if(name=="miniturretglove"||name=="megaturretglove")return 5;
+    if(name=="miniturretglove"||name=="megaturretglove"||name=="miniturret"||name=="megaturret")return 5;
     if(name=="blitzgun"||name=="blitzcannon")return 6;
     if(name=="shieldcharger"||name=="teslabarrier")return 7;
     if(name=="synthenoid"||name=="synthenoids"||name=="kilonoid"||name=="kilonoids")return 8;
     if(name=="lavagun"||name=="meteorgun")return 9;
     if(name=="bouncer"||name=="heavybouncer")return 10;
-    if(name=="minirockettube"||name=="megarocketcannon"||name=="megarocketcannon")return 11;
+    if(name=="minirockettube"||name=="minirocket"||name=="megarocketcannon"||name=="megarocket")return 11;
     if(name=="plasmacoil"||name=="plasmastorm")return 12;
     if(name=="hoverbombgun"||name=="tetrabombgun")return 13;
     if(name=="spiderbotglove"||name=="tankbotglove")return 14;
@@ -30,7 +30,7 @@ inline int slot(std::string name){
     if(name=="bombglove")return 17;
     if(name=="walloper")return 18;
     if(name=="visibombgun")return 19;
-    if(name=="decoyglove")return 20;
+    if(name=="decoyglove"||name=="decoy")return 20;
     if(name=="zodiac")return 21;
     if(name=="rynoii"||name=="ryno2")return 22;
     if(name=="clankzapper"||name=="clankshocker")return 23;
