@@ -61,6 +61,25 @@ static int fake_service_find(openrac_mod*,const char* name,uint32_t version,open
  table.menu_page=[](orw_menu_page* page){const auto size=page->size;*page=framework_now;page->size=size;return int32_t(ORW_OK);};
  table.claim_page_label=[](int32_t on){framework_claim=on;++framework_claims;return int32_t(ORW_OK);};
  out->table=&table;out->version=1;return OPENRAC_OK;}
+// OpenRAC's menu rows and mod settings, as its pull request 1533 offers them.
+static uint32_t rows_owner=0;static int take_calls=0,take_result=0,port_first=0,port_total=0;
+struct FakeRow{std::string label,value;uint32_t flags;};
+static std::vector<FakeRow> port_rows_now;static bool port_menu_shown=true;
+struct FakeSetting{std::string key,name,value;uint32_t type,flags;double min,max,step;std::string fallback;std::vector<std::string> choices;};
+static std::vector<FakeSetting> fake_settings;static std::vector<std::string> settings_set;static bool settings_refuse=false;
+static void add_port_menus(openrac_api& a){
+ a.size=sizeof a;
+ a.menu_rows_take=[](openrac_mod*,uint32_t menus){++take_calls;if(menus&&take_result)return take_result;rows_owner=menus;return 0;};
+ a.menu_view=[](openrac_mod*,int menu,openrac_menu_view* v){assert(v->size==sizeof *v);if(!port_menu_shown||uint32_t(menu)!=rows_owner)return -1;v->rows=int(port_rows_now.size());v->first=port_first;v->total=port_total;v->title=v->question="";return 0;};
+ a.menu_row=[](openrac_mod*,int menu,int i,openrac_menu_row* r){assert(r->size==sizeof *r&&uint32_t(menu)==rows_owner);if(i<0||size_t(i)>=port_rows_now.size())return -1;
+  const auto& f=port_rows_now[size_t(i)];const float across=std::min(1.f,(4.f/3.f)/aspect);
+  r->kind=1;r->flags=f.flags;r->item=i;r->label=f.label.c_str();r->value=f.value.c_str();r->x=256.f-170.f*across;r->width=340.f*across;r->y=116.3f+24.f*i;r->height=17.2f;return 0;};
+ a.mod_setting=[](int,int n,openrac_mod_setting* s){if(n<0||size_t(n)>=fake_settings.size())return -1;const auto& f=fake_settings[size_t(n)];s->key=f.key.c_str();s->name=f.name.c_str();s->value=s->shown=f.value.c_str();s->is_default=f.value==f.fallback;return 0;};
+ a.mod_setting_info=[](openrac_mod*,int,int n,openrac_mod_setting_info* i){assert(i->size==sizeof *i);const auto& f=fake_settings.at(size_t(n));i->type=f.type;i->flags=f.flags;i->choices=uint32_t(f.choices.size());i->minimum=f.min;i->maximum=f.max;i->step=f.step;i->fallback=f.fallback.c_str();i->description=i->section="";return 0;};
+ a.mod_setting_choice=[](openrac_mod*,int,int n,int c,const char** v,const char** name){const auto& f=fake_settings.at(size_t(n));if(size_t(c)>=f.choices.size())return -1;*v=*name=f.choices[size_t(c)].c_str();return 0;};
+ a.mod_setting_set=[](openrac_mod*,int mod,const char* key,const char* value){if(settings_refuse)return -6;settings_set.push_back(std::to_string(mod)+":"+key+"="+value);for(auto& f:fake_settings)if(f.key==key&&(f.flags&OPENRAC_SETTING_LIVE))f.value=value;return 0;};
+}
+static void remove_port_menus(openrac_api& a){a.size=0;}
 int main(){
  // The Beta link starts under its row and ends where the next row starts.
  {const auto plain=[](uint32_t c){return c;};
@@ -255,6 +274,37 @@ int main(){
  assert(std::find(drawn_text.begin(),drawn_text.end(),"Native+")!=drawn_text.end());
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[0]=="Mod 9");
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::detail);fire(OPENRAC_UI_BACK);assert(view==View::list);fire(OPENRAC_UI_BACK);assert(view==View::hub&&current_cursor==0);
+ // Other mods' settings can be changed where OpenRAC allows it.
+ {
+  const auto plain=a.mod_setting;add_port_menus(a);
+  fake_settings={{"on","Switch","false",0,16u,0,0,0,"false",{}},{"count","Count","37",1,3u|16u,0,600,0,"10",{}},{"speed","Speed","1.5",2,7u,.5,3,.1,"1",{}},
+   {"mode","Mode","b",3,0,0,0,0,"a",{"a","b","c"}},{"name","Name","hi",4,16u,0,0,0,"hi",{}},{"kept","Kept","5",1,8u,0,0,0,"5",{}},{"other","Other","5",1,32u,0,0,0,"5",{}}};
+  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,0);assert(view==View::detail);
+  const auto at=[](const char* name){for(size_t i=0;i<rows.size();++i)if(rows[i].full_label==name||rows[i].full_label==std::string("* ")+name)return int(i);assert(false);return -1;};
+  assert(current_cursor==at("Switch")&&rows[at("Switch")].kind==OPENRAC_UI_CHOICE&&rows[at("Switch")].value=="Off"&&labels[size_t(at("Switch"))]=="* Switch");
+  for(const char* fixed:{"Name","Kept","Other"})assert(rows[at(fixed)].kind==OPENRAC_UI_TEXT);
+  // A mod that listens has it at once.
+  fire(OPENRAC_UI_CHANGE,at("Switch"),1);assert(settings_set.back()=="1:on=true"&&rows[at("Switch")].value=="On"&&pending_settings.empty());
+  // 600 in about a hundred steps is ten a press, on the range's own grid.
+  assert(port_menus::number_step(read_setting(entries[0],1))==10);
+  fire(OPENRAC_UI_CHANGE,at("Count"),2);assert(settings_set.back()=="1:count=40"&&rows[at("Count")].value=="40");
+  fire(OPENRAC_UI_CHANGE,at("Count"),0);fire(OPENRAC_UI_CHANGE,at("Count"),0);assert(settings_set.back()=="1:count=20");
+  // Any other keeps the old value until the next start; the page shows the new.
+  fire(OPENRAC_UI_CHANGE,at("Speed"),2);assert(settings_set.back()=="1:speed=1.6"&&fake_settings[2].value=="1.5"&&rows[at("Speed")].value=="1.6");
+  fire(OPENRAC_UI_CHANGE,at("Speed"),2);assert(settings_set.back()=="1:speed=1.7");
+  fire(OPENRAC_UI_CHANGE,at("Mode"),0);assert(settings_set.back()=="1:mode=a"&&rows[at("Mode")].value=="a"&&labels[size_t(at("Mode"))]=="* Mode");
+  assert(labels[0].find("need a restart")!=std::string::npos&&screen_hint.find("restart")!=std::string::npos);
+  drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"1.7")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Change")!=drawn_text.end());
+  // The ends of the range hold, and a refusal leaves the value and says so.
+  fake_settings[1].value="600";render();{const auto n=settings_set.size();fire(OPENRAC_UI_CHANGE,at("Count"),1);assert(settings_set.size()==n);}
+  assert(rows[at("Count")].options[2].first=="600"&&rows[at("Count")].options[0].first=="590");
+  settings_refuse=true;fire(OPENRAC_UI_CHANGE,at("Mode"),2);assert(rows[at("Mode")].value=="a"&&screen_hint.rfind("Mode was not changed",0)==0);settings_refuse=false;
+  // Pending values survive leaving the page.
+  fire(OPENRAC_UI_BACK);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,0);assert(rows[at("Speed")].value=="1.7"&&setting_refused.empty());
+  // An older OpenRAC: read-only as before.
+  remove_port_menus(a);render();assert(rows[at("Switch")].kind==OPENRAC_UI_TEXT&&screen_hint.rfind("Settings read-only",0)==0);
+  a.mod_setting=plain;pending_settings.clear();fire(OPENRAC_UI_BACK);fire(OPENRAC_UI_BACK);assert(view==View::hub);
+ }
  fire(OPENRAC_UI_CHOOSE,1);assert(view==View::appearance);
  const int style_row=find_row("Pause menu theme");
  assert(rows[style_row].choice==0);
@@ -549,7 +599,7 @@ int main(){
  assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Up/Down movement: ",0)==0;}));
  for(int i=0;i<3;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.5f;in.pointer_y=default_submenu_row(View::camera,3,i)/448.f;
      assert(pointer_row(in,View::camera,true,3,0)==i);}
- // Video without the host bridge stays fully native: no overlay tint.
+ // Video stays fully native: no overlay tint.
  put(state_addr+0x14,video_clone);frame_cb(nullptr);
  assert(!camera_active&&!options_active&&!snapshot.visible&&snapshot.view!=View::native_page);
  wash_rects=0;drawn_text.clear();image_calls=0;blend_now=0;overlay_callback(nullptr,&o);
@@ -596,37 +646,6 @@ int main(){
  // Video remains native and produces a focused diagnostic.
  put(state_addr+0x14,video_clone);frame_cb(nullptr);assert(!sound_active&&!camera_active&&!options_active&&get(cam_widget+0x10)==1);
  assert(std::any_of(logs.begin(),logs.end(),[](const std::string& l){return l.find("Native+ submenu survey: Video")!=std::string::npos;}));
- // Video bridge is optional. A host that provides it retains authoritative
- // cursor and labels, including values changed externally and dynamic row counts.
- static int video_n=10,video_cursor=0;static bool invalid_text=false;static std::string video_value="Borderless";
- video_bridge=[](uint32_t source,int* selected,char* text,int capacity,int stride)->int{
-     assert(source==video_clone&&capacity==npvideo::capacity&&stride==npvideo::stride);
-     *selected=video_cursor;
-     if(video_n<=0||video_n>capacity)return video_n;
-     for(int i=0;i<video_n;++i){
-         std::snprintf(text+(2*i)*stride,stride,"%s",i==0?"Display mode":("Video row "+std::to_string(i)).c_str());
-         std::snprintf(text+(2*i+1)*stride,stride,"%s",i==0?video_value.c_str():"On");
-     }
-     if(invalid_text)std::memset(text,'X',stride);
-     return video_n;
- };
- frame_cb(nullptr);assert(video_active&&snapshot.view==View::video&&snapshot.rows.size()==7&&snapshot.cursor==0&&get(cam_widget+0x10)==5);
- assert(snapshot.rows[0].label=="Display mode"&&snapshot.rows[0].value=="Borderless");
- video_value="Windowed";frame_cb(nullptr);assert(snapshot.rows[0].value=="Windowed");
- // No writes to host settings or interception of original menu input.
- assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);press(0);
- video_cursor=9;frame_cb(nullptr);assert(snapshot.cursor==6&&snapshot.rows[6].label=="Video row 9"&&snapshot.hint=="Display settings | 4-10 / 10");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Video row 9: ",0)==0;}));
- video_cursor=10;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
- video_cursor=0;video_n=7;frame_cb(nullptr);assert(video_active&&snapshot.rows.size()==7);
- invalid_text=true;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
- invalid_text=false;frame_cb(nullptr);assert(video_active);
- video_n=65;frame_cb(nullptr);assert(!video_active&&get(cam_widget+0x10)==1);
- video_n=7;frame_cb(nullptr);assert(video_active);
- put(state_addr+0x18,other_page);frame_cb(nullptr);assert(!video_active&&get(cam_widget+0x10)==1);
- put(state_addr+0x18,0);put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active);
- put(state_addr+0x14,video_clone);frame_cb(nullptr);assert(video_active);
- video_bridge=nullptr;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
  // Controls uses two resident bytes and the actual two-row native cursor.
  constexpr uint32_t control_widget=0x002A9000u;
  put(control_page+0xe0,other_page);put(control_page+0xec,control_widget);
@@ -1709,6 +1728,37 @@ int main(){
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
              assert(!editor_source&&native(kb,cells,strings));
          }
+         // With OpenRAC's menu rows, Native+ draws them too, only here.
+         {
+             assert(take_calls==0);add_port_menus(a);
+             port_rows_now={{"Display mode","Borderless",4u|1u},{"V-Sync","On",4u},{"Frame limit","",4u|2u}};port_total=3;
+             put(state_addr+0x14,video_clone);frame_cb(nullptr);
+             assert(snapshot.view==View::shell_submenu&&snapshot.port_rows==port_menus::pages&&rows_owner==OPENRAC_MENU_PAGES&&take_calls==1);
+             frame_cb(nullptr);assert(take_calls==1);
+             const auto drew=[&](const std::string& t){return std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end();};
+             drawn_text.clear();overlay_callback(nullptr,&o);
+             assert(drew("Display mode: Borderless")&&drew("V-Sync: On")&&drew("Frame limit"));
+             // Values are read as they are drawn.
+             port_rows_now[1].value="Off";drawn_text.clear();overlay_callback(nullptr,&o);assert(drew("V-Sync: Off")&&!drew("V-Sync: On"));
+             // Beta, a long page and text outside the atlas.
+             port_rows_now.assign(7,{"Row","1",4u});port_rows_now[3]={"Langue","Fran\xC3\xA7" "ais",4u|1u};port_first=2;port_total=20;
+             const auto theme=pause_theme;
+             for(const auto t:{PauseTheme::beta,theme}){pause_theme=t;snapshot.beta=t==PauseTheme::beta;drawn_text.clear();image_calls=0;overlay_callback(nullptr,&o);
+                 assert(drew("Langue: Fran\xC3\xA7" "ais"));}
+             const int with_marks=image_calls;port_first=0;port_total=7;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls==with_marks-2);
+             // Nothing is drawn once OpenRAC no longer shows the menu.
+             port_menu_shown=false;drawn_text.clear();overlay_callback(nullptr,&o);assert(!drew("Row: 1"));port_menu_shown=true;
+             // Leaving gives them back; Native+'s own page never takes them.
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!editor_source&&rows_owner==0&&take_calls==2);
+             put(state_addr+0x14,static_page);frame_cb(nullptr);assert(rows_owner==0);
+             // Another mod has them: the page keeps its theme, asked once a visit.
+             take_result=-7;const int asked=take_calls;put(state_addr+0x14,kbm_clone);frame_cb(nullptr);frame_cb(nullptr);
+             assert(snapshot.view==View::shell_submenu&&!snapshot.port_rows&&take_calls==asked+1&&rows_owner==0);
+             drawn_text.clear();overlay_callback(nullptr,&o);assert(!drew("Row: 1"));
+             take_result=0;put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);frame_cb(nullptr);assert(rows_owner==OPENRAC_MENU_PAGES);
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(rows_owner==0&&native(kb,cells,strings));
+             remove_port_menus(a);
+         }
          // Native+'s own page is never taken.
          put(state_addr+0x14,static_page);frame_cb(nullptr);assert(snapshot.view!=View::shell_submenu&&native(kb,cells,strings));
          // Without a dark sprite nothing would back the rows: all sprites stay.
@@ -1729,6 +1779,13 @@ int main(){
              assert(hint(editor_prompt_equip,"Select file")&&hint(editor_prompt_exit,"Exit")&&get(pop+0x188)==0x0091u&&get(rs+0x40*9+12)==0);
              assert(get(save_list+0x10)==1&&get(0x0055A310)==1);
              image_calls=0;overlay_callback(nullptr,&o);assert(image_calls>=7); // three layers, four slot frames
+             // The "MODS" label, but not over a closed window.
+             add_port_menus(a);port_rows_now={{"MODS","",4u}};port_total=1;frame_cb(nullptr);
+             assert(snapshot.port_rows==port_menus::save_marks&&rows_owner==OPENRAC_MENU_SAVE_MARKS);
+             drawn_text.clear();overlay_callback(nullptr,&o);assert(std::count(drawn_text.begin(),drawn_text.end(),"MODS")==1);
+             {const auto fills=snapshot.fills;snapshot.fills.push_back({0,512,0,448,true});drawn_text.clear();overlay_callback(nullptr,&o);
+              assert(!std::count(drawn_text.begin(),drawn_text.end(),"MODS"));snapshot.fills=fills;}
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(rows_owner==0);remove_port_menus(a);frame_cb(nullptr);assert(!snapshot.port_rows);
              put(pop+0x294,0);frame_cb(nullptr);assert(!hint(editor_prompt_exit,"Exit")&&hint(editor_centre,"Save Game"));put(pop+0x294,1);
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
              assert(!editor_source&&native(pop,cells+0x100,strings+0xC0)&&get(rs+0x40*9+12)==float_bits(4e-4f));
