@@ -206,6 +206,15 @@ if(BUILD_TESTING)
     target_compile_options(nativeplus_icon_test PRIVATE -UNDEBUG -fsigned-char)
   endif()
   add_test(NAME nativeplus_icon_test COMMAND nativeplus_icon_test)
+  # The PAL disc's addresses and menu layout, no game needed.
+  add_executable(nativeplus_pal_layout_test tests/pal_layout_test.cpp)
+  target_compile_features(nativeplus_pal_layout_test PRIVATE cxx_std_17)
+  if(MSVC)
+    target_compile_options(nativeplus_pal_layout_test PRIVATE /UNDEBUG)
+  else()
+    target_compile_options(nativeplus_pal_layout_test PRIVATE -UNDEBUG)
+  endif()
+  add_test(NAME nativeplus_pal_layout_test COMMAND nativeplus_pal_layout_test)
   # PLKSR-Rep C++ inference vs the PyTorch reference (tiny fixture network);
   # with the real weights built in it also runs and times a 32 px mask.
   add_executable(nativeplus_plksr_test tests/plksr_test.cpp)

@@ -2,14 +2,15 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.2.0",
+  "version": "0.2.1-pal.1",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
   "api": "1.42",
   "games": {
     "rac2": [
-      "ntsc"
+      "ntsc",
+      "pal"
     ]
   },
   "settings": [
