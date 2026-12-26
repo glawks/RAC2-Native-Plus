@@ -1,0 +1,13 @@
+{
+  "format": 2,
+  "id": "native-plus-pal-logger",
+  "name": "Native+ PAL Menu Logger",
+  "version": "0.1.0",
+  "author": "glawks",
+  "description": "Test tool: writes how the PAL menus are laid out to a text file. Changes nothing in the game.",
+  "license": "GPL-3.0-only",
+  "api": "1.42",
+  "games": { "rac2": ["pal"] },
+  "multiplayer": "cosmetic",
+  "hooks": ["rac2.text.by_id"]
+}
