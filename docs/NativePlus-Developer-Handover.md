@@ -126,7 +126,7 @@ Read `sync_camera`, `sync_sound`, `sync_controls`, `sync_toggles` for the exact 
 - Sound: reads the native 0–1024 volume values as percentages; native adjustment/mixer/persistence. Stereo/Mono based on native playback flag.
 - Controls: Vibration and Quick Select Pause. Earlier dev.27–28 read the wrong object/flag addresses. dev.29 identifies two_toggle_b at GUI + 0x3CDB0, cursor + 0x2A8; flags at individually relocated 0x001A7BB2 and 0x001A7BB3. Do not resurrect fixed-address/two_toggle_a assumptions.
 - HelpDesk/Subtitles: separate widget shapes and row signatures, live toggles; preserve native action ownership.
-- Video: SDK 1.42 does not expose the port's live cursor and rows, so they stay the port's own.
+- Video, Keyboard and mouse: SDK 1.42 does not expose the port's live rows, so they stay the port's own. `src/port_menus.h` draws them where OpenRAC offers its menu rows (its pull request 1533).
 
 ## 4. Weapons: current subsystem
 
@@ -287,6 +287,7 @@ No ESRGAN/NCNN code, model weights, worker pool, GPU dependency or related runti
 | `src/rac2_disc_icons.hpp` | Disc sector reader, local HUD bank loading and lump decompression |
 | `src/rac2_hud_reader.hpp` | Bounds-checked HUD record/frame lookup and decode |
 | `src/runtime_icon_cache.hpp` | Mask paths, hash/checksum, validating reads and temporary-file writes |
+| `src/port_menus.h` | OpenRAC's menu rows and other mods' settings, where the SDK and the game have them |
 | `src/font_atlas.h` | Select generated atlas or fallback |
 | `tools/generate_fonts.py` | Build-time font preparation |
 | `tools/glawks-adaptive-v2.json` | Icon Lab baseline mapping reference |
