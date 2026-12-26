@@ -1,4 +1,5 @@
-// Test-only subset of SDK 1.42.0 declarations. NOT binary ABI-compatible.
+// Test-only subset of SDK 1.42.0 declarations, with the menu rows and mod
+// settings of OpenRAC pull request 1533 at the end. NOT binary ABI-compatible.
 #pragma once
 #include <stdint.h>
 #define OPENRAC_MOD_EXPORT
@@ -60,6 +61,29 @@ struct openrac_play_status {uint32_t size; int32_t phase,level,levels;uint32_t l
 struct openrac_overlay_image {uint32_t size; int32_t width,height; const uint8_t* rgba; uint32_t flags;};
 struct openrac_overlay {uint32_t size;void* context;void(*rect)(void*,float,float,float,float,uint32_t);void(*text)(void*,float,float,float,uint32_t,const char*);float(*text_width)(void*,float,const char*);uint32_t phase; int(*set_blend)(void*,uint32_t); void(*image_quad)(void*,int,const float*,const float*,uint32_t); float aspect;uint32_t layer;};
 using openrac_overlay_fn=void(*)(void*,const openrac_overlay*);
+#define OPENRAC_MENU_PAGES 1u
+#define OPENRAC_MENU_SAVE_MARKS 2u
+#define OPENRAC_MENU_ROW_BUTTON 0
+#define OPENRAC_MENU_ROW_CHOICE 1
+#define OPENRAC_MENU_ROW_TEXT 2
+#define OPENRAC_MENU_ROW_SELECTED 1u
+#define OPENRAC_MENU_ROW_DISABLED 2u
+#define OPENRAC_MENU_ROW_PLACED 4u
+#define OPENRAC_SETTING_BOOL 0
+#define OPENRAC_SETTING_INT 1
+#define OPENRAC_SETTING_FLOAT 2
+#define OPENRAC_SETTING_CHOICE 3
+#define OPENRAC_SETTING_STRING 4
+#define OPENRAC_SETTING_KEYBIND 5
+#define OPENRAC_SETTING_HAS_MINIMUM 1u
+#define OPENRAC_SETTING_HAS_MAXIMUM 2u
+#define OPENRAC_SETTING_HAS_STEP 4u
+#define OPENRAC_SETTING_LOCKED 8u
+#define OPENRAC_SETTING_LIVE 16u
+#define OPENRAC_SETTING_OTHER_GAME 32u
+struct openrac_menu_view {uint32_t size;int32_t rows,total,first;const char *title,*question;};
+struct openrac_menu_row {uint32_t size,kind,flags;int32_t item;const char *label,*value;float x,y,width,height;};
+struct openrac_mod_setting_info {uint32_t size,type,flags,choices;double minimum,maximum,step;uint32_t max_length,binds;const char *fallback,*description,*section;};
 struct openrac_api {uint16_t api_minor; const char* game; const char* version; uint8_t* memory; uint32_t(*relocate_data)(uint32_t); void*(*function_at)(uint32_t); int(*on_frame)(openrac_mod*,void(*)(void*),void*);
 const char*(*setting_string)(openrac_mod*,const char*); int(*setting_set_string)(openrac_mod*,const char*,const char*);
 void(*log)(openrac_mod*,int,const char*); void(*fail)(openrac_mod*,const char*); int64_t(*setting_int)(openrac_mod*,const char*); int(*setting_set_int)(openrac_mod*,const char*,int64_t); int(*setting_bool)(openrac_mod*,const char*); int(*setting_set_bool)(openrac_mod*,const char*,int);
@@ -75,4 +99,7 @@ const char*(*data_dir)(openrac_mod*);
 int(*game_data_dir)(openrac_mod*,const char*,char*,uint32_t);
 int(*service_find)(openrac_mod*,const char*,uint32_t,openrac_service*);
 int(*play_status)(openrac_play_status*); int(*on_overlay_phases)(openrac_mod*,openrac_overlay_fn,void*,uint32_t);
+uint32_t size;
+int(*mod_setting_info)(openrac_mod*,int,int,openrac_mod_setting_info*); int(*mod_setting_choice)(openrac_mod*,int,int,int,const char**,const char**); int(*mod_setting_set)(openrac_mod*,int,const char*,const char*);
+int(*menu_view)(openrac_mod*,int,openrac_menu_view*); int(*menu_row)(openrac_mod*,int,int,openrac_menu_row*); int(*menu_rows_take)(openrac_mod*,uint32_t);
 };

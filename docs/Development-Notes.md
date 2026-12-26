@@ -24,7 +24,7 @@ The launcher groups settings under Pause screens, Appearance, Weapon icons, Mod 
 
 ## Default theme Options screens (dev.78)
 
-With the Default pause theme and any colourway other than Classic, Native+ redraws the game's own Options layout in that colourway: the title banner with arrow caps, chevron rows with an icon box, the description panel and Exit, and the HelpDesk, Controller, Sound, Camera, Subtitles and Video (host bridge only) pages with their banner, body, link tabs and Toggle/Exit footer. All art is procedural (`src/native_menu.h`) and rendered at high resolution with smoothed edges, so it stays sharp at any output size. The game still owns navigation, values and sounds. Save, Load, Keyboard and mouse, and Video without the host bridge stay fully native (no tint). Default with Classic leaves every page untouched. The Native+ pause theme uses the same frames and pages in every colourway, Classic included, with its own pause list, a scrolling Options list and a Select/Back bar.
+With the Default pause theme and any colourway other than Classic, Native+ redraws the game's own Options layout in that colourway: the title banner with arrow caps, chevron rows with an icon box, the description panel and Exit, and the HelpDesk, Controller, Sound, Camera and Subtitles pages with their banner, body, link tabs and Toggle/Exit footer. All art is procedural (`src/native_menu.h`) and rendered at high resolution with smoothed edges, so it stays sharp at any output size. The game still owns navigation, values and sounds. Save, Load, Keyboard and mouse, and Video stay fully native (no tint). Default with Classic leaves every page untouched. The Native+ pause theme uses the same frames and pages in every colourway, Classic included, with its own pause list, a scrolling Options list and a Select/Back bar.
 
 ## Equipment colourways (dev.84)
 
@@ -304,36 +304,8 @@ On level 19, dev.27 displayed the Controls page but the vibration label did not 
 
 Controls uses the two_toggle_b object (GUI + 0x3CDB0, cursor + 0x2A8), not two_toggle_a. Read vibration at 0x001A7BB2 and Quick Select Pause at 0x001A7BB3 (resolved independently). Keep native actions untouched. Regression test holds the old two-toggle object and flags static while changing the actual ones. In-game verification pending.
 
-## dev.30 — experimental Video adapter and companion host bridge
-
-**Stock OpenRAC 1.42 does not expose the Video menu's live cursor or rows to mods.**
-The Windows mod probes the exact optional `openrac_rac2_video_snapshot_v1` export.
-If it is absent, the original Video menu stays visible and all dev.29 features work as before.
-No executable offsets, INI polling, guessed cursor state or host-memory writes are used.
-
-For an experimental local OpenRAC source build, apply
-`host-patch/video-snapshot-sdk-1.42.0.patch` to the OpenRAC `sdk-v1.42.0` source
-and rebuild the executable (not the SDK or just the mod DLL). The patch provides
-an additive, read-only Windows export; the mod still builds against SDK 1.42.
-From the OpenRAC checkout root:
-
-```
-git apply --check path/to/video-snapshot-sdk-1.42.0.patch
-git apply path/to/video-snapshot-sdk-1.42.0.patch
-```
-
-Use a test executable, not your only installed copy. The patch does not change
-native settings logic. The overlay fetches the host's actual labels, values,
-and cursor every game tick and scrolls seven rows at a time. It suppresses only
-the validated Video clone's widget, restoring it on any invalid sample or exit.
-Native navigation, settings application and persistence remain in the host.
-Mouse support is not added to this page yet. The companion patch is a prototype,
-not an accepted upstream SDK change; a future public SDK API would be preferable.
-Non-Windows builds retain the native Video page.
-
 ## dev.31 — remaining native toggle pages and submenu input
 
-- Retain the optional dev.30 Video bridge; no patched host is required for the rest of this release.
 - HelpDesk/Subtitles adapters require the live Options parent, actual child descriptor, exact native update/draw callback pair and native localized ASCII row labels. Unknown layouts remain native and are surveyed. The two-toggle and single-toggle objects/flags are distinct.
 - Mouse hover, click-to-toggle and wheel row navigation for validated Camera, Sound, Controls and new toggle subpages. Sound volume rows are selected by mouse and adjusted by the native left/right input; click toggles playback mode only. No setting bytes are written by the mod.
 - Extended diagnostic row table and Save/Load/HelpDesk/Subtitles/keyboard submenu survey. Equipment, save/load and unknown pages remain native.
@@ -341,7 +313,7 @@ Non-Windows builds retain the native Video page.
 
 ## dev.32 — HelpDesk/Subtitles widget identity fix
 
-Dev.31's executable callback comparison rejected both level-19 pages. Match the exact child row ID, verified parent and the observed level widget callback spacing relative to Camera (HelpDesk +0x170, Subtitles +0x228; both draw callbacks +0x88). This supports the same layout when relocated; unfamiliar callback layouts still fall back. HelpDesk shows Text and Voice, Subtitles shows one toggle; use English labels as the other native adapters do. Native actions remain untouched. No host patch required. Test actual in-game values and other planets.
+Dev.31's executable callback comparison rejected both level-19 pages. Match the exact child row ID, verified parent and the observed level widget callback spacing relative to Camera (HelpDesk +0x170, Subtitles +0x228; both draw callbacks +0x88). This supports the same layout when relocated; unfamiliar callback layouts still fall back. HelpDesk shows Text and Voice, Subtitles shows one toggle; use English labels as the other native adapters do. Native actions remain untouched. Test actual in-game values and other planets.
 
 ## dev.33 — experimental main pause menu
 
@@ -385,7 +357,7 @@ Retains direct validated hover/click cursor placement. Does not inject Cross: Op
 - Weapons: intercept the SDK 1.42 `Text_ById` hook for localized Exit ID `0x2D4F` only while the validated Weapons page is active; chain the previous lookup and substitute a persistent SDK guest whitespace string only after verifying the original English prompt. No shared string data is modified. Draw the SDK device-aware button glyph and the selected overlay typeface label in the original footer area.
 - Gadgets: validate the two native prompt labels at object +0x2E0 (Exit) and +0x298 (Equip); suppress their text pointers individually and retain native visibility gates, button input, equipment actions and art. Unrecognized prompts stay native. Restore original pointers on leaving the page.
 - Dynamic gadget name: read the selected item (+0x494), the game's item-to-record table (0x00139568), and the localized name ID in the record (0x00239BA0, stride 0xE0, name ID +8). Chain the native lookup, capture the actual localized name and substitute SDK whitespace only for the selected record while the validated Gadgets page is active. The item 7/49 alternate is covered; unrecognized special localized labels (e.g. incomplete Hypnomatic) remain native. Draw the captured name only when the original shared label (+0x250) actually received the replacement. Restore the original pointer when leaving the page, disabling or unloading, with the existing same-load identity guard.
-- Uses the existing button glyph API, so the selected controller or keyboard scheme remains dynamic. No changes to the dev.37 mouse confirmation or cursor handling. No host patch required.
+- Uses the existing button glyph API, so the selected controller or keyboard scheme remains dynamic. No changes to the dev.37 mouse confirmation or cursor handling.
 - Diagnostic lines: `Native+ equipment text hook`, `Native+ Weapons: Exit text hook active`, `Native+ Gadgets name hook`, and `Native+ Gadgets state` (validated prompts). If either prompt stays native, collect a screenshot and log.
 - Verified against the SDK 1.42.0 header's Text_ById signature and guest_text declaration, and RAC2 decomp `00337210.c`, `00336A78.c`, `00345358-init.c`, `002CD3C0.c`. Mock tests exercise hook chaining, page scoping, prompt visibility, live names, restoration and dev.37 input regressions. Native Windows SDK build and in-game rendering are not yet verified.
 
