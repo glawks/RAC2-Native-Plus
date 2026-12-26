@@ -7,7 +7,7 @@ An [OpenRAC](https://openrac.dev) mod that redraws the pause menus of Ratchet & 
 ## What it does
 
 - **Themed menus:** the pause menu, Weapons, Gadgets, Items, Quick Select, Options, Help, Specials, Save and Load, and most of the pages inside them.
-- **Three pause themes:** Default follows the game's own layout, Beta is based on the menus of the game's preview version, and Native+ has its own frames and lists.
+- **Three pause themes:** Default follows the game's own layout, Proto gives the main pause menu the look of the game's prototype and is the same as Default everywhere else, and Native+ has its own frames and lists.
 - **Six colourways:** Classic, Blue, Violet, Amber, Grey, or your own red, green and blue.
 - **Sharper icons:** weapon, gadget and item icons are rebuilt at a higher resolution from your own copy of the game.
 - **Mouse support** on the equipment screens and menu lists, and the left stick works as a D-pad.
