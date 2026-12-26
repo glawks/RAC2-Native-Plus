@@ -8,7 +8,7 @@ Date: 5 December 2026. User reports Options submenus no longer appear to open, e
 - Pasted text(20261205-143024).txt — follow-up log without Enhanced Camera.
 - image(20261205-142735).webp — user screenshot.
 - NTSC-U (SCUS_972.68), Windows, level 6; dev66 loaded; keyboard-mouse 2.3.0 built in; old standalone keyboard-mouse mod not loaded.
-- Video bridge unavailable; stock native Video should remain usable.
+- Stock native Video should remain usable.
 - Root overlay active; all 24 weapon icons preloaded successfully. This evidence does not establish all Weapons interactions work.
 
 Follow-up log lines 315–332:

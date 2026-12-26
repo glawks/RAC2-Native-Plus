@@ -549,7 +549,7 @@ int main(){
  assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Up/Down movement: ",0)==0;}));
  for(int i=0;i<3;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.5f;in.pointer_y=default_submenu_row(View::camera,3,i)/448.f;
      assert(pointer_row(in,View::camera,true,3,0)==i);}
- // Video without the host bridge stays fully native: no overlay tint.
+ // Video stays fully native: no overlay tint.
  put(state_addr+0x14,video_clone);frame_cb(nullptr);
  assert(!camera_active&&!options_active&&!snapshot.visible&&snapshot.view!=View::native_page);
  wash_rects=0;drawn_text.clear();image_calls=0;blend_now=0;overlay_callback(nullptr,&o);
@@ -596,37 +596,6 @@ int main(){
  // Video remains native and produces a focused diagnostic.
  put(state_addr+0x14,video_clone);frame_cb(nullptr);assert(!sound_active&&!camera_active&&!options_active&&get(cam_widget+0x10)==1);
  assert(std::any_of(logs.begin(),logs.end(),[](const std::string& l){return l.find("Native+ submenu survey: Video")!=std::string::npos;}));
- // Video bridge is optional. A host that provides it retains authoritative
- // cursor and labels, including values changed externally and dynamic row counts.
- static int video_n=10,video_cursor=0;static bool invalid_text=false;static std::string video_value="Borderless";
- video_bridge=[](uint32_t source,int* selected,char* text,int capacity,int stride)->int{
-     assert(source==video_clone&&capacity==npvideo::capacity&&stride==npvideo::stride);
-     *selected=video_cursor;
-     if(video_n<=0||video_n>capacity)return video_n;
-     for(int i=0;i<video_n;++i){
-         std::snprintf(text+(2*i)*stride,stride,"%s",i==0?"Display mode":("Video row "+std::to_string(i)).c_str());
-         std::snprintf(text+(2*i+1)*stride,stride,"%s",i==0?video_value.c_str():"On");
-     }
-     if(invalid_text)std::memset(text,'X',stride);
-     return video_n;
- };
- frame_cb(nullptr);assert(video_active&&snapshot.view==View::video&&snapshot.rows.size()==7&&snapshot.cursor==0&&get(cam_widget+0x10)==5);
- assert(snapshot.rows[0].label=="Display mode"&&snapshot.rows[0].value=="Borderless");
- video_value="Windowed";frame_cb(nullptr);assert(snapshot.rows[0].value=="Windowed");
- // No writes to host settings or interception of original menu input.
- assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);press(0);
- video_cursor=9;frame_cb(nullptr);assert(snapshot.cursor==6&&snapshot.rows[6].label=="Video row 9"&&snapshot.hint=="Display settings | 4-10 / 10");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Video row 9: ",0)==0;}));
- video_cursor=10;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
- video_cursor=0;video_n=7;frame_cb(nullptr);assert(video_active&&snapshot.rows.size()==7);
- invalid_text=true;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
- invalid_text=false;frame_cb(nullptr);assert(video_active);
- video_n=65;frame_cb(nullptr);assert(!video_active&&get(cam_widget+0x10)==1);
- video_n=7;frame_cb(nullptr);assert(video_active);
- put(state_addr+0x18,other_page);frame_cb(nullptr);assert(!video_active&&get(cam_widget+0x10)==1);
- put(state_addr+0x18,0);put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active);
- put(state_addr+0x14,video_clone);frame_cb(nullptr);assert(video_active);
- video_bridge=nullptr;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
  // Controls uses two resident bytes and the actual two-row native cursor.
  constexpr uint32_t control_widget=0x002A9000u;
  put(control_page+0xe0,other_page);put(control_page+0xec,control_widget);
