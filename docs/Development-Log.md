@@ -2,6 +2,14 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-26 — 0.2.1-dev.1 Ready for OpenRAC's menu rows; Video host patch removed
+
+- glawks: build against OpenRAC pull request 1533 (read at b8a80d6d, not merged) and remove the patch file. The host patch, the code that looked for it, its tests and its docs are gone.
+- src/port_menus.h wraps the new calls. Video and Keyboard and mouse get their rows in the Native+ font, saves get the "MODS" label in the theme's colour. The rows are taken only while Native+ draws that page, so OpenRAC draws them everywhere else.
+- The mod browser can change switches, choices and numbers of other mods. Text, key bindings and locked settings stay read-only. A mod that does not listen for changes has them from the next start; the page says so and shows the new value.
+- With SDK 1.42 (sdk.lock) all of this compiles to "not available" and nothing changes in game. When OpenRAC releases the calls: raise sdk.lock, then check them. A build against the newer SDK needs that OpenRAC or later.
+- Tested: UBSan mock (rows, scrolling, another mod holding them, save label, every setting type, refusals, an older OpenRAC), clang check against SDK 1.42.0 and against their branch, pages rendered. Never run in the game. glawks to check once the new SDK is out: Video and Keyboard and mouse in each theme, the save label, changing another mod's setting and restarting.
+
 ## 2026-12-25 — 0.2.0 First public release, five platforms
 
 - glawks asked for a public release for feedback, with builds for Windows, Linux x86_64 and aarch64, macOS arm64 and x86_64 as in his other mods. .github/workflows/build-and-release.yml builds and tests each, joins them into one ZIP and, on a vX.Y.Z tag, publishes them with SHA256SUMS and attestations. tools/verify_release.py checks versions, notices and hashes first.
@@ -31,10 +39,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - Windows in a fixed native colour are closed by an opaque fill over the opening (Snapshot::fills), and Native+ draws what was in them: the question with its Yes/No buttons, the message, the place name, the scroll arrows. A Save window whose text cannot be read stays open. The memory card is cropped to its outline, without its blue square.
 - An empty picture window (locked short cut or movie, skill point not earned) gets the theme's fill; a picture is never covered. The rule under the Specials title no longer pokes through the frame's corner.
 - Tested: UBSan mock (question, message, names, unreadable texts, picture on and off), real-SDK clang check, Default and Beta rendered over the captures. glawks to check in game: overwrite (Yes and No), save and load messages, place names per slot, Skill Points and Short Cuts while scrolling. The slots' own text and the "MODS" label stay in the game's font.
-
-## 2026-12-24 — 0.1.0-dev.127 Skill Points, Cheats, Save and Load get the theme
-
-- glawks's dev.126 log and captures (Default, Custom colour): these four pages opened in the game's own frame. The log also shows Keyboard and mouse and Video refused for the same reason as Save and Load.
-- Save, Load, Keyboard and mouse, Video: two hint switches of the game's prompt bar (+0x298, +0x29C) are never set and hold 0xCDCDCDCD. The game reads that as on; Native+ took it for a broken bar. It now reads them as the game does.
-- Skill Points and Cheats: the shared text "Skill Points" (0x2E10) could not be read as plain ASCII, and one unreadable text refused the whole page. page_text() now skips such bytes, falls back to the English words, and logs the bytes once ("Native+ page text"). The exact bytes are not known yet.
-- Tested: UBSan mock (unset switches, odd and unreadable texts, a skill point not earned), real-SDK clang check. glawks to check in game: all six pages take the theme and leave cleanly, the slot highlight on Save and Load, the preview and help text on Skill Points, and the "page text" and "menu window" log lines.
