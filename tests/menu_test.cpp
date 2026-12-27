@@ -2111,6 +2111,47 @@ int main(){
  }
  std::cout<<"overlay pictures: peak "<<peak_images<<", "<<peak_bytes/1048576.<<" MB\n";
  assert(peak_images<=256&&peak_bytes<=128u*1048576u);
+ // The PAL disc's languages. The fixture keeps the NTSC layout, so only what
+ // depends on the language differs from the pages above.
+ {
+  const auto text_at=[](unsigned i){return 0x00640000u+0x40u*i;};
+  static std::map<int32_t,uint32_t> texts;static unsigned next_text=0;texts.clear();next_text=0;
+  const auto game_text=[&](int32_t id,const char* text){const auto at=text_at(next_text++);std::strcpy(reinterpret_cast<char*>(ram+at),text);texts[id]=at;};
+  const auto old_lookup=original_text_lookup;const auto old_language=ram[pal_language];const int old_phase=phase;
+  original_text_lookup=[](int32_t id){const auto t=texts.find(id);return t==texts.end()?0:int32_t(t->second);};
+  pal_disc=true;phase=OPENRAC_PLAY_MENU;
+  // English is not a language of its own: nothing is translated.
+  for(int language:{0,1}){ram[pal_language]=uint8_t(language);sync_words();assert(!disc_words&&say("Exit")=="Exit");}
+  // The game's words come first, without the button and the colon; a byte
+  // Native+ has no letter for leaves the translation.
+  game_text(0xB60,"\x12 Verlassen");game_text(0xE34,"Lautst\x87rke:");game_text(0xB6C,"\x10 \xB7");
+  ram[pal_language]=3;assert(sync_words()&&!sync_words()&&disc_words);
+  assert(say("Exit")=="Verlassen"&&say("Sound effects volume")=="Lautst\x87rke"&&say("Equip")==words::from_utf8("Ausr\xC3\xBCsten")&&say("Next page")==words::from_utf8("N\xC3\xA4""chste Seite"));
+  std::string read;
+  assert(weapon_text(texts[0xE34],64,read)&&read=="Lautst\x87rke:"&&!weapon_text(texts[0xB6C],64,read));
+  assert(prompt_ok(texts[0xB60],"Exit")&&!prompt_ok(texts[0xB6C],"Equip")&&prompt_word(texts[0xB60],read)&&read=="Verlassen");
+  // Each language: the pages Native+ fills itself reach the SDK as UTF-8 and
+  // are drawn inside the picture, every Options row in its own words.
+  hub_session=true;page_visible=true;view=View::hub;
+  for(int language=2;language<=5;++language){
+   ram[pal_language]=uint8_t(language);assert(sync_words());
+   for(const auto v:{View::hub,View::appearance,View::diagnostics,View::help,View::preferences,View::list}){
+    view=v;render();
+    for(const auto& label:labels)for(size_t i=0;i<label.size();){uint32_t code=0;const auto size=words::utf8_at(label,i,code);assert(size);i+=size;}
+    Snapshot shown=menu_snapshot();shown.visible=shown.transparent=true;shown.view=v;shown.typeface=1;shown.title=screen_title;shown.hint=screen_hint;shown.rows=rows;
+    snapshot=shown;overlay_callback(nullptr,&o);
+   }
+   assert(title_now==ui_text(say("Mods")));
+   for(const auto& row:game_rows)assert(say(row.help)!=row.help);
+  }
+  // A longer word gets smaller and stays in its place; English never changes.
+  {Paint p{&o};const std::string word(40,'W');assert(p.fitted(word,20,100)==20.f);
+   p.disc_words=disc_words.get();const float size=p.fitted(word,20,p.width(word,20)*.8f);assert(size<20.f&&p.width(word,size)<=p.width(word,20)*.8f+.5f);}
+  // An unknown language keeps the game's menus.
+  ram[pal_language]=6;assert(sync_words()&&!disc_words);
+  ram[pal_language]=old_language;phase=old_phase;pal_disc=false;original_text_lookup=old_lookup;
+  sync_words();view=View::list;hub_session=page_visible=false;render();
+ }
  openrac_mod_unload();
  assert(live_images.empty());
  munmap(ram,0x100000000ULL);
