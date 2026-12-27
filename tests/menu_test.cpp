@@ -20,7 +20,7 @@ static openrac_input input_state{};
 static bool hd_pref=false; static bool custom_shell_pref=false; static bool extra_pref=false;static void(*pad_cb)(void*,int,uint8_t*,int)=nullptr;
 static uint16_t press(uint16_t held){uint16_t raw=~held;uint8_t bytes[2]={uint8_t(raw),uint8_t(raw>>8)};pad_cb(nullptr,0,bytes,2);return uint16_t(~(uint16_t(bytes[0])|(uint16_t(bytes[1])<<8)));}
 static uint16_t stick(uint8_t y,uint16_t held=0){uint16_t raw=~held;uint8_t bytes[6]={uint8_t(raw),uint8_t(raw>>8),128,128,128,y};pad_cb(nullptr,0,bytes,6);assert(bytes[5]==128);return uint16_t(~(uint16_t(bytes[0])|(uint16_t(bytes[1])<<8)));}
-static bool hub_pref=false; static bool font_pref=false; static int level_now=1; static uint32_t loads_now=0;
+static bool hub_pref=false,hover_pref=true;static int hover_sounds=0; static bool font_pref=false; static int level_now=1; static uint32_t loads_now=0;
 static std::string theme_pref="default";
 static int64_t custom_pref[3]={80,215,160};static int custom_saves=0;
 static std::map<int,size_t> live_images;static size_t live_bytes=0,peak_bytes=0,peak_images=0;
@@ -101,7 +101,7 @@ int main(){
  assert(ram!=MAP_FAILED);
  runtime_fixture::Fixture fixture;icon_test_root=fixture.root.string();icon_cache_root=(fixture.root/"moddata").string();
  openrac_api a{}; openrac_mod m; a.api_minor=42;a.game="rac2";a.version="ntsc";
- a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
+ a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{if(addr==level_function_address(level_now,"func_002E5E58"))return reinterpret_cast<void*>(+[](int32_t sound,int32_t,uint32_t)->int32_t{assert(sound==3);return ++hover_sounds;});return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
  put(game_addr,3);put(state_addr+4,1);put(state_addr+0x14,source_addr);put(source_addr+0xec,widget_a);put(source_addr+0xf0,widget_b);put(widget_a,0x33c590);put(widget_a+4,0x33c738);put(widget_a+0x10,1);put(widget_b,0x33c590);put(widget_b+4,0x33c738);put(widget_b+0x10,2);
  a.log=[](openrac_mod*,int,const char* msg){logs.emplace_back(msg);};a.fail=[](openrac_mod*,const char*){};
  a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE||b==OPENRAC_PAD_CIRCLE);if(b==OPENRAC_PAD_CIRCLE){std::snprintf(out,size,"%s",button_scheme==OPENRAC_BUTTONS_KEYS?"E":button_scheme==OPENRAC_BUTTONS_LETTERS?"B":OPENRAC_UI_CIRCLE);return button_scheme;}const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
@@ -109,8 +109,8 @@ int main(){
  a.setting_string=[](openrac_mod*,const char* k){assert(!strcmp(k,"pause_theme"));return theme_pref.c_str();};
  a.setting_set_string=[](openrac_mod*,const char* k,const char* v){assert(!strcmp(k,"pause_theme"));theme_pref=v;return 0;};
  a.on_settings=[](openrac_mod*,void(*fn)(void*),void*){settings_cb=fn;return 0;};
- a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"equipment_native_tint")?tint_pref:!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
- a.setting_set_bool=[](openrac_mod*,const char*k,int v){(!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref)=v;return 0;};
+ a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"hover_sound")?hover_pref:!strcmp(k,"equipment_native_tint")?tint_pref:!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
+ a.setting_set_bool=[](openrac_mod*,const char*k,int v){(!strcmp(k,"hover_sound")?hover_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref)=v;return 0;};
  a.mod_count=[](){return mod_total;};
  a.mod_entry=[](int i,openrac_mod_entry*e){static std::string name;name="Mod "+std::to_string(i);e->id=i==0?"rac2-native-plus":name.c_str();e->name=name.c_str();e->version="1.2.3";e->settings=19;return 0;};
  a.mod_setting=[](int,int n,openrac_mod_setting*s){static std::string name;name="Setting "+std::to_string(n);s->name=name.c_str();s->shown="On";s->is_default=1;return 0;};
@@ -139,7 +139,7 @@ int main(){
  fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[1]=="* Setting 8: On");
  fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[1]=="* Setting 16: On");
  fire(OPENRAC_UI_BACK);assert(title_now=="Mods");assert(labels[0]=="Mod 9");
- fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));assert(title_now=="Native+ Options");fire(OPENRAC_UI_CHANGE,0,1);assert(sort_pref);fire(OPENRAC_UI_CHANGE,1,0);assert(!default_pref);fire(OPENRAC_UI_CHANGE,3,1);assert(transparency_pref&&native_hidden);assert(last_probe_status.find("active: source=")==0);assert(get(widget_a+0x10)==5&&get(widget_b+0x10)==6);assert(labels[0]=="Alphabetical list");assert(find_row("Appearance")==4&&find_row("Reset browser preferences")==5&&labels.size()==7);overlay_callback(nullptr,&o);assert(saw_alpha);fire(OPENRAC_UI_CHANGE,3,0);assert(!transparency_pref&&!native_hidden);assert(get(widget_a+0x10)==1&&get(widget_b+0x10)==2);assert(labels[0]=="Alphabetical list");fire(OPENRAC_UI_CHANGE,2,0);assert(!renderer_pref);drawn_rects=0;overlay_callback(nullptr,&o);assert(drawn_rects==0);
+ fire(OPENRAC_UI_CHOOSE,find_row("Native+ Options"));assert(title_now=="Native+ Options");fire(OPENRAC_UI_CHANGE,0,1);assert(sort_pref);fire(OPENRAC_UI_CHANGE,1,0);assert(!default_pref);fire(OPENRAC_UI_CHANGE,3,1);assert(transparency_pref&&native_hidden);assert(last_probe_status.find("active: source=")==0);assert(get(widget_a+0x10)==5&&get(widget_b+0x10)==6);assert(labels[0]=="Alphabetical list");assert(find_row("Menu hover sound")==4&&find_row("Appearance")==5&&find_row("Reset browser preferences")==6&&labels.size()==8);overlay_callback(nullptr,&o);assert(saw_alpha);fire(OPENRAC_UI_CHANGE,3,0);assert(!transparency_pref&&!native_hidden);assert(get(widget_a+0x10)==1&&get(widget_b+0x10)==2);assert(labels[0]=="Alphabetical list");fire(OPENRAC_UI_CHANGE,2,0);assert(!renderer_pref);drawn_rects=0;overlay_callback(nullptr,&o);assert(drawn_rects==0);
  fire(OPENRAC_UI_CHOOSE,find_row("Reset browser preferences"));assert(confirms==1);fire(OPENRAC_UI_ANSWER,-1,0,1);assert(sort_pref);fire(OPENRAC_UI_ANSWER,-1,1,1);assert(!sort_pref&&default_pref&&renderer_pref&&transparency_pref&&!font_pref&&typeface_pref==1);typeface_pref=0;read_prefs();render();
  fire(OPENRAC_UI_BACK);fire(OPENRAC_UI_BACK);assert(back_count==1);drawn_rects=0;overlay_callback(nullptr,&o);assert(drawn_rects==0);fire(OPENRAC_UI_SHOW);fire(OPENRAC_UI_HIDE);overlay_callback(nullptr,&o);assert(drawn_rects==0);
  mod_total=1;fire(OPENRAC_UI_SHOW);assert(labels[0]=="No other mods loaded");
@@ -491,7 +491,7 @@ int main(){
  input_state.pointer_inside=1;input_state.pointer_x=.25f;input_state.pointer_y=(108.f+3.5f*(263.f/11.f))/448.f;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;put(opt_list+0x278,7);++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);assert(get(opt_list+0x1bc)==8&&get(opt_list+0x278)==7);
  // Mouse wheel advances overlay selection without selecting anything.
  input_state.mouse_pressed=0;input_state.wheel_y=-1;put(opt_list+0x278,8);++input_state.tick;assert(press(0)==0);frame_cb(nullptr);assert(snapshot.cursor==9);
- input_state.wheel_y=0;input_state.pointer_inside=0;level_now=2;frame_cb(nullptr);assert(!options_active&&press(OPENRAC_PAD_DOWN)==OPENRAC_PAD_DOWN);
+ input_state.wheel_y=0;input_state.pointer_inside=0;level_now=2;click_guard={};frame_cb(nullptr);assert(!options_active&&press(OPENRAC_PAD_DOWN)==OPENRAC_PAD_DOWN);
  // Model a second planet: new page and widget identities, same validated list layout.
  constexpr uint32_t other_page=0x002A0000u,other_a=0x002A1000u,other_b=0x002A2000u,cam_page=0x002A3000u,cam_widget=0x002A4000u;
  a.relocate_data=[](uint32_t addr){return addr==0x00259328u?other_page:addr;};
@@ -742,9 +742,29 @@ int main(){
  theme_pref="native_plus";settings_cb(nullptr);frame_cb(nullptr);
  // Root-specific mouse hitboxes: hover, confirm, gap rejection and wheel skip.
  input_state.pointer_inside=1;input_state.pointer_x=.5f;input_state.pointer_y=(root_top+root_step*2+root_height/2)/448.f;input_state.mouse_dy=1;
- ++input_state.tick;assert(press(0)==0&&get(root_list+0x43c)==2);frame_cb(nullptr);assert(snapshot.cursor==2);
+ hover_sounds=0;++input_state.tick;assert(press(0)==0&&get(root_list+0x43c)==2);frame_cb(nullptr);assert(snapshot.cursor==2);
+ // One sound a row, none on the same row again or when switched off.
+ assert(hover_sounds==1);++input_state.tick;press(0);assert(hover_sounds==1);
+ hover_sound=false;put(root_list+0x43c,3);++input_state.tick;press(0);assert(get(root_list+0x43c)==2&&hover_sounds==1);hover_sound=true;
  input_state.mouse_dy=0;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;input_state.pointer_y=(root_top+root_step*5+root_height/2)/448.f;
  ++input_state.tick;assert(press(0)==OPENRAC_PAD_CROSS&&get(root_list+0x43c)==5);
+ // The rest of the click: Cross while the button is down, with and without
+ // motion, then OpenRAC's queued steps and Cross. The game sees none of it.
+ {
+     input_state.mouse_pressed=0;input_state.mouse_held=OPENRAC_MOUSE_LEFT;input_state.pointer_y=(root_top+root_step*5+root_height/2)/448.f;
+     for(int i=0;i<9;++i){input_state.mouse_dy=i%2?1.f:0.f;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);}
+     input_state.mouse_held=0;input_state.mouse_dy=0;
+     for(int i=0;i<4;++i){++input_state.tick;assert(press(i==3?OPENRAC_PAD_CROSS:OPENRAC_PAD_DOWN)==0);for(int k=0;k<4;++k){++input_state.tick;assert(press(0)==0);}}
+     // Then buttons work again; other buttons always did.
+     assert(click_guard.active);++input_state.tick;assert(press(OPENRAC_PAD_TRIANGLE)==OPENRAC_PAD_TRIANGLE);
+     for(int i=0;i<click_quiet_ticks;++i){++input_state.tick;press(0);}
+     assert(!click_guard.active);++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);
+     // A second click is a second confirm, and one tick is one click even if
+     // the page changes within it.
+     input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);
+     reset_pointer_input();assert(press(OPENRAC_PAD_CROSS)==0);
+     ++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);
+ }
  input_state.pointer_y=(root_top+root_height+3)/448.f;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(root_list+0x43c)==5);
  put(root_list+0x418+4*4,0);input_state.pointer_y=(root_top+root_step*4+root_height/2)/448.f;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(root_list+0x43c)==5);
  input_state.mouse_pressed=0;input_state.wheel_y=1;++input_state.tick;assert(press(0)==0&&get(root_list+0x43c)==3);frame_cb(nullptr);assert(snapshot.cursor==3);
@@ -1881,6 +1901,23 @@ int main(){
                  for(const auto f:fmt)assert(ram[f]==0);
                  assert(lookup_cb(0x2F14)==int32_t(fake_blank));
                  frame_cb(nullptr);assert(hint(3,"9,994,513"));overlay_callback(nullptr,&o);
+                 // The mouse on the slots.
+                 {
+                     const auto kept=input_state;const auto kept_input=a.input;const auto cursor_before=get(0x001A7C08);
+                     a.input=[]()->const openrac_input*{return &input_state;};input_state={};input_state.size=sizeof input_state;input_state.focused=1;input_state.tick=kept.tick+500;input_state.pointer_inside=1;click_guard={};
+                     const auto at_slot=[&](int i){input_state.pointer_x=.18f;input_state.pointer_y=(210.f+247.7f*float(i))/1152.f;};
+                     hover_sounds=0;at_slot(2);input_state.mouse_dy=1;++input_state.tick;
+                     assert(press(0)==0&&get(0x001A7C08)==2&&get(save_list+0x40)==2&&hover_sounds==1);
+                     at_slot(0);input_state.mouse_dy=0;input_state.mouse_pressed=input_state.mouse_held=OPENRAC_MOUSE_LEFT;++input_state.tick;
+                     assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS&&get(0x001A7C08)==0&&get(save_list+0x40)==0);
+                     input_state.mouse_pressed=0;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);
+                     // Beside the slots: nothing is saved.
+                     input_state.pointer_x=.6f;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);
+                     input_state.mouse_pressed=0;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(0x001A7C08)==0);
+                     // Not while the card is busy.
+                     click_guard={};put(card+0x15C,4);at_slot(3);input_state.mouse_dy=1;++input_state.tick;press(0);assert(get(0x001A7C08)==0);put(card+0x15C,2);
+                     input_state=kept;a.input=kept_input;put(0x001A7C08,cursor_before);put(save_list+0x40,1);click_guard={};
+                 }
                  // Loading: nothing is listed, by the game or by Native+.
                  put(card+0x15C,4);frame_cb(nullptr);assert(!hint(3,"00:04"));put(card+0x15C,2);
                  // Leaving puts the formats back; an unknown one keeps all native.
@@ -1910,6 +1947,17 @@ int main(){
              assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==1&&snapshot.title=="Save Game");
              assert(snapshot.fills.size()==4&&snapshot.description.on&&snapshot.description.text=="A save game already exists.\x01\x01""Do you wish to overwrite this?");
              assert(hint(editor_prompt_circle,"Yes")&&hint(editor_prompt_exit,"No")&&!hint(editor_prompt_equip,"Select file")&&hint(editor_centre,"Save Game"));
+             {   // Yes and No under the mouse, where Native+ draws them.
+                 const auto kept=input_state;const auto kept_input=a.input;
+                 a.input=[]()->const openrac_input*{return &input_state;};input_state={};input_state.size=sizeof input_state;input_state.focused=1;input_state.tick=kept.tick+900;input_state.pointer_inside=1;
+                 for(const auto& t:snapshot.editor_texts)if(t.kind==editor_prompt_circle||(t.kind==editor_prompt_exit&&t.text=="No")){
+                     const uint16_t button=t.kind==editor_prompt_circle?OPENRAC_PAD_CIRCLE:OPENRAC_PAD_TRIANGLE;
+                     input_state.pointer_x=(t.x-64.f)/384.f;input_state.pointer_y=t.y/448.f;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==button);
+                     input_state.mouse_pressed=0;++input_state.tick;assert(press(button)==0);
+                 }
+                 input_state.pointer_y=.4f;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);
+                 input_state=kept;a.input=kept_input;click_guard={};
+             }
              drawn_text.clear();overlay_callback(nullptr,&o);
              // An answer that cannot be read leaves the whole question native.
              ram[txt+0x100]=0x13;frame_cb(nullptr);assert(snapshot.fills.size()==2&&!snapshot.description.on&&!hint(editor_prompt_circle,"Yes"));ram[txt+0x100]=0x12;
