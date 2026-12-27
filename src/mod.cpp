@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include "font_atlas.h"
+#include "words.hpp"
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -62,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-dev.4";
+constexpr char version[] = "0.2.1-dev.6";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -503,6 +504,8 @@ struct IconDraw { float x=0,y=0,hw=0,hh=0; int slot=-1; unsigned icon=0,frame=0;
 // ink (dev.113): low byte 0 white, 1 the theme's light colour (selected or
 // earned), 2 grey (locked); bits 8..15 an alpha in place of the colour's own
 // (0 keeps it): the five-row Specials lists fade their outer rows.
+// maxw: the room for the text, across, for another language's longer words (a
+// prompt keeps to it in every language); 0 has no limit.
 struct EditorDraw { float x=0,y=0,size=20,maxw=0; int kind=0; std::string text; int ink=0; };
 // The Items description panel, in the game's 512 x 448 picture. `text` is the
 // game's own bytes: 0x01 breaks a line, 0x08..0x0F pick colour 0..7.
@@ -510,9 +513,15 @@ struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; bool over_rims=false; };
-struct Snapshot { uint32_t custom_rgb=0; int save_slot=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+struct Snapshot { bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+// The words of the disc's language; null for English, where every text is
+// drawn as it is written here. Made on the game's thread (sync_words); a
+// Snapshot takes it along to the drawing.
+std::shared_ptr<const words::Words> disc_words;
+std::string say(const std::string& english) { return words::say(disc_words.get(),english); }
 Snapshot menu_snapshot(){
     Snapshot s;
+    s.words=disc_words;
     s.weapon_theme=weapon_theme_index;s.custom_rgb=custom_rgb;
     s.native_layout=default_pages();
     s.proto=pause_theme==PauseTheme::proto;
@@ -527,16 +536,21 @@ const char* const typefaces[] = {"Pixel", "Oxanium", "Rajdhani"};
 const char* const pause_styles[] = {"Default", "Proto", "Native+"};
 const char* const weapon_theme_names[] = {"Classic", "Blue", "Violet", "Amber", "Grey", "Custom"};
 std::string safe(const char* s) { return s ? s : ""; }
-// The SDK copies at most 47 bytes. Use ASCII and keep labels short for RAC2's font.
+// The SDK copies at most 47 bytes: keep labels short for RAC2's font.
+// Text inside Native+ is in the game's bytes (words.hpp); ui_text is for the SDK.
 std::string fit(std::string s, size_t limit = 40) {
-    for (char& c : s) if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = '?';
+    for (char& c : s) if (!words::printable(static_cast<unsigned char>(c))) c = '?';
     if (s.size() > limit) s = s.substr(0, limit - 3) + "...";
     return s;
 }
 std::string setting_line(std::string name, std::string value) {
     return fit(fit(std::move(name), 24) + ": " + fit(std::move(value), 14), 40);
 }
-void log(int level, const std::string& s) { api->log(self, level, s.c_str()); }
+std::string ui_text(const std::string& s) { return words::to_utf8(s,47); }
+void log(int level, const std::string& s) { api->log(self, level, words::to_utf8(s).c_str()); }
+// A byte of the game's text that Native+ has a letter for. Only the PAL disc
+// is known to have the accents.
+bool game_letter(unsigned char c) { return (c>=32&&c<=126)||(pal_disc&&words::accented(c)); }
 // Proto was called Beta up to 0.2.0; its saved value stays, so the choice is kept.
 constexpr const char* pause_values[]={"default","beta","native_plus"};
 void read_pause_theme(){
@@ -570,9 +584,9 @@ void refresh() {
     for (int i = 0; i < count; ++i) {
         openrac_mod_entry e{}; e.size = sizeof e;
         if (api->mod_entry(i, &e) != OPENRAC_HOOK_OK) continue;
-        auto name = safe(e.name), key = safe(e.id);
+        auto name = words::from_utf8(safe(e.name)), key = safe(e.id);
         if (key.empty() || key == id) continue;
-        entries.push_back({i,key,name.empty()?key:name,safe(e.version),std::max(0,e.settings)});
+        entries.push_back({i,key,name.empty()?words::from_utf8(key):name,words::from_utf8(safe(e.version)),std::max(0,e.settings)});
     }
     if (alphabetical) std::stable_sort(entries.begin(), entries.end(), [](const Entry& a,const Entry& b){return a.name < b.name;});
 }
@@ -588,6 +602,9 @@ port_menus::Setting read_setting(const Entry& mod,int index){
     out.value=safe(s.value);out.shown=safe(s.shown);if(out.shown.empty())out.shown=out.value;
     out.is_default=s.is_default!=0;
     port_menus::describe(api,self,mod.index,index,out);
+    // Keys and values go back to OpenRAC as they came; what is read does not.
+    out.name=words::from_utf8(out.name);out.shown=words::from_utf8(out.shown);
+    for(auto& c:out.choices)c.second=words::from_utf8(c.second);
     return out;
 }
 int pages(int n) { return std::max(1, (n + chunk - 1) / chunk); }
@@ -595,8 +612,8 @@ void line(std::string s) { rows.push_back({fit(std::move(s)),OPENRAC_UI_TEXT,Act
 void button(std::string s, Action a, int n=0) { rows.push_back({fit(std::move(s)),OPENRAC_UI_BUTTON,a,n,0}); }
 void choice(std::string s, Action a, bool value) { rows.push_back({fit(std::move(s)),OPENRAC_UI_CHOICE,a,0,value?1u:0u}); }
 void pagination(int p,int total) {
-    if (p > 0) button("Previous page",Action::prev);
-    if (p+1 < total) button("Next page",Action::next);
+    if (p > 0) button(say("Previous page"),Action::prev);
+    if (p+1 < total) button(say("Next page"),Action::next);
 }
 // RAC2 NTSC: menu_draw_pause_panels (002CBC58) skips widgets with flags & 4.
 // menu_update_pause_widgets (002CAB00) still calls update/open/close independently.
@@ -1009,10 +1026,18 @@ uint32_t gadget_name_original=0;
 std::string gadget_name_rendered;
 std::string weapons_sample, weapons_probe_sample;
 float guest_float(uint32_t a){uint32_t bits=read_word(a);float f;std::memcpy(&f,&bits,4);return f;}
+// A byte Native+ has no letter for keeps its text the game's; which byte it
+// was is logged once.
+void odd_byte(unsigned char c){
+    static std::array<bool,256> seen{};
+    if(c<128||!pal_disc||seen[c])return;
+    seen[c]=true;char hex[8];std::snprintf(hex,sizeof hex,"%02x",unsigned(c));
+    log(OPENRAC_LOG_INFO,std::string("Native+ unknown letter byte 0x")+hex);
+}
 bool weapon_text(uint32_t a,size_t cap,std::string& out){
     out.clear();if(!a)return false;
     a=guest_address(a);
-    for(size_t i=0;i<cap;++i){if(!page_range((a+uint32_t(i))&~3u,4))return false;unsigned char c=api->memory[a+i];if(!c)return true;if(c<32||c>126)return false;out+=char(c);}
+    for(size_t i=0;i<cap;++i){if(!page_range((a+uint32_t(i))&~3u,4))return false;unsigned char c=api->memory[a+i];if(!c)return true;if(!game_letter(c)){odd_byte(c);return false;}out+=char(c);}
     return false;
 }
 bool weapon_identity(const WeaponsState& w,const openrac_play_status& st){
@@ -1170,7 +1195,7 @@ bool page_text(int32_t id,uint32_t a,std::string& text){
     text.clear();
     for(const unsigned char c:raw){
         if(c<32)continue;
-        const char out=c>126?' ':char(c);
+        const char out=game_letter(c)?char(c):' ';
         if(out!=' '||(!text.empty()&&text.back()!=' '))text+=out;
     }
     while(!text.empty()&&text.back()==' ')text.pop_back();
@@ -1190,14 +1215,20 @@ bool prompt_word(uint32_t addr,std::string& word){
     for(unsigned i=0;i<40;++i){
         const auto a=addr+i;if(!page_range(a&~3u,4))return false;
         const auto c=api->memory[a];if(c){raw+=char(c);continue;}
-        size_t start=0;
-        while(start<raw.size()&&!((raw[start]>='A'&&raw[start]<='Z')||(raw[start]>='a'&&raw[start]<='z')))++start;
+        const auto letter=[](char ch){const auto b=static_cast<unsigned char>(ch);return words::letter(b)&&game_letter(b);};
+        const auto start=size_t(std::find_if(raw.begin(),raw.end(),letter)-raw.begin());
         if(start>8||start==raw.size())return false;
         while(!raw.empty()&&raw.back()==' ')raw.pop_back();
-        for(size_t j=start;j<raw.size();++j)if(raw[j]<32||raw[j]>126)return false;
+        for(size_t j=start;j<raw.size();++j)if(!game_letter(static_cast<unsigned char>(raw[j]))){odd_byte(static_cast<unsigned char>(raw[j]));return false;}
         word=raw.substr(start);return !word.empty();
     }
     return false;
+}
+// A prompt Native+ may replace by its own: the English word on an English
+// disc, and in another language any short text of the button and a word.
+bool prompt_ok(uint32_t addr,const char* word){
+    std::string read;
+    return disc_words?prompt_word(addr,read):prompt_matches(addr,word);
 }
 bool equipment_page_current(uint32_t source){
     if(!source||!api->relocate_data||!custom_renderer||!transparency_test||page_visible)return false;
@@ -1578,7 +1609,7 @@ int32_t equipment_text_lookup(int32_t text_id){
     if(help_text_blanked(text_id))return int32_t(blank_text);
     openrac_play_status st{};
     if(overhaul_weapons&&text_id==disc_text(0x2d4f)&&equipment_page_current(weapons.source)&&status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&weapon_identity(weapons,st)){
-        const bool matched=prompt_matches(uint32_t(result),"Exit");
+        const bool matched=prompt_ok(uint32_t(result),"Exit");
         if(matched!=weapon_exit_replaced)log(OPENRAC_LOG_INFO,matched?"Native+ Weapons: Exit text hook active":"Native+ Weapons: Exit text fallback");
         weapon_exit_replaced=matched;
         if(matched)return int32_t(blank_text);
@@ -1751,23 +1782,23 @@ enum EditorKind { editor_centre=0, editor_prompt_equip=1, editor_prompt_exit=2, 
 struct EditorLabelSpec{uint32_t offset;float x,y,size,maxw;int kind;const char* word;};
 const std::vector<EditorLabelSpec>& editor_labels(View view){
     static const std::vector<EditorLabelSpec> quick{
-        {0x828,quick_title_x,quick_title_y,20,0,editor_centre,nullptr},   // Quick Select
+        {0x828,quick_title_x,quick_title_y,20,132,editor_centre,nullptr},   // Quick Select
         {0x948,291.1f,39.8f,20,0,editor_centre,nullptr},   // L1
         {0x990,383.2f,39.8f,20,0,editor_centre,nullptr},   // R1
         {0x8b8,128.5f,405.f,0,76,editor_prompt_equip,"Equip"},
         {0x900,375.f,405.f,0,70,editor_prompt_exit,"Exit"}};
     static const std::vector<EditorLabelSpec> items{
-        {0x1c8,134.4f,35.8f,20,0,editor_centre,nullptr},   // Items
+        {0x1c8,134.4f,35.8f,20,100,editor_centre,nullptr},   // Items
         {0x298,281.6f,393.f,0,70,editor_prompt_exit,"Exit"}};
     // Weapons/Gadgets Help: title (+0x1B0, text at +0x120) and Exit (+0x240).
     // Centres traced from glawks's 2560x1440 captures.
     static const std::vector<EditorLabelSpec> help{
-        {0x1b0,153.5f,36.9f,20,0,editor_centre,nullptr},
+        {0x1b0,153.5f,36.9f,20,140,editor_centre,nullptr},
         {0x240,394.f,398.f,0,70,editor_prompt_exit,"Exit"}};
     // Help Log: the simple page frame (gui+0x3C440), prompt bar at +8:
     // title +0x198, Exit +0x1E0 (prompt_bar_set_texts A and C).
     static const std::vector<EditorLabelSpec> help_log{
-        {0x1a0,159.5f,34.3f,20,0,editor_centre,nullptr},
+        {0x1a0,159.5f,34.3f,20,140,editor_centre,nullptr},
         {0x1e8,333.f,357.3f,0,70,editor_prompt_exit,"Exit"}};
     static const std::vector<EditorLabelSpec> none;
     return view==View::quick_select?quick:view==View::items?items:view==View::help_items?help:view==View::help_log?help_log:none;
@@ -2021,7 +2052,7 @@ void apply_editor_text(View view,uint32_t obj,Snapshot& next){
         std::string text;
         const bool prompt=spec.kind!=editor_centre;
         const bool valid=guest_range(pos,8)&&guest_range(read_word(label+0x10),4)&&read_word(label+0x44)<=2&&original&&
-            (prompt?prompt_matches(original,spec.word):(weapon_text(original,48,text)&&!text.empty()));
+            (prompt?prompt_ok(original,spec.word):(weapon_text(original,48,text)&&!text.empty()));
         if(!valid){
             // Leave this label native; put back anything we cleared.
             if(it!=e.labels.end()){if(read_word(field)==0&&it->position==pos)write_word(field,it->original);e.labels.erase(it);}
@@ -2037,10 +2068,10 @@ void apply_editor_text(View view,uint32_t obj,Snapshot& next){
     if(view==View::help_items){apply_help_paragraph(obj,next,sample);apply_help_icons(obj,next,sample);}
     else if(view==View::quick_select){
         // Shown exactly when the game shows it: the gadget group draws no name.
-        if(!e.name.empty()&&read_word(obj+0x870+0x40)==blank_text&&label_shown(obj+0x870))next.editor_texts.push_back({255.2f,405.f,20,0,editor_centre,e.name});
+        if(!e.name.empty()&&read_word(obj+0x870+0x40)==blank_text&&label_shown(obj+0x870))next.editor_texts.push_back({255.2f,405.f,20,150,editor_centre,e.name});
     }else{
-        if(!e.name.empty()&&read_word(obj+0x210+0x40)==blank_text&&label_shown(obj+0x210))next.editor_texts.push_back({163.8f,235.f,20,0,editor_centre,e.name});
-        if(!e.panel.empty()&&read_word(obj+0x2e0+0x40)==blank_text&&label_shown(obj+0x2e0))next.editor_texts.push_back({380.7f,294.7f,18,0,editor_centre,e.panel});
+        if(!e.name.empty()&&read_word(obj+0x210+0x40)==blank_text&&label_shown(obj+0x210))next.editor_texts.push_back({163.8f,235.f,20,150,editor_centre,e.name});
+        if(!e.panel.empty()&&read_word(obj+0x2e0+0x40)==blank_text&&label_shown(obj+0x2e0))next.editor_texts.push_back({380.7f,294.7f,18,110,editor_centre,e.panel});
         // Counter rows: hide the native labels through their own visibility
         // value (never shared) and draw word and number here.
         bool hidden=true;
@@ -2059,7 +2090,7 @@ void apply_editor_text(View view,uint32_t obj,Snapshot& next){
             for(unsigned i=0;i<(sel==0?3u:1u);++i){
                 std::string word;weapon_text(uint32_t(original_text_lookup(int32_t(disc_text(0x2dbb)+i))),24,word);
                 const auto count=trailing_number(obj+0x400+0x10*i);
-                if(!word.empty())next.editor_texts.push_back({343.f,rows[i],20,0,3,word});
+                if(!word.empty())next.editor_texts.push_back({343.f,rows[i],20,56,3,word});
                 if(!count.empty())next.editor_texts.push_back({418.6f,sel==0?rows[i]:rows[i]+17.2f,20,0,4,count});
             }
         }else if(!hidden){
@@ -2799,7 +2830,7 @@ bool sync_camera(const openrac_play_status& st,uint32_t source,uint32_t gui,uint
     else {restore_options();options_panels=std::move(found);options_loads=st.loads;options_level=st.level;camera_active=true;camera_source=source;options_log("Camera overlay active level="+std::to_string(st.level));}
     for(const auto& p:options_panels)write_word(p.address+0x10,read_word(p.address+0x10)|hidden_bit);
     submenu_cursor_addr=object+0x2A8;submenu_rows=3;
-    Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::camera;next.title="Camera";next.hint="Camera settings";next.cursor=static_cast<int>(selected);
+    Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::camera;next.title=say("Camera");next.hint="Camera settings";next.cursor=static_cast<int>(selected);
     auto add=[&](const char* label,std::string value){Row r{};r.label=label;r.kind=OPENRAC_UI_BUTTON;r.value=std::move(value);next.rows.push_back(std::move(r));};
     add("Up / Down",vertical?"Inverted":"Normal");add("Left / Right",horizontal?"Inverted":"Normal");add("Rotation speed",std::to_string(speed+1)+" / 3");
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
@@ -2832,7 +2863,7 @@ bool sync_sound(const openrac_play_status& st,uint32_t source,uint32_t gui,uint3
     else {restore_options();options_panels=std::move(found);options_loads=st.loads;options_level=st.level;sound_active=true;sound_source=source;options_log("Sound overlay active level="+std::to_string(st.level));}
     for(const auto& p:options_panels)write_word(p.address+0x10,read_word(p.address+0x10)|hidden_bit);
     submenu_cursor_addr=object+0x2A8;submenu_rows=3;
-    Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::sound;next.title="Sound";next.hint="Audio settings";next.cursor=static_cast<int>(selected);
+    Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::sound;next.title=say("Sound");next.hint="Audio settings";next.cursor=static_cast<int>(selected);
     auto add=[&](const char* label,std::string value){Row r{};r.label=label;r.kind=OPENRAC_UI_BUTTON;r.value=std::move(value);next.rows.push_back(std::move(r));};
     auto percent=[](uint32_t v){return std::to_string((v*100u+512u)/1024u)+"%";};
     add("Sound effects",percent(effects));add("Music volume",percent(music));add("Playback mode",(mode!=0)!=pal_disc?"Mono":"Stereo");
@@ -2878,7 +2909,7 @@ bool sync_controls(const openrac_play_status& st,uint32_t source,uint32_t gui,ui
         " raw="+std::to_string(api->memory[exe_address(0x001A7BB2u)])+"/"+std::to_string(api->memory[exe_address(0x001A7BB3u)]);
     if(sample!=controls_sample){controls_sample=sample;log(OPENRAC_LOG_INFO,"Native+ Controls state: "+sample);}
     submenu_cursor_addr=object+0x2A8;submenu_rows=2;
-    Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::controls;next.title="Controls";next.hint="Controller settings";next.cursor=static_cast<int>(selected);
+    Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::controls;next.title=say("Controls");next.hint="Controller settings";next.cursor=static_cast<int>(selected);
     auto add=[&](const char* label,std::string value){Row r{};r.label=label;r.kind=OPENRAC_UI_BUTTON;r.value=std::move(value);next.rows.push_back(std::move(r));};
     add("Vibration",vibration?"On":"Off");add("Quick Select Pause",pause?"On":"Off");
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
@@ -2918,7 +2949,7 @@ bool sync_toggles(const openrac_play_status& st,uint32_t source,uint32_t gui,uin
     const int n=two?2:1;
     if(selected>=unsigned(n))return false;
     Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::toggles;
-    next.title=help?"HelpDesk":"Subtitles";next.hint=help?"HelpDesk settings":"Subtitle settings";next.cursor=int(selected);
+    next.title=say(help?"HelpDesk":"Subtitles");next.help_desk=help;next.hint=help?"HelpDesk settings":"Subtitle settings";next.cursor=int(selected);
     for(int i=0;i<n;++i){
         const auto addr=relocate(two?(i?0x001A7B94u:0x001A7B95u):0x001A7B96u);
         if(!guest_range(addr&~3u,4)||api->memory[addr]>1)return false;
@@ -2956,6 +2987,12 @@ void survey_submenu(const openrac_play_status& st,uint32_t source,uint32_t gui,u
 // The original g_menu_page_options symbol actually resolves to the root
 // on levels 18, 19 and 20, despite its misleading name. Validate the
 // live root object and callback shape in addition to the page identity.
+// In another language: the name the game's own list has for the row.
+std::string root_label(uint32_t object,unsigned row,const char* english){
+    std::string label;
+    if(disc_words&&weapon_text(read_word(object+0x218u+0x48u*row+0x40u),48,label)&&!label.empty())return label;
+    return say(english);
+}
 bool sync_root(const openrac_play_status& st,uint32_t source,uint32_t gui,const OptionsLinks& links){
     if(!guest_range(source,0x130)||!guest_range(gui,0x39590u))return false;
     struct RootSignature{int level;uint32_t page,update,draw;};
@@ -3000,7 +3037,7 @@ bool sync_root(const openrac_play_status& st,uint32_t source,uint32_t gui,const 
     else{restore_options();if(w.was_hidden)return false;options_panels=std::move(found);options_loads=st.loads;options_level=st.level;root_active=true;root_source=source;root_object=object;root_sample=sample;log(OPENRAC_LOG_INFO,"Native+ root overlay active level="+std::to_string(st.level)+" identity="+(exact?"observed":relative?"linked":"relocated"));}
     Snapshot next=menu_snapshot();next.visible=true;next.transparent=true;next.typeface=overlay_typeface;next.view=View::pause_root;next.title="PAUSED";next.cursor=int(selected);
     constexpr const char* labels[]={"Weapons","Gadgets","Quick Select","Items","Help","Options","Special"};
-    for(unsigned i=0;i<7;++i){Row r{};r.label=labels[i];r.kind=flags[i]&&(i!=6||special)?OPENRAC_UI_BUTTON:OPENRAC_UI_TEXT;next.rows.push_back(std::move(r));}
+    for(unsigned i=0;i<7;++i){Row r{};r.label=root_label(object,i,labels[i]);r.kind=flags[i]&&(i!=6||special)?OPENRAC_UI_BUTTON:OPENRAC_UI_TEXT;next.rows.push_back(std::move(r));}
     write_word(options_panels[0].address+0x10,read_word(options_panels[0].address+0x10)|hidden_bit);
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
@@ -3036,7 +3073,7 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
         candidate.labels[i]={field,original,pos};
         sample+=" label"+std::to_string(i)+"="+lines[i]+"@"+std::to_string(guest_float(pos))+","+std::to_string(guest_float(pos+4));
     }
-    if(lines[0]!="Weapons"&&lines[0]!="WEAPONS")return reject("title="+lines[0]); // unknown localisation remains fully native
+    if(!disc_words&&lines[0]!="Weapons"&&lines[0]!="WEAPONS")return reject("title="+lines[0]); // an unknown title remains fully native
     Snapshot next=menu_snapshot();next.visible=true;next.transparent=true;next.typeface=overlay_typeface;next.view=View::weapons;next.title=lines[0];next.hint=lines[1];next.version=lines[2];next.cursor=int(read_word(obj+0x4fc)+4*read_word(obj+0x500));
     next.weapons_shell=custom_weapons_shell&&(!custom_weapon_classic||classic_ready())&&capture_weapon_shell(candidate,weapons,existing);
     next.weapons_classic=next.weapons_shell&&custom_weapon_classic;
@@ -3128,10 +3165,11 @@ bool sync_gadgets(const openrac_play_status& st,uint32_t source,uint32_t gui){
         if(!guest_range(pos,8)||!std::isfinite(guest_float(pos))||!std::isfinite(guest_float(pos+4))||read_word(label+0x44)>2||!original||!weapon_text(original,40,lines[i]))return reject("label "+std::to_string(i)+" pointer="+std::to_string(original));
         candidate.labels[i]={field,original,pos};
         sample+=" label"+std::to_string(i)+"="+lines[i]+"@"+std::to_string(guest_float(pos))+","+std::to_string(guest_float(pos+4));
-        if(i==0){if(lines[i]!="Gadgets"&&lines[i]!="GADGETS")return reject("title="+lines[i]);next.title=lines[i];}
+        if(i==0){if(!disc_words&&lines[i]!="Gadgets"&&lines[i]!="GADGETS")return reject("title="+lines[i]);next.title=lines[i];}
         else{
             std::string lower=lines[i];for(char& c:lower)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
-            const int category=lower=="hand items"?0:(lower=="back packs"||lower=="backpacks")?1:lower=="foot items"?2:-1;
+            // The three headings come in this order on every disc.
+            const int category=disc_words?int(i)-1:lower=="hand items"?0:(lower=="back packs"||lower=="backpacks")?1:lower=="foot items"?2:-1;
             if(category<0||found[category])return reject("category="+lines[i]);found[category]=true;
             next.rows.push_back({lines[i],OPENRAC_UI_TEXT,Action::none,category,0,"",""});
         }
@@ -3145,7 +3183,7 @@ bool sync_gadgets(const openrac_play_status& st,uint32_t source,uint32_t gui){
         uint32_t original=read_word(field);
         const auto& prior=gadgets.prompts[i];
         if(existing&&!original&&prior.field==field&&prior.position==pos)original=prior.original;
-        if(guest_range(pos,8)&&guest_range(gate,4)&&std::isfinite(guest_float(pos))&&std::isfinite(guest_float(pos+4))&&read_word(label+0x44)<=2&&prompt_matches(original,prompt_words[i])){
+        if(guest_range(pos,8)&&guest_range(gate,4)&&std::isfinite(guest_float(pos))&&std::isfinite(guest_float(pos+4))&&read_word(label+0x44)<=2&&prompt_ok(original,prompt_words[i])){
             candidate.prompts[i]={field,original,pos};sample+=" prompt="+std::string(prompt_words[i]);
         }else if(existing&&prior.field==field&&prior.position==pos&&!read_word(field))write_word(field,prior.original);
     }
@@ -3466,7 +3504,7 @@ void apply_specials_list(View editor,std::vector<int32_t>& blank,Snapshot& next,
     std::string title,exit_word,select;
     const int32_t title_id=skill?disc_text(0x2E10):editor==View::special_movies?disc_text(0x31FF):editor==View::special_short_cuts?disc_text(0x3202):disc_text(0x2E13);
     if(!text_of(title_id,title)||!word_of(disc_text(0x2D4F),exit_word)||(!skill&&!word_of(disc_text(0x2D75),select))){why="Specials list title/prompt texts";return;}
-    next.editor_texts.push_back({X(skill?185.f:179.f),Ys(27),20,0,editor_centre,title});
+    next.editor_texts.push_back({X(skill?185.f:179.f),Ys(27),20,205,editor_centre,title});
     next.editor_texts.push_back({X(skill?429.f:353.f),Ys(375),0,70,editor_prompt_exit,"Exit"});
     if(!skill)next.editor_texts.push_back({X(181),Ys(375),0,90,editor_prompt_equip,select});
     std::string locked;
@@ -3509,7 +3547,7 @@ void apply_specials_list(View editor,std::vector<int32_t>& blank,Snapshot& next,
         if(!text_of(id,text)){why="Specials list row "+std::to_string(index)+" text="+std::to_string(id);return;}
         // The other rows sit a little further out, clear of the selection lane.
         const float gap=i<2?-1.5f:i>2?1.5f:0.f;
-        EditorDraw d{256.f,Ym(three?266.f+24.f*float(i):274.f+20.f*float(i))+gap,18,0,editor_centre,text};d.ink=(alpha[i]<<8)|(lit?1:0);
+        EditorDraw d{256.f,Ym(three?266.f+24.f*float(i):274.f+20.f*float(i))+gap,18,245,editor_centre,text};d.ink=(alpha[i]<<8)|(lit?1:0);
         next.editor_texts.push_back(std::move(d));
     }
     // The scroll box and, while the game shows no picture, the picture window
@@ -3539,11 +3577,11 @@ void apply_specials_list(View editor,std::vector<int32_t>& blank,Snapshot& next,
         else if(format[i]=='d'&&numbers<2)line+=std::to_string(numbers++?30:earned);
         else{why="Skill Points count format "+format;return;}
     }
-    next.editor_texts.push_back({X(146),Ys(375),19,0,editor_centre,line});
+    next.editor_texts.push_back({X(146),Ys(375),19,190,editor_centre,line});
     const int32_t level_id=int32_t(int16_t(read_half(data(0x0026CF18u)+6*cursor+4)));
     if(level_id!=-1){
         if(!text_of(level_id&0xFFFF,level)){why="Skill Points level text "+std::to_string(level_id);return;}
-        next.editor_texts.push_back({X(416),Ys(224),19,0,editor_centre,level});
+        next.editor_texts.push_back({X(416),Ys(224),19,96,editor_centre,level});
     }
 }
 void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next,std::string& why){
@@ -3565,7 +3603,7 @@ void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next
     const bool cheats=editor==View::special_cheats,random=editor==View::special_random;
     std::string title,action,exit_word;
     if(!text_of(cheats?disc_text(0x2E12):random?disc_text(0x320C):disc_text(0x323F),title)||!word_of(random?disc_text(0x2D75):disc_text(0x2D4E),action)||!word_of(disc_text(0x2D4F),exit_word)){why="Specials title/prompt texts";return;}
-    next.editor_texts.push_back({256.f,Ys(65),20,0,editor_centre,title});
+    next.editor_texts.push_back({256.f,Ys(65),20,165,editor_centre,title});
     next.editor_texts.push_back({256.f,Ys(321),0,90,editor_prompt_equip,action});
     next.editor_texts.push_back({256.f,Ys(346),0,70,editor_prompt_exit,"Exit"});
     std::string on,off,locked;
@@ -3576,8 +3614,8 @@ void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next
         if(!help_format_text(data(0x001AB9C0u),line_fmt)||!help_format_text(data(0x001AB9F8u),value_fmt)){why="First Person Mode formats";return;}
         if(!guest_range(flag,4)){why="First Person Mode flag";return;}
         if(!help_sprintf(line_fmt,0,title,line)||!help_sprintf(value_fmt,0,read_word(flag)?on:off,value)){why="First Person Mode format "+line_fmt+" / "+value_fmt;return;}
-        next.editor_texts.push_back({X(134),Ys(186),19,0,3,line});
-        next.editor_texts.push_back({X(349),Ys(186),19,0,editor_centre,value});
+        next.editor_texts.push_back({X(134),Ys(186),19,140,3,line});
+        next.editor_texts.push_back({X(349),Ys(186),19,70,editor_centre,value});
         return;
     }
     if(!text_of(disc_text(0x2DC0),locked)){why="Specials locked text";return;}
@@ -3589,7 +3627,7 @@ void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next
             std::string row;
             const auto id=read_word(flags+4*i)?int32_t(read_word(ids+4*i)):disc_text(0x2DC0);
             if(id<=0||id>=0xFFFF||!text_of(id,row)){why="Random Stuff row "+std::to_string(i);return;}
-            EditorDraw d{X(165),Ys(125.f+31.f*float(i)),19,0,editor_centre,row};d.ink=i==cursor?1:0;
+            EditorDraw d{X(165),Ys(125.f+31.f*float(i)),19,190,editor_centre,row};d.ink=i==cursor?1:0;
             next.editor_texts.push_back(std::move(d));
         }
         return;
@@ -3618,8 +3656,8 @@ void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next
             if(limit==90?!help_sprintf(value_fmt,0,special,value):!help_sprintf(count_fmt,int(limit),needed,value)){why="Cheats format "+count_fmt;return;}
         }
         const int ink=i==cursor?1:open?0:2;
-        EditorDraw a{X(43),Ym(y),19,0,3,name};a.ink=ink;
-        EditorDraw b{X(405),Ym(y),19,0,editor_centre,value};b.ink=ink;
+        EditorDraw a{X(43),Ym(y),19,195,3,name};a.ink=ink;
+        EditorDraw b{X(405),Ym(y),19,126,editor_centre,value};b.ink=ink;
         next.editor_texts.push_back(std::move(a));next.editor_texts.push_back(std::move(b));
         y+=19.f;
     }
@@ -3701,21 +3739,21 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
         const auto exit_ok=[&]{
             const auto a=original_text_lookup?uint32_t(original_text_lookup(disc_text(0x2D4F))):0u;
             blank.push_back(disc_text(0x2D4F));
-            return a&&prompt_matches(a,"Exit");
+            return a&&prompt_ok(a,"Exit");
         };
         std::string title,second,third;
         if(editor==View::help_moves){
             if(!game(disc_text(0x2D62),title)||!exit_ok())why="Moves title/Exit texts";
-            else{next.editor_texts.push_back({153.5f,34.3f,20,0,editor_centre,title});next.editor_texts.push_back({398.f,398.7f,0,70,editor_prompt_exit,"Exit"});}
+            else{next.editor_texts.push_back({153.5f,34.3f,20,130,editor_centre,title});next.editor_texts.push_back({398.f,398.7f,0,70,editor_prompt_exit,"Exit"});}
         }else if(editor==View::help_controller){
             if(!game(disc_text(0x2D61),title)||!exit_ok())why="Controller title/Exit texts";
-            else{next.editor_texts.push_back({256.5f,78.f,20,0,editor_centre,title});next.editor_texts.push_back({256.5f,368.f,0,70,editor_prompt_exit,"Exit"});}
+            else{next.editor_texts.push_back({256.5f,78.f,20,165,editor_centre,title});next.editor_texts.push_back({256.5f,368.f,0,70,editor_prompt_exit,"Exit"});}
         }else if(editor==View::help_ship){
             if(!game(disc_text(0x3213),title)||!game(disc_text(0x2D55),second)||!game(disc_text(0x3212),third)||!exit_ok())why="Ship Help texts";
             else{
-                next.editor_texts.push_back({183.f,28.f,20,0,editor_centre,first_disc()?title+" "+second:title}); // later discs: "Ship"
-                next.editor_texts.push_back({397.5f,133.3f,20,0,editor_centre,third});
-                next.editor_texts.push_back({397.5f,152.7f,20,0,editor_centre,title});
+                next.editor_texts.push_back({183.f,28.f,20,165,editor_centre,first_disc()?title+" "+second:title}); // later discs: "Ship"
+                next.editor_texts.push_back({397.5f,133.3f,20,62,editor_centre,third});
+                next.editor_texts.push_back({397.5f,152.7f,20,62,editor_centre,title});
                 next.editor_texts.push_back({398.f,210.f,0,70,editor_prompt_exit,"Exit"});
             }
         }else if(editor==View::help_monsterpedia){
@@ -3734,6 +3772,12 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
                 const auto a=original_text_lookup?uint32_t(original_text_lookup(disc_text(0x2F42))):0u;
                 blank.push_back(disc_text(0x2F42));
                 if(!a)return false;
+                // In another language: any short readable word beside the button.
+                if(disc_words){
+                    auto raw=raw_game_text(a,32);
+                    raw.erase(std::remove_if(raw.begin(),raw.end(),[](char c){return static_cast<unsigned char>(c)<=32;}),raw.end());
+                    return !raw.empty()&&std::all_of(raw.begin(),raw.end(),[](char c){return game_letter(static_cast<unsigned char>(c));});
+                }
                 std::string letters;unsigned other=0;
                 for(unsigned i=0;i<32;++i){
                     if(!page_range((a+i)&~3u,4))return false;
@@ -3757,13 +3801,13 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
             else{
                 std::string size_line,planet_line;
                 if(!help_sprintf(line_fmt,0,size,size_line)||!help_sprintf(line_fmt,0,planet,planet_line))why="Monsterpedia line format "+line_fmt;
-                next.editor_texts.push_back({X(154),26*hud_down()+7.3f,20,0,editor_centre,heading});
-                next.editor_texts.push_back({X(31),Y(62)-3.2f,16,0,3,health});
-                next.editor_texts.push_back({X(31),Y(92)-3.2f,16,0,3,armor});
-                next.editor_texts.push_back({X(31),Y(122)-3.2f,16,0,3,tough});
-                next.editor_texts.push_back({X(31),Y(152)-3.2f,16,0,3,damage});
-                next.editor_texts.push_back({X(31),Y(184),16,0,3,size_line});
-                next.editor_texts.push_back({X(31),Y(201),16,0,3,planet_line});
+                next.editor_texts.push_back({X(154),26*hud_down()+7.3f,20,180,editor_centre,heading});
+                next.editor_texts.push_back({X(31),Y(62)-3.2f,16,180,3,health});
+                next.editor_texts.push_back({X(31),Y(92)-3.2f,16,180,3,armor});
+                next.editor_texts.push_back({X(31),Y(122)-3.2f,16,180,3,tough});
+                next.editor_texts.push_back({X(31),Y(152)-3.2f,16,180,3,damage});
+                next.editor_texts.push_back({X(31),Y(184),16,88,3,size_line});
+                next.editor_texts.push_back({X(31),Y(201),16,88,3,planet_line});
                 // The rest only once the monster has been met (kill counts).
                 const auto met=read_word(kills+4u*cursor);
                 if(why.empty()&&met){
@@ -3774,12 +3818,12 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
                     else if(detail_id==0xFFFF?!help_sprintf(plain_fmt,0,"",detail):!text_of(detail_id,detail))why="Monsterpedia detail "+std::to_string(cursor);
                     else if(!help_sprintf(count_fmt,int(met&0xFFFFu),killed,count))why="Monsterpedia count format "+count_fmt;
                     else{
-                        if(cursor<read_word(next_at))next.editor_texts.push_back({X(432),Y(276),16,0,3,nextw});
-                        if(cursor>=2)next.editor_texts.push_back({X(55),Y(276),16,0,3,prev});
-                        next.editor_texts.push_back({256.f,Y(276),16,0,editor_centre,name});
-                        next.editor_texts.push_back({X(156),Y(185),16,0,3,value});
-                        next.editor_texts.push_back({X(156),Y(202),16,0,3,detail});
-                        next.editor_texts.push_back({X(152),Y(228),16,0,editor_centre,count});
+                        if(cursor<read_word(next_at))next.editor_texts.push_back({X(432),Y(276),16,30,3,nextw});
+                        if(cursor>=2)next.editor_texts.push_back({X(55),Y(276),16,70,3,prev});
+                        next.editor_texts.push_back({256.f,Y(276),16,170,editor_centre,name});
+                        next.editor_texts.push_back({X(156),Y(185),16,90,3,value});
+                        next.editor_texts.push_back({X(156),Y(202),16,90,3,detail});
+                        next.editor_texts.push_back({X(152),Y(228),16,190,editor_centre,count});
                         // dev.112: the game's frame (and the dark tracks under
                         // its bars) is hidden, so Native+ draws the four bars on
                         // its own tracks: width stat * 2.44 HUD units, at most
@@ -3995,7 +4039,7 @@ std::string plain_game_text(int32_t id,size_t cap){
     if(!original_text_lookup||id<=0||id>=0xffff)return {};
     const auto raw=raw_game_text(uint32_t(original_text_lookup(id)),cap);
     std::string out;
-    for(unsigned char c:raw){if(c==1||c=='\n'){if(!out.empty()&&out.back()!=' ')out+=' ';}else if(c>=32&&c<=126)out+=char(c);}
+    for(unsigned char c:raw){if(c==1||c=='\n'){if(!out.empty()&&out.back()!=' ')out+=' ';}else if(game_letter(c))out+=char(c);else odd_byte(c);}
     while(!out.empty()&&out.back()==' ')out.pop_back();
     return out;
 }
@@ -4043,7 +4087,7 @@ bool sync_tab_page(const openrac_play_status& st,uint32_t source,uint32_t list){
     if(!main_widget||found.size()>2)return fail("widgets="+std::to_string(found.size())+" main="+std::to_string(main_widget));
     Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=true;next.transparent=true;next.view=View::options;next.cursor=int(selected);
     next.title=plain_game_text(tab==0?disc_text(0x2D55):disc_text(0x31FE),64);
-    if(next.title.empty())next.title=tab==0?"Help":"Specials Menu";
+    if(next.title.empty())next.title=say(tab==0?"Help":"Specials Menu");
     // Description: tab_menu_get_selected_value (00341558); locked Specials
     // rows (3+) have none until the game unlocks them.
     const auto values=relocate(0x00265290u),unlocked=relocate(0x001A7A0Au);
@@ -4127,7 +4171,7 @@ bool shell_text(uint32_t address,std::string& text,int& button){
     if(!raw.empty()&&static_cast<unsigned char>(raw[0])<32){button=static_cast<unsigned char>(raw[0]);raw.erase(0,1);}
     raw.erase(0,raw.find_first_not_of(' '));
     if(raw.empty()||(button&&button!=0x10&&button!=0x12))return false;
-    for(const unsigned char c:raw)if(c<32||c>126)return false;
+    for(const unsigned char c:raw)if(!game_letter(c)){odd_byte(c);return false;}
     text=std::move(raw);return true;
 }
 // The window's sprites: rims off, fills in the colourway's own fill.
@@ -4203,7 +4247,7 @@ bool apply_shell_bar(View view,uint32_t bar,bool prompt,Snapshot& next,std::stri
         if(!shown[i])continue;
         if(!i)next.title=text;
         const int kind=button==0x10?editor_prompt_equip:button==0x12?editor_prompt_exit:editor_centre;
-        next.editor_texts.push_back({at[i].x,at[i].y,i?18.f:text.size()>20?17.f:20.f,110,kind,text});
+        next.editor_texts.push_back({at[i].x,at[i].y,i?18.f:!disc_words&&text.size()>20?17.f:20.f,disc_words?(i?140.f:165.f):110.f,kind,text});
     }
     menu_window_log(next.title+" sprites"+sample);
     return true;
@@ -4275,7 +4319,9 @@ bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& 
         const float x=float(text_x+icon_h+6);
         put(x,y,3,time);if(count)put(float(text_x+icon_h+2+count_x),y,3,extra);
         if(one_number){
-            for(int i=int(number.size())-3;i>0;i-=3)number.insert(size_t(i),thousands_fmt);
+            // French writes no separator; German, Spanish and Italian a full stop.
+            const int language=disc_words?int(api->memory[pal_language]):0;
+            if(language!=words::french)for(int i=int(number.size())-3;i>0;i-=3)number.insert(size_t(i),language?millions_fmt:thousands_fmt);
             put(x+float(right),y+line,4,number);
         }else put(x,y+line,3,number);
         put(x,y+2*line,3,date);
@@ -4316,7 +4362,7 @@ bool split_prompt(const std::string& raw,std::string& body,std::vector<PromptCho
     for(const char ch:raw){
         const unsigned char c=static_cast<unsigned char>(ch);
         if(c>=0x10&&c<=0x12){choices.push_back({c==0x10?editor_prompt_equip:c==0x11?editor_prompt_circle:editor_prompt_exit,{}});continue;}
-        if((c>=0x13&&c<32)||c>126)return false;
+        if((c>=0x13&&c<32)||(c>126&&!game_letter(c)))return false;
         if(choices.empty()){body+=ch;letters|=c>32;}
         else if(c>=32)choices.back().word+=ch;
     }
@@ -4461,6 +4507,60 @@ bool sync_shell_page(const openrac_play_status& st,View view,uint32_t source,uin
     if(take_port_rows(menu))next.port_rows=menu;
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
+// ---- The words of a PAL disc in another language ----
+// The game's own words come first: they are read from its text table once a
+// level is loaded. Native+'s translations (words.hpp) stand in for the rest.
+// Where the number of one of the game's values stands in a table (Camera's
+// Normal/Reversed and Slow/Medium/Fast), the table names it.
+struct WordValue{const char* english;uint32_t at;};
+constexpr WordValue camera_values[]={{"Normal",0x1ADE98},{"Reversed",0x1ADE9C},{"Slow",0x1ADEA0},{"Medium",0x1ADEA4},{"Fast",0x1ADEA8}};
+std::string game_word(int32_t id){
+    if(!original_text_lookup||id<=0||id>=0xFFFF)return {};
+    std::string word;
+    for(const unsigned char c:raw_game_text(uint32_t(original_text_lookup(id)),96)){
+        if(c<32)continue; // the button of a prompt, a colour
+        if(!game_letter(c)){odd_byte(c);return {};}
+        word+=char(c);
+    }
+    const auto edge=[](char c){return c==' '||c==':';};
+    while(!word.empty()&&edge(word.back()))word.pop_back();
+    word.erase(0,size_t(std::find_if_not(word.begin(),word.end(),edge)-word.begin()));
+    return std::any_of(word.begin(),word.end(),[](char c){return words::letter(static_cast<unsigned char>(c));})?word:std::string();
+}
+struct WordsKey{int language=0;bool game=false;uint32_t loads=0;};
+WordsKey words_key;
+// Returns whether the words changed.
+bool sync_words(){
+    WordsKey now;
+    now.language=pal_disc&&api->memory?api->memory[pal_language]:0;
+    if(now.language<words::french||now.language>words::italian)now={};
+    openrac_play_status st{};
+    if(now.language&&status_now(st)&&api->relocate_data){
+        // Read in the pause menu, and kept until another level is loaded.
+        now.game=st.phase==OPENRAC_PLAY_MENU||(words_key.game&&words_key.loads==st.loads);
+        now.loads=now.game?st.loads:0;
+    }
+    if(now.language==words_key.language&&now.game==words_key.game&&now.loads==words_key.loads)return false;
+    words_key=now;
+    if(!now.language){disc_words=nullptr;return true;}
+    auto next=words::translations(now.language);
+    unsigned read=0,asked=0;
+    if(now.game){
+        const auto take=[&](const char* english,int32_t id){
+            ++asked;
+            if(auto word=game_word(id);!word.empty()){++read;next[english]=std::move(word);}
+        };
+        for(const auto& e:words::table)if(e.text)take(e.english,e.text);
+        for(const auto& value:camera_values){
+            const auto at=api->relocate_data(value.at);
+            const auto id=guest_range(at,4)?read_word(at):0;
+            if(id>0&&id<0x2000)take(value.english,int32_t(id));
+        }
+    }
+    disc_words=std::make_shared<const words::Words>(std::move(next));
+    log(OPENRAC_LOG_INFO,"Native+ PAL language "+std::to_string(now.language)+": game words "+std::to_string(read)+"/"+std::to_string(asked));
+    return true;
+}
 void sync_options() {
     if(config_pending && ++config_age>90)config_pending=false;
     if(expanded_parent && ++parent_age>90)expanded_parent=false;
@@ -4483,8 +4583,8 @@ void sync_options() {
     ensure_custom_art();
     const auto source=read_word(state+0x14);
     const auto refuse=[](const std::string& msg){restore_options();options_log("fallback: "+msg);};
-    // PAL has five languages, one byte (0 = English). Native+ draws English.
-    if(pal_disc&&api->memory[pal_language]>1){refuse("PAL language "+std::to_string(api->memory[pal_language])+" is not English");return;}
+    // PAL has five languages, one byte (0 = English); sync_words has their words.
+    if(pal_disc&&api->memory[pal_language]>words::italian){refuse("PAL language "+std::to_string(api->memory[pal_language])+" is not known");return;}
     const auto gui_addr=relocate(0x001A8CFCu);
     const auto gui=read_word(gui_addr);
     if(!guest_range(gui_addr,4)||!guest_range(gui,0x3C108u)){refuse("GUI not ready");return;}
@@ -4591,33 +4691,44 @@ void show(const std::string& title, const std::string& foot1, const std::string&
     std::vector<openrac_ui_item> items; items.reserve(rows.size());
     // Kept until ui_set has copied them; a list never moves its elements.
     std::list<std::vector<const char*>> option_names;std::list<std::vector<std::string>> option_texts;
+    std::list<std::string> labels;
     for (auto& r : rows) {
-        openrac_ui_item item{}; item.kind=r.kind; item.label=r.label.c_str();
-        if(r.kind==OPENRAC_UI_CHOICE) { item.choices=r.action==Action::font?font_styles:r.action==Action::typeface?typefaces:r.action==Action::weapon_theme?weapon_theme_names:r.action==Action::pause_style?pause_styles:switches; item.choice_count=(r.action==Action::typeface||r.action==Action::pause_style)?3:r.action==Action::weapon_theme?uint32_t(theme_count):2; item.choice=r.choice;
+        labels.push_back(ui_text(r.label));
+        openrac_ui_item item{}; item.kind=r.kind; item.label=labels.back().c_str();
+        if(r.kind==OPENRAC_UI_CHOICE) {
+            option_names.emplace_back();auto& names=option_names.back();
+            option_texts.emplace_back();auto& kept=option_texts.back();
+            const auto offer=[&]{
+                for(const auto& n:kept)names.push_back(n.c_str());
+                item.choices=names.data();item.choice_count=uint32_t(names.size());item.choice=r.choice;
+            };
+            if(r.action==Action::mod_setting){
+                for(const auto& o:r.options)kept.push_back(ui_text(fit(o.second)));
+                offer();
+            }else if(r.action!=Action::custom_colour){
+                const char* const* const list=r.action==Action::font?font_styles:r.action==Action::typeface?typefaces:r.action==Action::weapon_theme?weapon_theme_names:r.action==Action::pause_style?pause_styles:switches;
+                const int count=(r.action==Action::typeface||r.action==Action::pause_style)?3:r.action==Action::weapon_theme?theme_count:2;
+                for(int i=0;i<count;++i)kept.push_back(ui_text(say(list[i])));
+                offer();
+            }
             if(r.action==Action::custom_colour){
                 // Steps of five; the current step shows the exact value.
                 static std::array<std::array<std::string,custom_choices>,3> text;static std::array<std::array<const char*,custom_choices>,3> list;
                 for(int i=0;i<custom_choices;++i){auto& t=text[r.arg][i];t=uint32_t(i)==r.choice?r.value:std::to_string(i*custom_step);list[r.arg][i]=t.c_str();}
-                item.choices=list[r.arg].data();item.choice_count=custom_choices;
-            }
-            if(r.action==Action::mod_setting){
-                option_names.emplace_back();auto& names=option_names.back();
-                option_texts.push_back({});auto& kept=option_texts.back();
-                for(const auto& o:r.options)kept.push_back(fit(o.second));
-                for(const auto& n:kept)names.push_back(n.c_str());
-                item.choices=names.data();item.choice_count=uint32_t(names.size());
+                item.choices=list[r.arg].data();item.choice_count=custom_choices;item.choice=r.choice;
             } }
         items.push_back(item);
     }
-    const std::string t=fit(title), f1=foot1.substr(0,47), f2=foot2.substr(0,47);
+    const std::string t=ui_text(fit(title)), f2=ui_text(foot2);
+    const std::string change=ui_text(OPENRAC_UI_CROSS " "+say("Change")),select=ui_text(OPENRAC_UI_CROSS " "+say("Select")),leave=ui_text(OPENRAC_UI_TRIANGLE " "+say("Back"));
     // The port's Camera wrapper supplies the native title and blanks its original
     // Toggle/Exit strings. Its mod page renderer draws SDK footer lines in the
     // game's font, with input glyphs translated by the active control scheme.
     const bool title_screen=api->play_status(&status)==OPENRAC_HOOK_OK && status.phase==OPENRAC_PLAY_FRONT_END;
     const bool native_requested=native_font_test && !title_screen;
     const char* footer[]={title_screen ? f2.c_str() : native_requested ?
-        ((view==View::preferences||view==View::appearance||first_setting_row()) ? OPENRAC_UI_CROSS " Change" : OPENRAC_UI_CROSS " Select") : " ",
-        OPENRAC_UI_TRIANGLE " Back"};
+        ((view==View::preferences||view==View::appearance||first_setting_row()) ? change.c_str() : select.c_str()) : " ",
+        leave.c_str()};
     openrac_ui_content content{}; content.size=sizeof content; content.title=t.c_str();
     content.items=items.data(); content.item_count=static_cast<uint32_t>(items.size());
     content.footer=footer; content.footer_count=native_requested?2u:1u;
@@ -4626,69 +4737,70 @@ void show(const std::string& title, const std::string& foot1, const std::string&
 }
 void render() {
     rows.clear();
+    const std::string select_change=OPENRAC_UI_CROSS " "+say("Change")+"   ",select_open=OPENRAC_UI_CROSS " "+say("Select")+"   ",leave=OPENRAC_UI_TRIANGLE " "+say("Back");
     if(view==View::hub) {
-        button("Installed mods",Action::browse);
-        button("Appearance",Action::appearance);
-        button("Native+ Options",Action::prefs);
-        button("Runtime information",Action::diagnostics);
-        button("Help",Action::help);
-        button(config_session?"Back to settings":direct_session?"Back to mods":"Back to Options",Action::back);
-        show("Native+", "Enhanced menu  |  "+std::to_string(entries.size())+" loaded mods", OPENRAC_UI_CROSS " Select   " OPENRAC_UI_TRIANGLE " Back"); return;
+        button(say("Installed mods"),Action::browse);
+        button(say("Appearance"),Action::appearance);
+        button(say("Native+ Options"),Action::prefs);
+        button(say("Runtime information"),Action::diagnostics);
+        button(say("Help"),Action::help);
+        button(say(config_session?"Back to settings":direct_session?"Back to mods":"Back to Options"),Action::back);
+        show("Native+", say("Enhanced menu")+"  |  "+std::to_string(entries.size())+" "+say("loaded mods"), select_open+leave); return;
     }
     if(view==View::appearance) {
         read_weapon_style();
-        choice("Pause menu theme",Action::pause_style,false); rows.back().choice=static_cast<unsigned>(pause_theme);
-        choice("Menu colourway",Action::weapon_theme,false); rows.back().choice=static_cast<uint32_t>(weapon_theme_index);
+        choice(say("Pause menu theme"),Action::pause_style,false); rows.back().choice=static_cast<unsigned>(pause_theme);
+        choice(say("Menu colourway"),Action::weapon_theme,false); rows.back().choice=static_cast<uint32_t>(weapon_theme_index);
         if(weapon_theme_index==custom_theme)for(int i=0;i<3;++i){
             constexpr const char* names[]={"Red","Green","Blue"};
             const int value=custom_channel(custom_rgb,i);
-            choice(names[i],Action::custom_colour,false);
+            choice(say(names[i]),Action::custom_colour,false);
             rows.back().arg=i;rows.back().choice=uint32_t((value+custom_step/2)/custom_step);rows.back().value=std::to_string(value);
         }
-        choice("Font style",Action::font,native_font_test);
-        choice("Overlay typeface",Action::typeface,false); rows.back().choice=static_cast<uint32_t>(overlay_typeface);
-        button(appearance_from_prefs?"Back to settings":"Back to Native+",Action::back);
-        show("Appearance","Visual settings for Native+",OPENRAC_UI_CROSS " Change   " OPENRAC_UI_TRIANGLE " Back");return;
+        choice(say("Font style"),Action::font,native_font_test);
+        choice(say("Overlay typeface"),Action::typeface,false); rows.back().choice=static_cast<uint32_t>(overlay_typeface);
+        button(say(appearance_from_prefs?"Back to settings":"Back to Native+"),Action::back);
+        show(say("Appearance"),say("Visual settings for Native+"),select_change+leave);return;
     }
     if(view==View::diagnostics) {
         openrac_play_status status{};const bool known=status_now(status);
         line(std::string("Native+ ")+version);
-        line("SDK interface: "+std::to_string(api->api_minor));
-        line("Loaded mods: "+std::to_string(entries.size()));
-        line(known?"Current level: "+std::to_string(status.level):"Current level: unknown");
-        line(std::string("Font preference: ")+(native_font_test?"Native":typefaces[overlay_typeface]));
-        line(std::string("Custom renderer: ")+(overlay_registered?"Available":"Unavailable"));
-        line("Hub shares a single SDK page");
-        button("Back to Native+",Action::back);
-        show("Runtime information","Read-only session information",OPENRAC_UI_TRIANGLE " Back");return;
+        line(say("SDK interface")+": "+std::to_string(api->api_minor));
+        line(say("Loaded mods")+": "+std::to_string(entries.size()));
+        line(say("Current level")+": "+(known?std::to_string(status.level):say("unknown")));
+        line(say("Font preference")+": "+say(native_font_test?"Native":typefaces[overlay_typeface]));
+        line(say("Custom renderer")+": "+say(overlay_registered?"Available":"Unavailable"));
+        line(say("Hub shares a single SDK page"));
+        button(say("Back to Native+"),Action::back);
+        show(say("Runtime information"),say("Read-only session information"),leave);return;
     }
     if(view==View::help) {
-        line("Up / Down: move selection");
-        line("Select: open or change a setting");
-        line("Back: return to the previous page");
-        line(port_menus::has_settings(api)?"Left / Right: change a mod's setting":"Other mod settings are read-only");
-        line("Exit hub to return to game Options");
-        button("Back to Native+",Action::back);
-        show("Help","Enhanced menu controls",OPENRAC_UI_TRIANGLE " Back");return;
+        line(say("Up / Down: move selection"));
+        line(say("Select: open or change a setting"));
+        line(say("Back: return to the previous page"));
+        line(say(port_menus::has_settings(api)?"Left / Right: change a mod's setting":"Other mod settings are read-only"));
+        line(say("Exit hub to return to game Options"));
+        button(say("Back to Native+"),Action::back);
+        show(say("Help"),say("Enhanced menu controls"),leave);return;
     }
     if(view==View::preferences) {
-        choice("Alphabetical list",Action::sort,alphabetical);
-        choice("Mark default values",Action::defaults,mark_defaults);
-        choice("Enable Native+ overlay",Action::renderer,custom_renderer);
-        choice("Replace native pause panels",Action::transparency,transparency_test);
-        button("Appearance",Action::appearance);
-        button("Reset browser preferences",Action::reset);
-        if(config_session&&!prefs_from_hub)button("Native+ hub",Action::hub);
-        button(config_session&&!prefs_from_hub?"Back to Options":prefs_from_hub?"Back to Native+":"Back to mods",Action::back);
-        show("Native+ Options","Changes apply to Native+ only",OPENRAC_UI_CROSS " Change   " OPENRAC_UI_TRIANGLE " Back"); return;
+        choice(say("Alphabetical list"),Action::sort,alphabetical);
+        choice(say("Mark default values"),Action::defaults,mark_defaults);
+        choice(say("Enable Native+ overlay"),Action::renderer,custom_renderer);
+        choice(say("Replace native pause panels"),Action::transparency,transparency_test);
+        button(say("Appearance"),Action::appearance);
+        button(say("Reset browser preferences"),Action::reset);
+        if(config_session&&!prefs_from_hub)button(say("Native+ hub"),Action::hub);
+        button(say(config_session&&!prefs_from_hub?"Back to Options":prefs_from_hub?"Back to Native+":"Back to mods"),Action::back);
+        show(say("Native+ Options"),say("Changes apply to Native+ only"),select_change+leave); return;
     }
     if(view==View::detail) {
         auto it=std::find_if(entries.begin(),entries.end(),[](const Entry& e){return e.id==selected_id;});
         if(it==entries.end()) { view=View::list; render(); return; }
         int total=pages(it->count); detail_page=std::clamp(detail_page,0,total-1);
         const size_t version_row=rows.size();
-        line("Version: "+it->version);
-        if(it->count==0) line("No declared settings");
+        line(say("Version")+": "+it->version);
+        if(it->count==0) line(say("No declared settings"));
         bool editable=false,restart=false;
         for(int n=detail_page*chunk;n<std::min(it->count,(detail_page+1)*chunk);++n) {
             const auto s=read_setting(*it,n);
@@ -4700,6 +4812,7 @@ void render() {
             if(s.editable){
                 editable=true;restart|=!s.live;
                 auto options=port_menus::options(s,value);
+                if(s.type==port_menus::Type::boolean)for(auto& o:options.list)o.second=say(o.second);
                 choice(name,Action::mod_setting,false);
                 auto& row=rows.back();row.arg=n;row.choice=options.now;row.options=std::move(options.list);
                 row.value=row.options[row.choice].second;row.full_label=name;
@@ -4708,20 +4821,20 @@ void render() {
             line(setting_line(name,shown));
             rows.back().value=shown; rows.back().full_label=name;
         }
-        if(restart)rows[version_row].label=fit("Version: "+it->version+"  (changes need a restart)");
-        pagination(detail_page,total); button("Back to mods",Action::back);
-        const std::string state=!setting_refused.empty()?setting_refused+" was not changed":!editable?"Settings read-only":restart?"Changes need a restart":"Changes apply at once";
-        std::string foot=mark_defaults?"* = default   " OPENRAC_UI_TRIANGLE " Back":OPENRAC_UI_TRIANGLE " Back";
-        if(editable)foot=OPENRAC_UI_CROSS " Change   "+foot;
+        if(restart)rows[version_row].label=fit(say("Version")+": "+it->version+"  "+say("(changes need a restart)"),disc_words?47:40);
+        pagination(detail_page,total); button(say("Back to mods"),Action::back);
+        const std::string state=!setting_refused.empty()?setting_refused+" "+say("was not changed"):say(!editable?"Settings read-only":restart?"Changes need a restart":"Changes apply at once");
+        std::string foot=mark_defaults?"* = "+say("default")+"   "+leave:leave;
+        if(editable)foot=select_change+foot;
         show(it->name,state+"  "+std::to_string(detail_page+1)+"/"+std::to_string(total),foot); return;
     }
     int total=pages(static_cast<int>(entries.size())); list_page=std::clamp(list_page,0,total-1);
-    if(entries.empty()) line("No other mods loaded");
+    if(entries.empty()) line(say("No other mods loaded"));
     for(int n=list_page*chunk;n<std::min(static_cast<int>(entries.size()),(list_page+1)*chunk);++n) button(entries[n].name,Action::mod,n);
-    pagination(list_page,total); if(!separate_session)button("Native+ Options",Action::prefs);
-    if(direct_session&&!hub_session&&!separate_session)button("Native+ hub",Action::hub);
-    if(hub_session)button("Back to Native+",Action::back);
-    show("Mods",std::to_string(entries.size())+" loaded mods  |  Page "+std::to_string(list_page+1)+"/"+std::to_string(total),OPENRAC_UI_CROSS " Select   " OPENRAC_UI_TRIANGLE " Back");
+    pagination(list_page,total); if(!separate_session)button(say("Native+ Options"),Action::prefs);
+    if(direct_session&&!hub_session&&!separate_session)button(say("Native+ hub"),Action::hub);
+    if(hub_session)button(say("Back to Native+"),Action::back);
+    show(say("Mods"),std::to_string(entries.size())+" "+say("loaded mods")+"  |  "+say("Page")+" "+std::to_string(list_page+1)+"/"+std::to_string(total),select_open+leave);
 }
 // A mod's page starts on its first setting that can be changed.
 int first_setting_row(){
@@ -4758,7 +4871,7 @@ void event(void*, int p, const openrac_ui_event* e) {
         config_session=wants_config&&direct_session&&status.level>=0&&status.level==options_level&&status.loads==options_loads;
         separate_session=(from_expanded||config_session)&&direct_session;
         if(config_session){view=View::preferences;log(OPENRAC_LOG_INFO,"Native+ virtual Options: opened configuration");}
-        refresh(); render(); api->ui_cursor(self,page,0); return; }
+        sync_words(); refresh(); render(); api->ui_cursor(self,page,0); return; }
     if(e->kind==OPENRAC_UI_BACK) { back(); return; }
     if(e->kind==OPENRAC_UI_ANSWER && e->tag==reset_tag) {
         asking=false; if(e->value!=1) return;
@@ -4822,7 +4935,7 @@ void event(void*, int p, const openrac_ui_event* e) {
         render();api->ui_cursor(self,page,(view==View::diagnostics||view==View::help)?static_cast<int>(rows.size())-1:0);break;
     case Action::prev: case Action::next: {int d=r.action==Action::prev?-1:1; if(view==View::detail) detail_page+=d; else list_page+=d; setting_refused.clear(); refresh(); render(); api->ui_cursor(self,page,view==View::detail?first_setting_row():0); break;}
     case Action::back: back(); break;
-    case Action::reset: asking=api->ui_confirm(self,page,"Reset mod browser and font preferences?",reset_tag)==OPENRAC_HOOK_OK; break;
+    case Action::reset: asking=api->ui_confirm(self,page,ui_text(say("Reset mod browser and font preferences?")).c_str(),reset_tag)==OPENRAC_HOOK_OK; break;
     default: break;
     }
 }
@@ -5099,6 +5212,8 @@ struct Paint {
     bool transparent=false;
     float aspect=16.f/9.f;
     const npfonts::Atlas* atlas=nullptr;
+    const words::Words* disc_words=nullptr;
+    std::string say(const std::string& english) const {return words::say(disc_words,english);}
     int font_image=-1;
     std::string select_label=OPENRAC_UI_CROSS, back_label=OPENRAC_UI_TRIANGLE;
     static std::string input_label(uint32_t button,const char* token) {
@@ -5108,8 +5223,9 @@ struct Paint {
         buf[sizeof buf-1]=0;
         // Keep genuine PlayStation icons; keyboard and lettered pads use the atlas.
         if(scheme!=OPENRAC_BUTTONS_KEYS&&scheme!=OPENRAC_BUTTONS_LETTERS)return token;
-        std::string label(buf);
-        if(label.empty()||std::any_of(label.begin(),label.end(),[](unsigned char c){return c<32||c>126;}))return token;
+        bool complete=false;
+        std::string label=words::from_utf8(buf,&complete);
+        if(!complete||label.empty()||std::any_of(label.begin(),label.end(),[](unsigned char c){return c<32||c==127;}))return token;
         if(label.front()!='['||label.back()!=']')label="["+label+"]";
         // One spelling on every page, short enough for the footers.
         std::string key;for(char ch:label)if(ch!=' ')key+=ch>='a'&&ch<='z'?char(ch-'a'+'A'):ch;
@@ -5181,13 +5297,13 @@ struct Paint {
     bool custom_font() const {return atlas&&atlas->glyphs&&font_image>0&&o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad;}
     float glyph_scale(float h) const {return h/static_cast<float>(atlas->line);}
     float xscale(float h) const {return glyph_scale(h)*512.f/(448.f*aspect);}
-    const npfonts::Glyph& glyph(unsigned char c) const {return atlas->glyphs[(c>=32&&c<=126?c:'?')-32];}
+    const npfonts::Glyph& glyph(unsigned char c) const {return atlas->glyphs[words::accented(c)?95+c-words::first_letter:(c>=32&&c<=126?c:'?')-32];}
     bool control(unsigned char c) const {return c>0&&c<32;}
     float advance(unsigned char c,float h) const {if(control(c)){char t[]={static_cast<char>(c),0};return o->text_width(o->context,h,t);}return glyph(c).advance*xscale(h);}
-    float width(const std::string& s,float h) const {if(!custom_font())return o->text_width(o->context,h,s.c_str());float w=0;for(unsigned char c:expand_buttons(s))w+=advance(c,h);return w;}
+    float width(const std::string& s,float h) const {if(!custom_font())return o->text_width(o->context,h,words::to_utf8(s).c_str());float w=0;for(unsigned char c:expand_buttons(s))w+=advance(c,h);return w;}
     void draw_string(float x,float y,float h,uint32_t c,const std::string& s,float icon_y=-1.f) const {
         c=menu_colour(c,theme);
-        if(!custom_font()){o->text(o->context,x,y,h,c,s.c_str());return;}
+        if(!custom_font()){o->text(o->context,x,y,h,c,words::to_utf8(s).c_str());return;}
         const float sx=xscale(h),sy=glyph_scale(h);
         for(unsigned char ch:expand_buttons(s)){
             if(control(ch)){char t[]={static_cast<char>(ch),0};o->text(o->context,x,icon_y>=0.f?icon_y:y,h,c,t);}
@@ -5201,10 +5317,28 @@ struct Paint {
             }}x+=advance(ch,h);
         }
     }
+    // Another language's words can be longer than the English a place was made
+    // for: they get smaller, down to `least` of the size.
+    float fitted(const std::string& s,float h,float room,float least=.6f) const {
+        if(!disc_words||room<=0)return h;
+        const float w=width(s,h);
+        return w>room?h*std::max(least,room/w):h;
+    }
     void text(float x,float y,float h,uint32_t c,std::string s,float max=0,bool right=false) const {
+        if(const float size=fitted(s,h,max,.72f);size<h){y+=(h-size)*.5f;h=size;}
         if(max>0 && width(s,h)>max) {while(s.size()>1&&width(s+"...",h)>max)s.pop_back();s+="...";}
         if(right)x-=width(s,h);
         draw_string(x,y,h,c,s);
+    }
+    // Whole words on lines `pitch` apart, until `bottom`.
+    void wrapped(float x,float y,float h,uint32_t c,std::string rest,float room,float pitch,float bottom) const {
+        while(!rest.empty()&&y<bottom){
+            size_t k=rest.size();while(k>1&&width(rest.substr(0,k),h)>room)--k;
+            if(k<rest.size()){const auto space=rest.rfind(' ',k);if(space!=std::string::npos&&space>0)k=space;}
+            text(x,y,h,c,rest.substr(0,k),room);rest.erase(0,k);
+            while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);
+            y+=pitch;
+        }
     }
     void center(float x,float y,float h,uint32_t c,const std::string& s) const {text(x-width(s,h)/2,y,h,c,s);}
     // Centre actual glyph extents, not the atlas line box (which contains
@@ -5215,22 +5349,25 @@ struct Paint {
         int top=atlas->line,bottom=0;bool any=false;
         for(unsigned char ch:expand_buttons(s)){
             if(control(ch))continue;
-            const auto& g=glyph(ch);
+            // An accent does not move its line.
+            const auto& g=glyph(words::accented(ch)?static_cast<unsigned char>(words::base_letter(ch)):ch);
             if(g.w&&g.h){top=std::min(top,g.top);bottom=std::max(bottom,g.top+g.h);any=true;}
         }
         return any?(top+bottom)*.5f*glyph_scale(h):h*.5f;
     }
-    void equipment_center(float x,float cy,float h,uint32_t c,const std::string& s) const {
+    void equipment_center(float x,float cy,float h,uint32_t c,const std::string& s,float room=0) const {
+        h=fitted(s,h,room);
         draw_string(x-width(s,h)*.5f,cy-ink_midpoint(s,h),h,c,s,cy-h*.5f);
     }
-    void equipment_right(float x,float cy,float h,uint32_t c,const std::string& s) const {
+    void equipment_right(float x,float cy,float h,uint32_t c,const std::string& s,float room=0) const {
+        h=fitted(s,h,room);
         draw_string(x-width(s,h),cy-ink_midpoint(s,h),h,c,s,cy-h*.5f);
     }
     // ---- The game's own text bytes (Items description) ----
     float game_char_width(unsigned char c,float h) const {
-        if(c<32||c>126)return 0.f;
+        if(!game_letter(c))return 0.f;
         if(custom_font())return glyph(c).advance*xscale(h);
-        const char t[]={static_cast<char>(c),0};return o->text_width(o->context,h,t);
+        return o->text_width(o->context,h,words::to_utf8(std::string(1,char(c))).c_str());
     }
     float game_line_width(const std::string& s,float h) const {float w=0;for(unsigned char c:s)w+=game_char_width(c,h);return w;}
     // Word wrap: spaces and 0x01 break; colour codes have no width and stay
@@ -5258,7 +5395,7 @@ struct Paint {
     void game_line(float x,float y,float h,const std::array<uint32_t,8>& colours,uint32_t base,int& colour,const std::string& s,float top,float bottom) const {
         for(unsigned char c:s){
             if(c>=8&&c<16){colour=c-8;continue;}
-            if(c<32||c>126)continue;
+            if(!game_letter(c))continue;
             const uint32_t rgba=colour==0||!colours[colour]?base:colours[colour];
             if(custom_font()){
                 const auto& g=glyph(c);
@@ -5274,7 +5411,7 @@ struct Paint {
                         o->image_quad(o->context,font_image,xy,uv,rgba);
                     }
                 }
-            }else if(y>=top&&y+h<=bottom){const char t[]={static_cast<char>(c),0};o->text(o->context,x,y,h,rgba,t);}
+            }else if(y>=top&&y+h<=bottom)o->text(o->context,x,y,h,rgba,words::to_utf8(std::string(1,char(c))).c_str());
             x+=game_char_width(c,h);
         }
     }
@@ -5312,20 +5449,24 @@ struct Paint {
     // vertical position as the selected name changes (e.g. Dynamo vs
     // Tractor Beam). Centre the cap body, reserving a little descender room.
     // Unlike per-string bounds, this never raises a name containing g/y/p.
-    void equipment_label(float x,float cy,float h,uint32_t c,const std::string& s) const {
+    void equipment_label(float x,float cy,float h,uint32_t c,const std::string& s,float room=0) const {
+        h=fitted(s,h,room);
         if(!custom_font()){equipment_center(x,cy,h,c,s);return;}
         const float baseline_center=cy-h*.035f;
         draw_string(x-width(s,h)*.5f,baseline_center-ink_midpoint("H",h),h,c,s,cy-h*.5f);
     }
     void gadget_prompt(float x,float cy,float maxw,uint32_t color,bool exit,const std::string& custom={},bool circle=false) const {
-        const std::string word=!custom.empty()?custom:exit?"Exit":"Equip";
+        const std::string word=say(!custom.empty()?custom:exit?"Exit":"Equip");
         const auto binding=circle?input_label(OPENRAC_PAD_CIRCLE,OPENRAC_UI_CIRCLE):input_label(exit?OPENRAC_PAD_TRIANGLE:OPENRAC_PAD_CROSS,exit?OPENRAC_UI_TRIANGLE:OPENRAC_UI_CROSS);
-        const float action_height=18.f;
-        const float action_width=width(word,action_height);
         const float gap=2.f;
+        float action_height=18.f,key_height=15.f;
+        // A longer word than the English takes the button down with it.
+        if(const float whole=width(binding,key_height)+gap+width(word,action_height),room=maxw-gap-4.f;disc_words&&whole>room){
+            const float k=std::max(.5f,room/whole);action_height*=k;key_height*=k;
+        }
+        const float action_width=width(word,action_height);
         const float available=maxw-action_width-gap-3.f;
         if(available<=0)return;
-        float key_height=15.f;
         const float key_width=width(binding,key_height);
         if(key_width>available)key_height*=available/key_width;
         for(int i=0;i<8&&width(binding,key_height)>available;++i)key_height*=.95f;
@@ -5341,7 +5482,7 @@ struct Paint {
         // symbol tokens remain SDK icons, not approximated by ASCII letters.
         const bool back=token[0]==OPENRAC_UI_TRIANGLE[0];
         const std::string binding=input_label(back?OPENRAC_PAD_TRIANGLE:OPENRAC_PAD_CROSS,token);
-        const std::string line=binding+" "+word;
+        const std::string line=binding+" "+say(word);
         // Measure the very same literal string that will be rendered. Reserve
         // a small margin for atlas bearings/filter padding. Fit even unusual
         // remapped keys without truncation or overflowing the native border.
@@ -5398,13 +5539,13 @@ void draw_port_rows(const Paint& p,const Snapshot& s,float across){
     // OpenRAC gives places on the picture; this page is drawn through pal_down.
     if(pal_disc)for(auto& row:menu.rows){row.y=(row.y-pal_offset)/pal_scale;row.h/=pal_scale;}
     constexpr uint32_t white=0xE3F5FFFF,pale=0xA8CEDFFF,grey=0x8A8A8AFF;
-    // The atlas has ASCII only; OpenRAC's own font has the rest.
+    // OpenRAC's own font has the letters that ours has not.
     const auto print=[&](float x,float cy,float h,float room,uint32_t ink,const std::string& text,bool right){
-        const bool plain=std::all_of(text.begin(),text.end(),[](unsigned char c){return c<128;});
-        const auto wide=[&]{return plain?p.width(text,h):p.o->text_width(p.o->context,h,text.c_str());};
+        bool plain=false;const std::string ours=words::from_utf8(text,&plain);
+        const auto wide=[&]{return plain?p.width(ours,h):p.o->text_width(p.o->context,h,text.c_str());};
         if(const float w=wide();w>room&&w>0)h*=room/w;
         const float left=right?x-wide():x-wide()*.5f;
-        if(plain)p.equipment_label(left+wide()*.5f,cy,h,ink,text);
+        if(plain)p.equipment_label(left+wide()*.5f,cy,h,ink,ours);
         else p.o->text(p.o->context,left,cy-h*.5f,h,menu_colour(ink,p.theme),text.c_str());
     };
     if(s.port_rows==port_menus::save_marks){
@@ -5443,7 +5584,7 @@ void draw(void*,const openrac_overlay* o) {
     if(pal_height(s.view,s.native_layout,s.proto)){
         pal_page=pal_page_overlay(o);o=&pal_page;
     }
-    Paint p{o}; p.transparent=s.transparent&&!s.asking; constexpr uint32_t white=0xE3F5FFFF, pale=0xA8CEDFFF, dim=0x83B1C8FF;
+    Paint p{o}; p.disc_words=s.words.get(); p.transparent=s.transparent&&!s.asking; constexpr uint32_t white=0xE3F5FFFF, pale=0xA8CEDFFF, dim=0x83B1C8FF;
     // Native UI is centred on its 4:3 canvas. Overlay coordinates are 512x448
     // over the full picture. Infer the aspect correction from the SDK font metric
     // (6x8 glyph cell, width = height * 6/8 * 512/448 / aspect).
@@ -5552,10 +5693,10 @@ void draw(void*,const openrac_overlay* o) {
                 o->image_quad(o->context,hd_weapon_images[i],q,uv,hd_weapon_tints[i]);
             }
         }
-        p.equipment_label(nx(157+shift-(s.page_line.empty()?0:page_line_room)),35.5f,20,white,s.title);
+        p.equipment_label(nx(157+shift-(s.page_line.empty()?0:page_line_room)),35.5f,20,white,s.title,(s.page_line.empty()?145.f:92.f)*native_scale);
         page_line(nx(157+shift+page_line_offset),35.5f,page_line_width*native_scale);
-        if(!s.hint.empty())p.equipment_center(nx(334),358.f,20,white,s.hint);
-        if(!s.version.empty())p.equipment_label(nx(296),395.f,20,white,s.version);
+        if(!s.hint.empty())p.equipment_center(nx(334),358.f,20,white,s.hint,170*native_scale);
+        if(!s.version.empty())p.equipment_label(nx(296),395.f,20,white,s.version,134*native_scale);
         if(weapon_exit_replaced&&equipment_page_current(weapons.source))p.equipment_prompt(nx(394),398.5f,18,52*native_scale,white,OPENRAC_UI_TRIANGLE,"Exit");
         return;
     }
@@ -5642,13 +5783,16 @@ void draw(void*,const openrac_overlay* o) {
         }
         if(editor){
             for(const auto& t:s.editor_texts){
+                // The prompts at the right edge have less room than the English needs.
+                const float prompt_room=(s.words&&t.x>390.f?std::min(t.maxw,58.f):t.maxw)*native_scale;
                 uint32_t ink=(t.ink&0xFF)==1?((weapon_palettes[s.weapon_theme].light<<8)|255u):(t.ink&0xFF)==2?0x8A8A8AFFu:white;
                 if(t.ink>>8)ink=(ink&~0xFFu)|(uint32_t(t.ink>>8)&0xFFu);
-                if(t.kind==editor_prompt_circle)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,ink,false,t.text,true);
-                else if(t.kind==editor_prompt_equip||t.kind==editor_prompt_exit)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,ink,t.kind==editor_prompt_exit,(bar_view(s.view)||(specials_view(s.view)&&t.kind==editor_prompt_equip))?t.text:std::string());
-                else if(t.kind==3)p.equipment_label(nx(t.x)+p.width(t.text,t.size)*.5f,t.y,t.size,ink,t.text);
-                else if(t.kind==4)p.equipment_label(nx(t.x)-p.width(t.text,t.size)*.5f,t.y,t.size,ink,t.text);
-                else p.equipment_label(nx(t.x),t.y,t.size,ink,t.text);
+                if(t.kind==editor_prompt_circle)p.gadget_prompt(nx(t.x),t.y,prompt_room,ink,false,t.text,true);
+                else if(t.kind==editor_prompt_equip||t.kind==editor_prompt_exit)p.gadget_prompt(nx(t.x),t.y,prompt_room,ink,t.kind==editor_prompt_exit,(bar_view(s.view)||(specials_view(s.view)&&t.kind==editor_prompt_equip))?t.text:std::string());
+                else{
+                    const float size=p.fitted(t.text,t.size,t.maxw*native_scale),half=p.width(t.text,size)*.5f;
+                    p.equipment_label(nx(t.x)+(t.kind==3?half:t.kind==4?-half:0.f),t.y,size,ink,t.text);
+                }
             }
             page_line(nx(quick_title_x+page_line_offset),quick_title_y,page_line_width*native_scale);
             if(bar_view(s.view)&&equipment_page_current(s.equipment_source))draw_port_rows(p,s,.75f*native_scale);
@@ -5699,21 +5843,22 @@ void draw(void*,const openrac_overlay* o) {
                     if(r.y+list.size<list.top||r.y-list.size>list.bottom)continue;
                     const uint32_t ink=r.state==1?chosen:r.state==2?0x707070FFu:r.state==3?((palette.light<<8)|0x80u):normal;
                     int colour=0;
-                    const float w=p.game_line_width(r.text,list.size);
-                    p.game_line(nx(list.x)-w*.5f,r.y-list.size*.5f,list.size,plain,ink,colour,r.text,list.top,list.bottom);
+                    float size=list.size,w=p.game_line_width(r.text,size);
+                    if(const float room=146*native_scale;s.words&&w>room){const float k=std::max(.6f,room/w);size*=k;w*=k;}
+                    p.game_line(nx(list.x)-w*.5f,r.y-size*.5f,size,plain,ink,colour,r.text,list.top,list.bottom);
                 }
             }
             return;
         }
-        p.equipment_label(nx(136),35.5f,20,white,s.title);
+        p.equipment_label(nx(136),35.5f,20,white,s.title,100*native_scale);
         for(const auto& row:s.rows){
             constexpr float ys[]={78.f,222.5f,321.f};
-            if(row.arg>=0&&row.arg<3)p.equipment_center(nx(164),ys[row.arg],20,white,row.label);
+            if(row.arg>=0&&row.arg<3)p.equipment_center(nx(164),ys[row.arg],20,white,row.label,142*native_scale);
         }
         openrac_play_status equipment_status{};
         if(equipment_page_current(gadgets.source)&&status_now(equipment_status)&&gadget_identity(gadgets,equipment_status)){
             if(gadget_name_original&&blank_text&&read_word(gadgets.object+0x250)==blank_text){
-                p.equipment_label(nx(330),259.5f,20,white,gadget_name_rendered);
+                p.equipment_label(nx(330),259.5f,20,white,gadget_name_rendered,165*native_scale);
                 // Native DrawItemGrid updates the pointer on every selection
                 // draw. Keep the capture for repeated presentation frames;
                 // restore the original on page exit, disable or unload.
@@ -5734,7 +5879,7 @@ void draw(void*,const openrac_overlay* o) {
                 const float y=proto_top+proto_step*i;
                 const bool selected=int(i)==s.cursor;
                 p.proto_row(px(proto_left),y,pw(proto_width),proto_height,selected,i+1<s.rows.size()?proto_step-proto_height:0);
-                p.equipment_label(256,y+proto_height*.44f,16,selected?0x143849FF:s.rows[i].kind==OPENRAC_UI_TEXT?dim:white,s.rows[i].label);
+                p.equipment_label(256,y+proto_height*.44f,16,selected?0x143849FF:s.rows[i].kind==OPENRAC_UI_TEXT?dim:white,s.rows[i].label,pw(proto_width-28));
             }
             return;
         }
@@ -5749,15 +5894,15 @@ void draw(void*,const openrac_overlay* o) {
                     constexpr float uv[]={0,0,1,0,0,1,1,1};
                     o->image_quad(o->context,id,xy,uv,0xFFFFFFFFu);
                 }else p.panel(x,y,w,native_height,selected);
-                p.equipment_label(x+w/2,y+native_height*.5f,17,s.rows[i].kind==OPENRAC_UI_TEXT?dim:white,s.rows[i].label);
+                p.equipment_label(x+w/2,y+native_height*.5f,17,s.rows[i].kind==OPENRAC_UI_TEXT?dim:white,s.rows[i].label,w-pw(28));
             }
             return;
         }
-        p.default_banner(px(151.4f),18,px(360.6f),63,"Paused");
+        p.default_banner(px(151.4f),18,px(360.6f),63,p.say("Paused"));
         for(size_t i=0;i<s.rows.size();++i){
             const bool chosen=int(i)==s.cursor;const float y=root_top+root_step*i;
             p.default_row(px(root_left),y,pw(root_width),root_height,chosen);
-            p.equipment_label(256,y+root_height*.5f,17,s.rows[i].kind==OPENRAC_UI_TEXT?dim:chosen?white:pale,s.rows[i].label);
+            p.equipment_label(256,y+root_height*.5f,17,s.rows[i].kind==OPENRAC_UI_TEXT?dim:chosen?white:pale,s.rows[i].label,pw(root_width-28));
         }
         plus_footer(p,px(76),388,px(436),"Resume");
         return;
@@ -5767,7 +5912,7 @@ void draw(void*,const openrac_overlay* o) {
         // Native+ uses it for Help and Specials, over its own bottom bar.
         const auto& art=default_art[p.theme];
         const auto& palette=weapon_palettes[p.theme];
-        p.default_banner(px(151.4f),18,px(360.6f),63,s.title.empty()?"Options":s.title);
+        p.default_banner(px(151.4f),18,px(360.6f),63,p.say(s.title.empty()?"Options":s.title));
         p.default_panel(px(80.5f),70,pw(184.5f),312);
         p.default_panel(px(269),70,pw(155),312);
         const int n=static_cast<int>(s.rows.size());
@@ -5788,12 +5933,11 @@ void draw(void*,const openrac_overlay* o) {
                 const int icon=default_icons[size_t(native_menu::icon_for(s.rows[i].label))];
                 p.quad(icon,cx-iw*.5f,y+(h-ih)*.5f,cx+iw*.5f,y+(h+ih)*.5f,chosen?0xFFFFFFFFu:(palette.icon<<8)|0xFFu);
             }
-            p.equipment_label(px((default_row_left+default_row_split)*.5f),y+h*.5f,std::min(15.f,h*.62f),chosen?white:pale,s.rows[i].label);
+            p.equipment_label(px((default_row_left+default_row_split)*.5f),y+h*.5f,std::min(15.f,h*.62f),chosen?white:pale,p.say(s.rows[i].label),pw(default_row_split-default_row_left-14));
         }
         const auto& chosen=s.rows[std::clamp(s.cursor,0,n-1)];
         const float rx=px(281),rw=pw(131);
-        std::string rest=chosen.full_label;float y=90;
-        while(!rest.empty()&&y<330){size_t k=rest.size();while(k>1&&p.width(rest.substr(0,k),13)>rw)--k;if(k<rest.size()){auto space=rest.rfind(' ',k);if(space!=std::string::npos&&space>0)k=space;}p.text(rx,y,13,white,rest.substr(0,k),rw);rest.erase(0,k);while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);y+=17;}
+        p.wrapped(rx,90,13,white,p.say(chosen.full_label),rw,17,330);
         if(s.plus)plus_footer(p,px(80.5f),388,px(424),"Back");
         else p.gadget_prompt(px(384),362,pw(60),white,true);
         return;
@@ -5803,9 +5947,9 @@ void draw(void*,const openrac_overlay* o) {
         // scroll for its extra entry.
         const float lx=px(80.5f),lw=pw(184.5f),rx=px(269),rw=pw(155);
         const float row_x=px(default_row_left),row_w=pw(default_row_right-default_row_left);
-        p.default_banner(px(151.4f),18,px(360.6f),63,"Options");
+        p.default_banner(px(151.4f),18,px(360.6f),63,p.say("Options"));
         p.default_panel(lx,70,lw,312);p.default_panel(rx,70,rw,312);
-        p.text(lx+pw(20),89,10,pale,"GAME SETTINGS",lw-pw(40));
+        p.text(lx+pw(20),89,10,pale,p.say("GAME SETTINGS"),pw(static_cast<int>(s.rows.size())>11?105.f:144.5f));
         constexpr int visible_rows=11;
         const float step=263.f/visible_rows;
         const int first=std::clamp(s.cursor-visible_rows+1,0,std::max(0,static_cast<int>(s.rows.size())-visible_rows));
@@ -5813,16 +5957,14 @@ void draw(void*,const openrac_overlay* o) {
         for(int i=first;i<end;++i){
             const bool chosen=i==s.cursor;const float y=108+step*(i-first);
             p.default_row(row_x,y,row_w,step-2,chosen);
-            p.equipment_label(row_x+row_w*.5f,y+(step-2)*.5f,14,chosen?white:pale,s.rows[i].label);
+            p.equipment_label(row_x+row_w*.5f,y+(step-2)*.5f,14,chosen?white:pale,p.say(s.rows[i].label),row_w-pw(24));
         }
         if(static_cast<int>(s.rows.size())>visible_rows)p.text(lx+lw-pw(20),89,9,pale,std::to_string(first+1)+"-"+std::to_string(end)+" / "+std::to_string(s.rows.size()),pw(85),true);
         const auto& chosen=s.rows[std::clamp(s.cursor,0,static_cast<int>(s.rows.size())-1)];
         const float tx=rx+pw(16),tw=rw-pw(32);
-        p.text(tx,88,14,white,chosen.label,tw);
+        p.text(tx,88,14,white,p.say(chosen.label),tw);
         p.rect(tx,108,tw,1.2f,0x5894B4FF);
-        constexpr float body=13.f;
-        std::string rest=chosen.full_label;float y=120;
-        while(!rest.empty()&&y<300){size_t n=rest.size();while(n>1&&p.width(rest.substr(0,n),body)>tw)--n;if(n<rest.size()){auto space=rest.rfind(' ',n);if(space!=std::string::npos&&space>0)n=space;}p.text(tx,y,body,pale,rest.substr(0,n),tw);rest.erase(0,n);while(!rest.empty()&&rest.front()==' ')rest.erase(0,1);y+=17;}
+        p.wrapped(tx,120,13,pale,p.say(chosen.full_label),tw,17,300);
         plus_footer(p,px(80.5f),388,px(424),"Back");
         return;
     }
@@ -5841,16 +5983,21 @@ void draw(void*,const openrac_overlay* o) {
         // The frames of the Options page.
         p.default_banner(px(151.4f),36,px(360.6f),81,"Native+");
         p.default_panel(lx,88,lw,226);p.default_panel(rx,88,rw,226);
-        p.text(lx+pw(16),99,10,pale,"MENU",lw-pw(32));
+        p.text(lx+pw(16),99,10,pale,p.say("MENU"),lw-pw(32));
         for(size_t i=0;i<s.rows.size();++i) {
             const bool chosen=static_cast<int>(i)==s.cursor;const float y=121+29.f*i;
             p.default_row(lx+pw(8),y,lw-pw(16),25,chosen);
-            p.equipment_label(lx+lw*.5f,y+12.5f,14,chosen?white:pale,s.rows[i].label);
+            p.equipment_label(lx+lw*.5f,y+12.5f,14,chosen?white:pale,s.rows[i].label,lw-pw(36));
         }
         const int k=std::clamp(s.cursor,0,5);
         p.text(rx+pw(16),104,14,white,s.rows[k].label,rw-pw(32));
         p.rect(rx+pw(16),126,rw-pw(32),1.2f,0x5894B4FF);
-        for(int i=0;i<3;++i)p.text(rx+pw(16),138+18.f*i,12,pale,desc[k][i],rw-pw(32));
+        if(!s.words)for(int i=0;i<3;++i)p.text(rx+pw(16),138+18.f*i,12,pale,desc[k][i],rw-pw(32));
+        else{
+            std::string whole;
+            for(const char* part:desc[k])if(*part)whole+=(whole.empty()?"":" ")+std::string(part);
+            p.wrapped(rx+pw(16),138,12,pale,p.say(whole),rw-pw(32),18,300);
+        }
         p.default_panel(px(88),324,pw(336),42);
         p.gadget_prompt(px(160),345,pw(110),white,false,"Select");
         p.gadget_prompt(px(352),345,pw(110),white,true,"Back");
@@ -5861,30 +6008,28 @@ void draw(void*,const openrac_overlay* o) {
         float l=103.7f,r=407.f;
         if(s.view==View::sound){l=101.f;r=409.6f;}
         else if(s.view==View::controls){l=139.5f;r=371.f;}
-        else if(s.view==View::toggles){if(s.title=="HelpDesk"){l=167.7f;r=343.f;}else{l=153.6f;r=357.f;}}
+        else if(s.view==View::toggles){if(s.help_desk){l=167.7f;r=343.f;}else{l=153.6f;r=357.f;}}
         default_popup(p,px(l),96.8f,px(r),298.7f,px(255.4f),pw(1.f),s.title);
         const int n=static_cast<int>(s.rows.size());
-        const auto lower=[](std::string v){for(char& c:v)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return v;};
-        const auto upper=[](std::string v){for(char& c:v)if(c>='a'&&c<='z')c=char(c-'a'+'A');return v;};
         const float h=n>3?13.5f:15.f;
         for(int i=0;i<n;++i){
             const auto& row=s.rows[i];const bool chosen=i==s.cursor;const auto ink=chosen?white:pale;
             const float cy=default_submenu_row(s.view,n,i);
             if(s.view==View::sound&&i<2){
-                p.equipment_right(px(252),cy,h,ink,i?"Music volume:":"Sound effects volume:");
+                p.equipment_right(px(252),cy,h,ink,p.say(i?"Music volume":"Sound effects volume")+":",pw(252-l-10));
                 const float fraction=std::clamp(float(std::atof(row.value.c_str()))/100.f,0.f,1.f);
                 p.rect(px(262.4f),cy-8.5f,pw(112.6f),17,0x3A4A55C0);
                 p.rect(px(262.4f),cy-8.5f,pw(112.6f)*fraction,17,0x6FB0DAFF);
                 continue;
             }
-            std::string line=row.label+": "+row.value;
+            std::string line=p.say(row.label)+": "+row.value;
             if(s.view==View::camera){
-                if(i==0)line="Up/Down movement: "+std::string(row.value=="Inverted"?"Reversed":"Normal");
-                else if(i==1)line="Left/Right movement: "+std::string(row.value=="Inverted"?"Reversed":"Normal");
-                else{static const char* const speeds[]={"Slow","Medium","Fast"};const int k=std::clamp(row.value.empty()?1:row.value[0]-'1',0,2);line=std::string("Change camera rotation speed: ")+speeds[k];}
-            }else if(s.view==View::sound)line="Toggle stereo/mono: "+upper(row.value);
-            else if(s.view==View::controls||s.view==View::toggles)line=row.label+": "+lower(row.value);
-            p.equipment_center(256,cy,h,ink,line);
+                static const char* const speeds[]={"Slow","Medium","Fast"};
+                line=i==0?"Up/Down movement":i==1?"Left/Right movement":"Change camera rotation speed";
+                line=p.say(line)+": "+p.say(i<2?(row.value=="Inverted"?"Reversed":"Normal"):speeds[std::clamp(row.value.empty()?1:row.value[0]-'1',0,2)]);
+            }else if(s.view==View::sound)line=p.say("Toggle stereo/mono")+": "+words::upper(p.say(row.value));
+            else line=p.say(row.label)+": "+words::lower(p.say(row.value));
+            p.equipment_center(256,cy,h,ink,line,pw(r-l-20));
         }
         p.gadget_prompt(256,341,pw(110),white,false,"Toggle");
         p.gadget_prompt(256,369,pw(110),white,true);
@@ -5892,17 +6037,18 @@ void draw(void*,const openrac_overlay* o) {
     }
     // The same pop-up as the Camera page, with pointed rows.
     constexpr float bodyX=88, bodyW=336;
-    default_popup(p,px(bodyX),96.8f,px(bodyX+bodyW),300.5f,256,pw(1.f),s.view==View::list?"Mods":s.title);
+    default_popup(p,px(bodyX),96.8f,px(bodyX+bodyW),300.5f,256,pw(1.f),s.view==View::list?p.say("Mods"):s.title);
     const float left=px(bodyX+10), right=px(bodyX+bodyW-10);
     const float inner=pw(bodyW-20);
     // One line over the rows, clear of the body's cut corners.
-    p.text(left+pw(8),112,12,white,s.view==View::list?"Installed mods":s.view==View::detail?"Mod settings":"",inner*.4f);
+    p.text(left+pw(8),112,12,white,p.say(s.view==View::list?"Installed mods":s.view==View::detail?"Mod settings":""),inner*.4f);
     const bool alone=s.view!=View::list&&s.view!=View::detail;
     p.text(alone?left+pw(8):right-pw(8),113,11,pale,s.hint,alone?inner-pw(16):inner*.55f,!alone);
     p.rect(left,132,inner,1.2f,0x5894B4FF);
     if(s.asking){
-        p.center(256,192,14,white,"Reset mod browser and font preferences?");
-        p.center(256,218,11,pale,OPENRAC_UI_CROSS " Yes   " OPENRAC_UI_TRIANGLE " No");
+        const std::string question=p.say("Reset mod browser and font preferences?");
+        p.center(256,192,p.fitted(question,14,inner-pw(20)),white,question);
+        p.center(256,218,11,pale,OPENRAC_UI_CROSS " "+p.say("Yes")+"   " OPENRAC_UI_TRIANGLE " "+p.say("No"));
     }else{
         const float step=std::min(24.f,146.f/std::max<size_t>(1,s.rows.size()));
         const float h=std::min(13.f,step-4.f);
@@ -5911,7 +6057,7 @@ void draw(void*,const openrac_overlay* o) {
             bool selected=static_cast<int>(i)==s.cursor&&r.kind!=OPENRAC_UI_TEXT;
             p.default_row(left,y,inner,step-2,selected);
             std::string val=r.value;
-            if(r.kind==OPENRAC_UI_CHOICE&&r.action!=Action::custom_colour&&r.action!=Action::mod_setting)val=r.action==Action::font?font_styles[r.choice!=0]:r.action==Action::typeface?typefaces[std::min(r.choice,2u)]:r.action==Action::weapon_theme?weapon_theme_names[std::min(r.choice,uint32_t(theme_count-1))]:r.action==Action::pause_style?pause_styles[std::min(r.choice,2u)]:switches[r.choice!=0];
+            if(r.kind==OPENRAC_UI_CHOICE&&r.action!=Action::custom_colour&&r.action!=Action::mod_setting)val=p.say(r.action==Action::font?font_styles[r.choice!=0]:r.action==Action::typeface?typefaces[std::min(r.choice,2u)]:r.action==Action::weapon_theme?weapon_theme_names[std::min(r.choice,uint32_t(theme_count-1))]:r.action==Action::pause_style?pause_styles[std::min(r.choice,2u)]:switches[r.choice!=0]);
             std::string label=r.full_label.empty()?r.label:r.full_label;
             const float labelSpace=val.empty()?inner-14:inner*0.60f-10;
             const float valueSpace=inner*0.40f-10;
@@ -5967,6 +6113,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     overlay_registered=a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU)==OPENRAC_HOOK_OK;
     frame_registered=a->on_frame && a->on_frame(m,[](void*){
+        if(sync_words()){render();if(page_visible)publish();}
         sync_options();
         settle_page_line();
         preload_runtime_icons();

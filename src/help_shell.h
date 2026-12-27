@@ -22,7 +22,6 @@ inline classic_weapons::Mask items_help(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
     Mask mask(w,h);
-    const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     const Frame frame{mask};
     frame.rim({{11,62},{39.5f,29},{310,29},{349.5f,75},{703,75},{746,125},{746,603},{711,644},{69,644},{14,579},{14,499},{24,488},{24,153},{11,138}},5.5f);
     title_plate(mask,31,332,75,39.5f);
@@ -44,7 +43,6 @@ inline classic_weapons::Mask help_log(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
     Mask mask(w,h);
-    const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     const Frame frame{mask};
     frame.rim({{13,56},{41,23},{335,23},{377,72},{708,72},{750,121},{750,516},{709,564},{394,564},{394,628},{384.6f,639},{58,639},{13,586.5f},{13,581},{26,566},{26,221},{13,206}},5.5f);
     title_plate(mask,33,359,72,34.5f);
@@ -63,7 +61,6 @@ inline classic_weapons::Mask help_moves(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
     Mask mask(w,h);
-    const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     const Frame frame{mask};
     frame.rim({{13,56},{41,23},{319,23},{361,72},{711,72},{752,120},{752,607},{725,639},{74,639},{16,571.5f},{16,506},{27,493},{27,154},{13,138}},5.5f);
     title_plate(mask,33,343,72,34.5f);
