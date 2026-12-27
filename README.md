@@ -15,9 +15,11 @@ An [OpenRAC](https://openrac.dev) mod that redraws the pause menus of Ratchet & 
 
 The game still handles selection, saving and sounds. If Native+ does not recognise a page, the game's own page stays.
 
+If icons or backgrounds in the menus flicker, set OpenRAC's anti-aliasing to 2 samples or more, with enhanced graphics off.
+
 ## Install
 
-You need OpenRAC with Going Commando set up from the **NTSC-U v1.01** disc, the **NTSC-U v2.00** Greatest Hits disc (SCUS-97268; new, still being tested) or the **PAL** disc (SCES-51607) in English. In another language on the PAL disc, the game keeps its own menus. Other discs are not supported yet.
+You need OpenRAC with Going Commando set up from the **NTSC-U v1.01** disc, the **NTSC-U v2.00** Greatest Hits disc (SCUS-97268) or the **PAL** disc (SCES-51607) in English. In another language on the PAL disc, the game keeps its own menus. Other discs are not supported yet.
 
 1. In the OpenRAC launcher, open the **Mods** tab and choose **Add from a link**.
 2. Paste `https://github.com/glawks/RAC2-Native-Plus`.

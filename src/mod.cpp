@@ -62,7 +62,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-ntsc2.1";
+constexpr char version[] = "0.2.1-dev.4";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
