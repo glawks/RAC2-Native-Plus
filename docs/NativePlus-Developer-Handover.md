@@ -39,7 +39,7 @@ Longer term, Native+ could provide an interface for additional modded weapons, i
 | Options | Enhanced scrolling two-column layout; virtual Native+ entry after Mods |
 | Native+ pages | Hub, mod browser/details/settings, preferences, Appearance, diagnostics/help |
 | Camera, Sound, Controls, HelpDesk, Subtitles | Validated adapters with live native state and native actions |
-| Video | Native on stock host; optional read-only Windows host bridge prototype |
+| Video | Themed window; the rows are OpenRAC's |
 | Weapons | Hybrid layout, custom Classic shell, native preview/grid logic/cursor/XP; generated silhouettes and themes |
 | Gadgets | Native-art hybrid, enhanced typography and mouse selection; native equip logic |
 | Title menu | Mods entry retained; not a comprehensive enhanced front-end renderer |
@@ -120,13 +120,13 @@ The standard test aspect ratios are 4:3, 16:9 and 21:9; screenshot similarity at
 
 ### 3.5 Options child-page specifics
 
-Read `sync_camera`, `sync_sound`, `sync_controls`, `sync_toggles`, `sync_video` for the exact current guards.
+Read `sync_camera`, `sync_sound`, `sync_controls`, `sync_toggles` for the exact current guards.
 
 - Camera: validated Options child, cursor and native choices.
 - Sound: reads the native 0–1024 volume values as percentages; native adjustment/mixer/persistence. Stereo/Mono based on native playback flag.
 - Controls: Vibration and Quick Select Pause. Earlier dev.27–28 read the wrong object/flag addresses. dev.29 identifies two_toggle_b at GUI + 0x3CDB0, cursor + 0x2A8; flags at individually relocated 0x001A7BB2 and 0x001A7BB3. Do not resurrect fixed-address/two_toggle_a assumptions.
 - HelpDesk/Subtitles: separate widget shapes and row signatures, live toggles; preserve native action ownership.
-- Video: stock SDK 1.42 does not expose live host-private cursor/rows. Optional Windows export `openrac_rac2_video_snapshot_v1` gives a read-only snapshot. The included `host-patch/video-snapshot-sdk-1.42.0.patch` needs applying to an exact upstream OpenRAC source checkout and rebuilding the **host executable**. It is not a stock SDK feature or required for the rest of Native+. Without it, Video stays native. Prefer an upstream public API in future.
+- Video, Keyboard and mouse: SDK 1.42 does not expose the port's live rows, so they stay the port's own. `src/port_menus.h` draws them where OpenRAC offers its menu rows (its pull request 1533).
 
 ## 4. Weapons: current subsystem
 
@@ -287,15 +287,14 @@ No ESRGAN/NCNN code, model weights, worker pool, GPU dependency or related runti
 | `src/rac2_disc_icons.hpp` | Disc sector reader, local HUD bank loading and lump decompression |
 | `src/rac2_hud_reader.hpp` | Bounds-checked HUD record/frame lookup and decode |
 | `src/runtime_icon_cache.hpp` | Mask paths, hash/checksum, validating reads and temporary-file writes |
+| `src/port_menus.h` | OpenRAC's menu rows and other mods' settings, where the SDK and the game have them |
 | `src/font_atlas.h` | Select generated atlas or fallback |
-| `src/video_bridge.h` | Optional host snapshot ABI |
 | `tools/generate_fonts.py` | Build-time font preparation |
 | `tools/glawks-adaptive-v2.json` | Icon Lab baseline mapping reference |
 | `tools/glawks-adaptive-v3-overrides.json` | Exact dev.66 individualized profiles reference |
 | `tests/menu_test.cpp` | Mock integration tests; includes main implementation and simulates game/SDK state |
 | `tests/mock/openrac/openrac_mod.h` | Test-only SDK subset; not ABI-compatible with the real SDK |
 | `tests/runtime_icon_test.cpp`, `tests/runtime_icon_fixture.hpp` | Synthetic icon/decode/cache/profile tests and optional actual dependency smoke tests |
-| `host-patch/video-snapshot-sdk-1.42.0.patch` | Optional read-only Windows Video host bridge |
 | `openrac-mod.json` | Mod identity, API, game/version support and launcher settings |
 | `sdk.lock` | SDK version, download URL and checksum |
 | `CMakeLists.txt`, `build.cmd`, `build.ps1` | Build, dependency integration, tests and Windows ZIP packaging |
@@ -361,7 +360,7 @@ For extra memory/undefined behaviour coverage, build the menu test with `-fsanit
 | Pause root on several planets, restricted menu | Valid seven-row enhanced; restricted/unknown native |
 | Options scroll, virtual Mods/Native+ boundary | Correct selection, routing and Back; native actions intact |
 | Camera/Sound/Controls/HelpDesk/Subtitles | Live values update; settings persist natively |
-| Video without host patch | Original Video screen |
+| Video | Original Video rows |
 | Weapons in native/hybrid/Classic/rectangle modes | No blank panels, seams identified, preview and XP visible |
 | Controller D-pad and analogue all four directions | No skips, repeat problems, stuck axes or unexpected equip |
 | Keyboard/pointer/wheel, long bindings, clicks in gaps | Correct target; no double activation; coherent prompts |
@@ -385,7 +384,6 @@ Test new regional versions separately; collect logs and compare native screensho
 - `Native+ equipment text hook`, `Native+ Gadgets name hook` — scoped text hooks.
 - `Native+ Runtime HUD:`, `Native+ Runtime preload:`, `Native+ Runtime menu:`, `Native+ Runtime generator:` — actual HUD IDs, source size, cache/generator state, completion and fallback.
 - `Native+ Classic weapon masks:`, `Native+ font textures:` — texture availability.
-- `Native+ Video bridge:` — optional host snapshot.
 
 When debugging, collect exact build/source version, SDK, game region, level ID, loaded save, settings, controls, screen aspect/HUD configuration, expected vs actual behaviour, screenshot and complete relevant startup/transition log. Preserve the minimal reproduction. Reproduce unsupported paths natively first before blaming Native+.
 
@@ -396,7 +394,7 @@ When debugging, collect exact build/source version, SDK, game region, level ID, 
 | Early work–dev.18 | Mod browser, native vs overlay approach, suppression and fallback prototypes |
 | dev.19–21 | Actual enhanced Options, custom font atlases and device-aware footer |
 | dev.22–25 | Virtual Native+ row, scrolling, analogue/mouse, relocation and live parent discovery |
-| dev.26–32 | Sound, Controls (two corrections), optional Video bridge, HelpDesk/Subtitles and mouse adapters |
+| dev.26–32 | Sound, Controls (two corrections), HelpDesk/Subtitles and mouse adapters |
 | dev.33–34 | Full seven-row pause-root experiment, more planet signatures, mouse support |
 | dev.35–41 | Weapons/Gadgets hybrids, scoped native text hooks, single-owner gadget mouse confirmation, font fitting/cap-height |
 | dev.42–47 | Custom Weapons shell, slots/theme/grid shift, analogue fix, Classic recreation and masks |
@@ -442,7 +440,7 @@ Project-authored files are GPL-3.0-only (copyright glawks 2026). Preserve SPDX n
 - xBRZ 1.8 comes with GPLv3 and the upstream special linking exception; retain the upstream terms and provide exact corresponding source as described by the project's notices.
 - Potrace 1.16 core is GPL-2.0-or-later; preserve COPYING and corresponding source.
 - Oxanium/Rajdhani remain under SIL OFL 1.1; include their individual notices if distributing generated atlases.
-- OpenRAC SDK and upstream host patch context have their own terms.
+- The OpenRAC SDK has its own terms.
 - No extracted RAC2 art, disk masks, external weapon icon PNGs or another mod's implementation should be distributed in a Native+ package. No actual game ISO should enter a source ZIP.
 
 Read current component terms and seek suitable clarification for new models/dependencies before release. This section records project distribution requirements, not legal advice.

@@ -61,56 +61,36 @@ static int fake_service_find(openrac_mod*,const char* name,uint32_t version,open
  table.menu_page=[](orw_menu_page* page){const auto size=page->size;*page=framework_now;page->size=size;return int32_t(ORW_OK);};
  table.claim_page_label=[](int32_t on){framework_claim=on;++framework_claims;return int32_t(ORW_OK);};
  out->table=&table;out->version=1;return OPENRAC_OK;}
+// OpenRAC's menu rows and mod settings, as its pull request 1533 offers them.
+static uint32_t rows_owner=0;static int take_calls=0,take_result=0,port_first=0,port_total=0;
+struct FakeRow{std::string label,value;uint32_t flags;};
+static std::vector<FakeRow> port_rows_now;static bool port_menu_shown=true;
+struct FakeSetting{std::string key,name,value;uint32_t type,flags;double min,max,step;std::string fallback;std::vector<std::string> choices;};
+static std::vector<FakeSetting> fake_settings;static std::vector<std::string> settings_set;static bool settings_refuse=false;
+static void add_port_menus(openrac_api& a){
+ a.size=sizeof a;
+ a.menu_rows_take=[](openrac_mod*,uint32_t menus){++take_calls;if(menus&&take_result)return take_result;rows_owner=menus;return 0;};
+ a.menu_view=[](openrac_mod*,int menu,openrac_menu_view* v){assert(v->size==sizeof *v);if(!port_menu_shown||uint32_t(menu)!=rows_owner)return -1;v->rows=int(port_rows_now.size());v->first=port_first;v->total=port_total;v->title=v->question="";return 0;};
+ a.menu_row=[](openrac_mod*,int menu,int i,openrac_menu_row* r){assert(r->size==sizeof *r&&uint32_t(menu)==rows_owner);if(i<0||size_t(i)>=port_rows_now.size())return -1;
+  const auto& f=port_rows_now[size_t(i)];const float across=std::min(1.f,(4.f/3.f)/aspect);
+  r->kind=1;r->flags=f.flags;r->item=i;r->label=f.label.c_str();r->value=f.value.c_str();r->x=256.f-170.f*across;r->width=340.f*across;r->y=116.3f+24.f*i;r->height=17.2f;return 0;};
+ a.mod_setting=[](int,int n,openrac_mod_setting* s){if(n<0||size_t(n)>=fake_settings.size())return -1;const auto& f=fake_settings[size_t(n)];s->key=f.key.c_str();s->name=f.name.c_str();s->value=s->shown=f.value.c_str();s->is_default=f.value==f.fallback;return 0;};
+ a.mod_setting_info=[](openrac_mod*,int,int n,openrac_mod_setting_info* i){assert(i->size==sizeof *i);const auto& f=fake_settings.at(size_t(n));i->type=f.type;i->flags=f.flags;i->choices=uint32_t(f.choices.size());i->minimum=f.min;i->maximum=f.max;i->step=f.step;i->fallback=f.fallback.c_str();i->description=i->section="";return 0;};
+ a.mod_setting_choice=[](openrac_mod*,int,int n,int c,const char** v,const char** name){const auto& f=fake_settings.at(size_t(n));if(size_t(c)>=f.choices.size())return -1;*v=*name=f.choices[size_t(c)].c_str();return 0;};
+ a.mod_setting_set=[](openrac_mod*,int mod,const char* key,const char* value){if(settings_refuse)return -6;settings_set.push_back(std::to_string(mod)+":"+key+"="+value);for(auto& f:fake_settings)if(f.key==key&&(f.flags&OPENRAC_SETTING_LIVE))f.value=value;return 0;};
+}
+static void remove_port_menus(openrac_api& a){a.size=0;}
 int main(){
- // The Beta link starts under its row and ends where the next row starts.
+ // The Proto link starts under its row and ends where the next row starts.
  {const auto plain=[](uint32_t c){return c;};
-  assert(beta_menu::artwork(false,plain).size()==size_t(beta_menu::width)*beta_menu::row*4);
-  const auto link=beta_menu::link(plain);assert(link.size()==size_t(beta_menu::link_width)*beta_menu::link_height*4);
-  assert(link[4*(size_t(beta_menu::link_height-1)*beta_menu::link_width+90)+3]==255);
+  assert(proto_menu::artwork(false,plain).size()==size_t(proto_menu::width)*proto_menu::row*4);
+  const auto link=proto_menu::link(plain);assert(link.size()==size_t(proto_menu::link_width)*proto_menu::link_height*4);
+  assert(link[4*(size_t(proto_menu::link_height-1)*proto_menu::link_width+90)+3]==255);
   // Nothing is left hanging in the notch of a row without a link.
-  const auto row=beta_menu::artwork(false,plain);assert(row[4*(size_t(125)*beta_menu::width+150)+3]==0);
+  const auto row=proto_menu::artwork(false,plain);assert(row[4*(size_t(125)*proto_menu::width+150)+3]==0);
   // The popups' notch above the prompt box is filled.
   assert(specials_shell::popup(specials_shell::cheats_left).at(384,490)!=classic_weapons::clear);
   assert(help_shell::help_controller().at(384,486)!=classic_weapons::clear);}
- // Beta's own page windows (dev.119): the game's icons, pictures, bars and
- // rows stay clear exactly where they do on Default, and no more of the
- // game's art shows round the outside than a sliver at a long cut.
- {using classic_weapons::Mask;using classic_weapons::clear;
-  const std::pair<Mask,Mask> pages[]={
-   {classic_weapons::shell(),beta_shell::weapons()},{gadget_shell::artwork(),beta_shell::gadgets()},
-   {items_shell::artwork(),beta_shell::items()},{quick_select_shell::artwork(),beta_shell::quick_select()},
-   {help_shell::items_help(),beta_shell::items_help()},{help_shell::help_log(),beta_shell::help_log()},
-   {help_shell::help_moves(),beta_shell::help_moves()},{help_shell::help_controller(),beta_shell::help_controller()},
-   {help_shell::help_ship(),beta_shell::help_ship()},{help_shell::help_monsterpedia(),beta_shell::help_monsterpedia()},
-   {specials_shell::popup(specials_shell::cheats_left),beta_shell::popup(specials_shell::cheats_left)},
-   {specials_shell::popup(specials_shell::random_left,true),beta_shell::popup(specials_shell::random_left,true)},
-   {specials_shell::preview(true),beta_shell::preview(true)},{specials_shell::preview(false),beta_shell::preview(false)}};
-  for(const auto& pair:pages){
-   const Mask& plain=pair.first;const Mask& beta=pair.second;
-   assert(plain.w==beta.w&&plain.h==beta.h);
-   const int W=plain.w,H=plain.h;
-   const auto surround=[&](const Mask& mask){
-    std::vector<uint8_t> out(size_t(W)*H,0);std::vector<int> todo;
-    const auto visit=[&](int x,int y){if(x<0||y<0||x>=W||y>=H||out[size_t(y)*W+x]||mask.at(x,y)!=clear)return;out[size_t(y)*W+x]=1;todo.push_back(y*W+x);};
-    for(int x=0;x<W;++x){visit(x,0);visit(x,H-1);}
-    for(int y=0;y<H;++y){visit(0,y);visit(W-1,y);}
-    while(!todo.empty()){const int i=todo.back();todo.pop_back();visit(i%W+1,i/W);visit(i%W-1,i/W);visit(i%W,i/W+1);visit(i%W,i/W-1);}
-    return out;};
-   // Default's inner rim may stand over a picture's edge; only what shows
-   // round the outside counts.
-   const auto outside=surround(plain),beta_outside=surround(beta);
-   int uncovered=0;
-   for(int y=0;y<H;++y)for(int x=0;x<W;++x){
-    if(plain.at(x,y)==clear&&!outside[size_t(y)*W+x])assert(beta.at(x,y)==clear);
-    uncovered+=plain.at(x,y)!=clear&&beta_outside[size_t(y)*W+x];}
-   assert(uncovered<W*H/300);
-  }
-  // Keyboard and mouse, Video, Save, Load: the rows, slots, picture and card.
-  const auto bars=beta_shell::submenu(),save=beta_shell::save();
-  assert(bars.at(382,300)==clear&&bars.at(382,102)==clear&&bars.at(382,540)==clear);
-  assert(save.at(140,122)==clear&&save.at(486,260)==clear&&save.at(486,374)==clear&&save.at(400,540)==clear&&save.at(610,540)==clear);
-  // Slots keep Default's clear centre; Weapons' also leaves the XP bar.
-  assert(beta_shell::slot(false).at(116,94)==clear&&beta_shell::slot(true).at(116,170)==clear);}
  // Panels use one opacity, so the fill has no step inside the frame.
  {openrac_overlay so{};so.size=sizeof so;so.image_quad=[](void*,int,const float*,const float*,uint32_t c){skin_tints.push_back(c);};
   Paint sp{&so};sp.transparent=true;assert(sp.skin(1,10,10,100,100)&&skin_tints.size()==9);
@@ -255,10 +235,41 @@ int main(){
  assert(std::find(drawn_text.begin(),drawn_text.end(),"Native+")!=drawn_text.end());
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,find_row("Next page"));assert(labels[0]=="Mod 9");
  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::detail);fire(OPENRAC_UI_BACK);assert(view==View::list);fire(OPENRAC_UI_BACK);assert(view==View::hub&&current_cursor==0);
+ // Other mods' settings can be changed where OpenRAC allows it.
+ {
+  const auto plain=a.mod_setting;add_port_menus(a);
+  fake_settings={{"on","Switch","false",0,16u,0,0,0,"false",{}},{"count","Count","37",1,3u|16u,0,600,0,"10",{}},{"speed","Speed","1.5",2,7u,.5,3,.1,"1",{}},
+   {"mode","Mode","b",3,0,0,0,0,"a",{"a","b","c"}},{"name","Name","hi",4,16u,0,0,0,"hi",{}},{"kept","Kept","5",1,8u,0,0,0,"5",{}},{"other","Other","5",1,32u,0,0,0,"5",{}}};
+  fire(OPENRAC_UI_CHOOSE,0);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,0);assert(view==View::detail);
+  const auto at=[](const char* name){for(size_t i=0;i<rows.size();++i)if(rows[i].full_label==name||rows[i].full_label==std::string("* ")+name)return int(i);assert(false);return -1;};
+  assert(current_cursor==at("Switch")&&rows[at("Switch")].kind==OPENRAC_UI_CHOICE&&rows[at("Switch")].value=="Off"&&labels[size_t(at("Switch"))]=="* Switch");
+  for(const char* fixed:{"Name","Kept","Other"})assert(rows[at(fixed)].kind==OPENRAC_UI_TEXT);
+  // A mod that listens has it at once.
+  fire(OPENRAC_UI_CHANGE,at("Switch"),1);assert(settings_set.back()=="1:on=true"&&rows[at("Switch")].value=="On"&&pending_settings.empty());
+  // 600 in about a hundred steps is ten a press, on the range's own grid.
+  assert(port_menus::number_step(read_setting(entries[0],1))==10);
+  fire(OPENRAC_UI_CHANGE,at("Count"),2);assert(settings_set.back()=="1:count=40"&&rows[at("Count")].value=="40");
+  fire(OPENRAC_UI_CHANGE,at("Count"),0);fire(OPENRAC_UI_CHANGE,at("Count"),0);assert(settings_set.back()=="1:count=20");
+  // Any other keeps the old value until the next start; the page shows the new.
+  fire(OPENRAC_UI_CHANGE,at("Speed"),2);assert(settings_set.back()=="1:speed=1.6"&&fake_settings[2].value=="1.5"&&rows[at("Speed")].value=="1.6");
+  fire(OPENRAC_UI_CHANGE,at("Speed"),2);assert(settings_set.back()=="1:speed=1.7");
+  fire(OPENRAC_UI_CHANGE,at("Mode"),0);assert(settings_set.back()=="1:mode=a"&&rows[at("Mode")].value=="a"&&labels[size_t(at("Mode"))]=="* Mode");
+  assert(labels[0].find("need a restart")!=std::string::npos&&screen_hint.find("restart")!=std::string::npos);
+  drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"1.7")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Change")!=drawn_text.end());
+  // The ends of the range hold, and a refusal leaves the value and says so.
+  fake_settings[1].value="600";render();{const auto n=settings_set.size();fire(OPENRAC_UI_CHANGE,at("Count"),1);assert(settings_set.size()==n);}
+  assert(rows[at("Count")].options[2].first=="600"&&rows[at("Count")].options[0].first=="590");
+  settings_refuse=true;fire(OPENRAC_UI_CHANGE,at("Mode"),2);assert(rows[at("Mode")].value=="a"&&screen_hint.rfind("Mode was not changed",0)==0);settings_refuse=false;
+  // Pending values survive leaving the page.
+  fire(OPENRAC_UI_BACK);assert(view==View::list);fire(OPENRAC_UI_CHOOSE,0);assert(rows[at("Speed")].value=="1.7"&&setting_refused.empty());
+  // An older OpenRAC: read-only as before.
+  remove_port_menus(a);render();assert(rows[at("Switch")].kind==OPENRAC_UI_TEXT&&screen_hint.rfind("Settings read-only",0)==0);
+  a.mod_setting=plain;pending_settings.clear();fire(OPENRAC_UI_BACK);fire(OPENRAC_UI_BACK);assert(view==View::hub);
+ }
  fire(OPENRAC_UI_CHOOSE,1);assert(view==View::appearance);
  const int style_row=find_row("Pause menu theme");
  assert(rows[style_row].choice==0);
- fire(OPENRAC_UI_CHANGE,style_row,1);assert(theme_pref=="beta"&&pause_theme==PauseTheme::beta&&rows[style_row].choice==1);
+ fire(OPENRAC_UI_CHANGE,style_row,1);assert(theme_pref=="beta"&&pause_theme==PauseTheme::proto&&rows[style_row].choice==1);
  fire(OPENRAC_UI_CHANGE,style_row,-1);assert(theme_pref=="beta");
  fire(OPENRAC_UI_CHANGE,style_row,2);assert(theme_pref=="native_plus"&&rows[style_row].choice==2);
  fire(OPENRAC_UI_CHANGE,style_row,0);assert(theme_pref=="default"&&pause_theme==PauseTheme::original);
@@ -288,10 +299,10 @@ int main(){
      // Mouse: press on the bar, drag past its end, release. No confirm leaks.
      const float step=std::min(24.f,151.f/rows.size()),scale=std::clamp((16.f/9.f)/aspect,.85f,1.3334f);
      const auto at=[&](float base){input_state.pointer_x=.5f+(base-256.f)*scale/(512.f*std::min(1.f,(4.f/3.f)/aspect));};
-     input_state.pointer_inside=1;input_state.pointer_y=(144+step*(red+2)+4)/448.f;at((slider_span().left+slider_span().right)/2);
+     input_state.pointer_inside=1;input_state.pointer_y=(144+step*(red+2)+4)/448.f;at((slider_span.left+slider_span.right)/2);
      ++input_state.tick;input_state.mouse_pressed=input_state.mouse_held=OPENRAC_MOUSE_LEFT;saves=custom_saves;
      assert(!(press(OPENRAC_PAD_CROSS)&OPENRAC_PAD_CROSS)&&custom_channel(custom_rgb,2)==128&&current_cursor==red+2);
-     ++input_state.tick;input_state.mouse_pressed=0;at(slider_span().right+30);press(0);assert(custom_channel(custom_rgb,2)==255&&custom_saves==saves);
+     ++input_state.tick;input_state.mouse_pressed=0;at(slider_span.right+30);press(0);assert(custom_channel(custom_rgb,2)==255&&custom_saves==saves);
      ++input_state.tick;input_state.mouse_held=0;assert(!(press(OPENRAC_PAD_CROSS)&OPENRAC_PAD_CROSS)&&custom_pref[2]==255&&custom_saves==saves+1);
      input_state.tick+=4;assert(press(OPENRAC_PAD_CROSS)&OPENRAC_PAD_CROSS);
      const uint32_t last_tick=input_state.tick;input_state=kept;input_state.tick=last_tick+1;a.input=kept_input;reset_pointer_input();
@@ -529,7 +540,18 @@ int main(){
  put(opt_table+20*8+4,0x2d98);frame_cb(nullptr);assert(!options_active&&!snapshot.visible);
  std::memcpy(ram+opt_table,legacy_rows.data(),legacy_rows.size());
  frame_cb(nullptr);assert(options_active);
- theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(options_active&&snapshot.beta);overlay_callback(nullptr,&o);
+ theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(!options_active&&!snapshot.visible); // Proto with Classic: the game's own page, as Default
+ // Proto's other pages are Default's: the same rows, text and pictures.
+ for(uint32_t at:{uint32_t(other_page),uint32_t(cam_page)}){
+     std::vector<std::string> text[2];int images[2]{};size_t count[2]{};
+     for(int proto=0;proto<2;++proto){
+         theme_pref=proto?"beta":"default";weapon_theme_pref=2;put(state_addr+0x14,at);settings_cb(nullptr);frame_cb(nullptr);
+         assert((at==cam_page?camera_active:options_active)&&snapshot.native_layout);
+         drawn_text.clear();image_calls=0;overlay_callback(nullptr,&o);text[proto]=drawn_text;images[proto]=image_calls;count[proto]=snapshot.rows.size();
+     }
+     assert(!text[0].empty()&&text[0]==text[1]&&images[0]==images[1]&&count[0]==count[1]);
+ }
+ put(state_addr+0x14,other_page);
  // Changing colourway on Default restores Classic and keeps the native Options row order.
  theme_pref="default";weapon_theme_pref=2;settings_cb(nullptr);frame_cb(nullptr);
  assert(options_active&&snapshot.native_layout&&snapshot.weapon_theme==2&&snapshot.rows.size()==options_count);
@@ -549,7 +571,7 @@ int main(){
  assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Up/Down movement: ",0)==0;}));
  for(int i=0;i<3;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.5f;in.pointer_y=default_submenu_row(View::camera,3,i)/448.f;
      assert(pointer_row(in,View::camera,true,3,0)==i);}
- // Video without the host bridge stays fully native: no overlay tint.
+ // Video stays fully native: no overlay tint.
  put(state_addr+0x14,video_clone);frame_cb(nullptr);
  assert(!camera_active&&!options_active&&!snapshot.visible&&snapshot.view!=View::native_page);
  wash_rects=0;drawn_text.clear();image_calls=0;blend_now=0;overlay_callback(nullptr,&o);
@@ -596,37 +618,6 @@ int main(){
  // Video remains native and produces a focused diagnostic.
  put(state_addr+0x14,video_clone);frame_cb(nullptr);assert(!sound_active&&!camera_active&&!options_active&&get(cam_widget+0x10)==1);
  assert(std::any_of(logs.begin(),logs.end(),[](const std::string& l){return l.find("Native+ submenu survey: Video")!=std::string::npos;}));
- // Video bridge is optional. A host that provides it retains authoritative
- // cursor and labels, including values changed externally and dynamic row counts.
- static int video_n=10,video_cursor=0;static bool invalid_text=false;static std::string video_value="Borderless";
- video_bridge=[](uint32_t source,int* selected,char* text,int capacity,int stride)->int{
-     assert(source==video_clone&&capacity==npvideo::capacity&&stride==npvideo::stride);
-     *selected=video_cursor;
-     if(video_n<=0||video_n>capacity)return video_n;
-     for(int i=0;i<video_n;++i){
-         std::snprintf(text+(2*i)*stride,stride,"%s",i==0?"Display mode":("Video row "+std::to_string(i)).c_str());
-         std::snprintf(text+(2*i+1)*stride,stride,"%s",i==0?video_value.c_str():"On");
-     }
-     if(invalid_text)std::memset(text,'X',stride);
-     return video_n;
- };
- frame_cb(nullptr);assert(video_active&&snapshot.view==View::video&&snapshot.rows.size()==7&&snapshot.cursor==0&&get(cam_widget+0x10)==5);
- assert(snapshot.rows[0].label=="Display mode"&&snapshot.rows[0].value=="Borderless");
- video_value="Windowed";frame_cb(nullptr);assert(snapshot.rows[0].value=="Windowed");
- // No writes to host settings or interception of original menu input.
- assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);press(0);
- video_cursor=9;frame_cb(nullptr);assert(snapshot.cursor==6&&snapshot.rows[6].label=="Video row 9"&&snapshot.hint=="Display settings | 4-10 / 10");
- drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Video row 9: ",0)==0;}));
- video_cursor=10;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
- video_cursor=0;video_n=7;frame_cb(nullptr);assert(video_active&&snapshot.rows.size()==7);
- invalid_text=true;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
- invalid_text=false;frame_cb(nullptr);assert(video_active);
- video_n=65;frame_cb(nullptr);assert(!video_active&&get(cam_widget+0x10)==1);
- video_n=7;frame_cb(nullptr);assert(video_active);
- put(state_addr+0x18,other_page);frame_cb(nullptr);assert(!video_active&&get(cam_widget+0x10)==1);
- put(state_addr+0x18,0);put(state_addr+0x14,other_page);frame_cb(nullptr);assert(options_active);
- put(state_addr+0x14,video_clone);frame_cb(nullptr);assert(video_active);
- video_bridge=nullptr;frame_cb(nullptr);assert(!video_active&&!snapshot.visible&&get(cam_widget+0x10)==1);
  // Controls uses two resident bytes and the actual two-row native cursor.
  constexpr uint32_t control_widget=0x002A9000u;
  put(control_page+0xe0,other_page);put(control_page+0xec,control_widget);
@@ -719,15 +710,15 @@ int main(){
  put(state_addr+0x14,root19);frame_cb(nullptr);assert(root_active&&snapshot.view==View::pause_root&&snapshot.cursor==5&&snapshot.rows.size()==7&&snapshot.rows[5].label=="Options"&&get(rw+0x10)==5);
  drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Paused")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
  assert(press(OPENRAC_PAD_DOWN)==OPENRAC_PAD_DOWN&&press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS); // untouched native inputs
- theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(snapshot.beta&&snapshot.cursor==5);
+ theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(snapshot.proto&&snapshot.cursor==5);
  drawn_text.clear();overlay_callback(nullptr,&o);
  assert(std::find(drawn_text.begin(),drawn_text.end(),"Paused")==drawn_text.end());
  assert(std::find(drawn_text.begin(),drawn_text.end(),"Special")!=drawn_text.end());
  input_state.pointer_inside=1;input_state.pointer_x=.5f;
  for(int i=0;i<7;++i){
-     input_state.pointer_y=(beta_top+beta_step*i+beta_height/2)/448.f;
+     input_state.pointer_y=(proto_top+proto_step*i+proto_height/2)/448.f;
      assert(pointer_row(input_state,View::pause_root,true,7,0)==i);
-     input_state.pointer_y=(beta_top+beta_step*i+beta_height+2)/448.f;
+     input_state.pointer_y=(proto_top+proto_step*i+proto_height+2)/448.f;
      assert(pointer_row(input_state,View::pause_root,true,7,0)==-1);
  }
  theme_pref="native_plus";settings_cb(nullptr);frame_cb(nullptr);
@@ -737,7 +728,7 @@ int main(){
      for(int colour=1;colour<theme_count;++colour){
          weapon_theme_pref=colour;settings_cb(nullptr);frame_cb(nullptr);
          assert(root_active&&snapshot.weapon_theme==colour);
-         assert(snapshot.native_layout==(theme_pref=="default")&&snapshot.beta==(theme_pref=="beta"));
+         assert(snapshot.native_layout==(theme_pref!="native_plus")&&snapshot.proto==(theme_pref=="beta"));
          drawn_text.clear();overlay_callback(nullptr,&o);
          assert(std::find(drawn_text.begin(),drawn_text.end(),"Weapons")!=drawn_text.end());
          assert(menu_colour(0x092D43FF,colour)==((weapon_palettes[colour].fill<<8)|255u));
@@ -1709,6 +1700,37 @@ int main(){
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
              assert(!editor_source&&native(kb,cells,strings));
          }
+         // With OpenRAC's menu rows, Native+ draws them too, only here.
+         {
+             assert(take_calls==0);add_port_menus(a);
+             port_rows_now={{"Display mode","Borderless",4u|1u},{"V-Sync","On",4u},{"Frame limit","",4u|2u}};port_total=3;
+             put(state_addr+0x14,video_clone);frame_cb(nullptr);
+             assert(snapshot.view==View::shell_submenu&&snapshot.port_rows==port_menus::pages&&rows_owner==OPENRAC_MENU_PAGES&&take_calls==1);
+             frame_cb(nullptr);assert(take_calls==1);
+             const auto drew=[&](const std::string& t){return std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end();};
+             drawn_text.clear();overlay_callback(nullptr,&o);
+             assert(drew("Display mode: Borderless")&&drew("V-Sync: On")&&drew("Frame limit"));
+             // Values are read as they are drawn.
+             port_rows_now[1].value="Off";drawn_text.clear();overlay_callback(nullptr,&o);assert(drew("V-Sync: Off")&&!drew("V-Sync: On"));
+             // Proto, a long page and text outside the atlas.
+             port_rows_now.assign(7,{"Row","1",4u});port_rows_now[3]={"Langue","Fran\xC3\xA7" "ais",4u|1u};port_first=2;port_total=20;
+             const auto theme=pause_theme;
+             for(const auto t:{PauseTheme::proto,theme}){pause_theme=t;snapshot.proto=t==PauseTheme::proto;drawn_text.clear();image_calls=0;overlay_callback(nullptr,&o);
+                 assert(drew("Langue: Fran\xC3\xA7" "ais"));}
+             const int with_marks=image_calls;port_first=0;port_total=7;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls==with_marks-2);
+             // Nothing is drawn once OpenRAC no longer shows the menu.
+             port_menu_shown=false;drawn_text.clear();overlay_callback(nullptr,&o);assert(!drew("Row: 1"));port_menu_shown=true;
+             // Leaving gives them back; Native+'s own page never takes them.
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!editor_source&&rows_owner==0&&take_calls==2);
+             put(state_addr+0x14,static_page);frame_cb(nullptr);assert(rows_owner==0);
+             // Another mod has them: the page keeps its theme, asked once a visit.
+             take_result=-7;const int asked=take_calls;put(state_addr+0x14,kbm_clone);frame_cb(nullptr);frame_cb(nullptr);
+             assert(snapshot.view==View::shell_submenu&&!snapshot.port_rows&&take_calls==asked+1&&rows_owner==0);
+             drawn_text.clear();overlay_callback(nullptr,&o);assert(!drew("Row: 1"));
+             take_result=0;put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);frame_cb(nullptr);assert(rows_owner==OPENRAC_MENU_PAGES);
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(rows_owner==0&&native(kb,cells,strings));
+             remove_port_menus(a);
+         }
          // Native+'s own page is never taken.
          put(state_addr+0x14,static_page);frame_cb(nullptr);assert(snapshot.view!=View::shell_submenu&&native(kb,cells,strings));
          // Without a dark sprite nothing would back the rows: all sprites stay.
@@ -1729,6 +1751,13 @@ int main(){
              assert(hint(editor_prompt_equip,"Select file")&&hint(editor_prompt_exit,"Exit")&&get(pop+0x188)==0x0091u&&get(rs+0x40*9+12)==0);
              assert(get(save_list+0x10)==1&&get(0x0055A310)==1);
              image_calls=0;overlay_callback(nullptr,&o);assert(image_calls>=7); // three layers, four slot frames
+             // The "MODS" label, but not over a closed window.
+             add_port_menus(a);port_rows_now={{"MODS","",4u}};port_total=1;frame_cb(nullptr);
+             assert(snapshot.port_rows==port_menus::save_marks&&rows_owner==OPENRAC_MENU_SAVE_MARKS);
+             drawn_text.clear();overlay_callback(nullptr,&o);assert(std::count(drawn_text.begin(),drawn_text.end(),"MODS")==1);
+             {const auto fills=snapshot.fills;snapshot.fills.push_back({0,512,0,448,true});drawn_text.clear();overlay_callback(nullptr,&o);
+              assert(!std::count(drawn_text.begin(),drawn_text.end(),"MODS"));snapshot.fills=fills;}
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(rows_owner==0);remove_port_menus(a);frame_cb(nullptr);assert(!snapshot.port_rows);
              put(pop+0x294,0);frame_cb(nullptr);assert(!hint(editor_prompt_exit,"Exit")&&hint(editor_centre,"Save Game"));put(pop+0x294,1);
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);
              assert(!editor_source&&native(pop,cells+0x100,strings+0xC0)&&get(rs+0x40*9+12)==float_bits(4e-4f));
@@ -2060,29 +2089,25 @@ int main(){
      put(specials,saved);clear_runtime_icons();
  }
  #endif
- // Beta and Native+ theme Help and Specials too, in Classic as well;
- // Default with Classic leaves them to the game. Beta's windows replace the
- // others when the theme changes, once.
- pause_theme=PauseTheme::beta;weapon_theme_index=0;assert(themed_pages()&&!coloured_default());
- ensure_equipment_art();assert(equipment_art_beta&&classic_ready()&&beta_rings[4][2]>0);
- {const int before=next_image;ensure_equipment_art();assert(next_image==before);}
- for(int n:{6,7})for(int i=0;i<n;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.4f;in.pointer_y=(beta_tab_top+beta_tab_step(n)*i+10)/448.f;
-     assert(pointer_row(in,View::options,true,n,0,true)==i);}
+ // Native+ themes Help and Specials in Classic as well. Default, and Proto
+ // outside its pause menu, leave them to the game there.
+ pause_theme=PauseTheme::proto;weapon_theme_index=0;assert(!themed_pages()&&!coloured_default());
+ weapon_theme_index=2;assert(themed_pages()&&coloured_default());
  weapon_theme_index=0;pause_theme=PauseTheme::native_plus;assert(themed_pages()&&!coloured_default());
  // Native+ hits the Default rows it draws: Help, Specials and a submenu.
  for(int n:{6,7})for(int i=0;i<n;++i){openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.4f;in.pointer_y=(default_rows_top+(default_rows_bottom-default_rows_top)/n*(i+.4f))/448.f;
      assert(pointer_row(in,View::options,true,n,0,true)==i);}
  {openrac_input in{};in.focused=1;in.pointer_inside=1;in.pointer_x=.5f;
   for(int i=0;i<3;++i){in.pointer_y=default_submenu_row(View::camera,3,i)/448.f;assert(pointer_row(in,View::camera,true,3,0)==i);}}
- ensure_equipment_art();assert(!equipment_art_beta&&beta_rings[4][2]<=0&&gadget_images[0]>0);
+ assert(classic_ready()&&gadget_images[0]>0);
  pause_theme=PauseTheme::original;assert(!themed_pages());weapon_theme_index=2;assert(themed_pages());
  // Custom's own pictures: remade for a new colour, never for the same one.
- for(const auto theme:{PauseTheme::beta,PauseTheme::original}){
+ for(const auto theme:{PauseTheme::proto,PauseTheme::original}){
      pause_theme=theme;weapon_theme_index=custom_theme;set_custom_rgb(0xFF8020);
-     ensure_equipment_art();ensure_custom_art(true);
-     assert((theme==PauseTheme::beta?beta_rings[custom_theme][2]:default_art[custom_theme].skin)>0);
-     const int before=next_image;ensure_custom_art(true);assert(next_image==before);
-     set_custom_rgb(0x2080FF);ensure_custom_art(true);assert(next_image>before);
+     ensure_custom_art();
+     assert(default_art[custom_theme].skin>0);
+     const int before=next_image;ensure_custom_art();assert(next_image==before);
+     set_custom_rgb(0x2080FF);ensure_custom_art();assert(next_image>before);
  }
  std::cout<<"overlay pictures: peak "<<peak_images<<", "<<peak_bytes/1048576.<<" MB\n";
  assert(peak_images<=256&&peak_bytes<=128u*1048576u);
@@ -2094,6 +2119,9 @@ int main(){
  pal_disc=true;
  assert(std::abs(pal_down(0.f)-1.3f)<.01f&&std::abs(pal_down(448.f)-414.7f)<.1f);
  assert(std::abs(pal_pointer(pal_down(300.f)/448.f)*448.f-300.f)<.01f);
+ // Proto's pages are Default's, so PAL's height too; only its pause menu is not.
+ assert(pal_height(View::pause_root,true,false)&&!pal_height(View::pause_root,true,true)&&pal_height(View::options,true,true));
+ assert(!pal_height(View::options,false,false)&&pal_height(View::weapons,false,false)&&pal_height(View::shell_save,false,false));
  {
   static std::vector<std::array<float,4>> drawn;
   openrac_overlay o{};o.size=sizeof o;o.rect=[](void*,float x,float y,float w,float h,uint32_t){drawn.push_back({x,y,w,h});};
