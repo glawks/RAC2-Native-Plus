@@ -13,7 +13,7 @@ int main(){
     assert(!pal::find(pal::addresses,0x1ABC38));
     const auto field=[](uint32_t object,uint32_t offset){return pal::menu_offset(object+offset);};
     // Every object starts where PAL has it and never runs into the next one.
-    for(const auto& o:pal::menu_objects)assert(field(o.ntsc,0)==o.pal);
+    for(const auto& o:pal::menu_objects)assert(field(o.ntsc,0)==o.other);
     uint32_t last=0;
     for(uint32_t at=pal::menu_begin;at<pal::menu_end;at+=4){const auto now=pal::menu_offset(at);assert(now>last);last=now;}
     // Tab menu: fields before the labels stay, those after move by 0x10 each.

@@ -54,6 +54,7 @@
 #include "runtime_icon_cache.hpp"
 #include "glawks_trace.hpp"
 #include "pal_layout.hpp"
+#include "ntsc2_layout.hpp"
 #ifdef NATIVEPLUS_WITH_PLKSR
 // src/plksr_weights.cpp: the converted PLKSR-Rep weights embedded in the DLL.
 bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
@@ -61,7 +62,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-dev.3";
+constexpr char version[] = "0.2.1-ntsc2.1";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -390,8 +391,17 @@ void reset_pointer_input(){analog_seen=mouse_seen=false;analog_dir=0;analog_puls
 // The colour bars on the Appearance page, in the same units as pointer_row.
 struct SliderSpan{float left,right;};
 constexpr SliderSpan slider_span{218,372};
-// The PAL disc (pal_layout.hpp). The code below names everything by its NTSC
-// v1.01 address, object offset and text number; these find the PAL one.
+// The disc in use. The code below names everything by its NTSC v1.01 address,
+// object offset and text number; pal_layout.hpp and ntsc2_layout.hpp (USA
+// v2.00) say where the other discs have it.
+constexpr DiscLayout ntsc_layout{
+    "rac2-ntsc",nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,
+    0x5C00,0x3F8,0x578,0x638,0x140,
+    0x00282F78,0x0033C920,0x0033CA58,0x002856E0,0x00342520,0x00344B10,0x00344AC8,
+    0,0,0,24};
+const DiscLayout* disc=&ntsc_layout;
+bool first_disc(){return disc==&ntsc_layout;}
+// PAL also has another picture height, languages, and fewer rows.
 bool pal_disc=false;
 // The game's 2D picture is 512 x 416 on NTSC and 512 x 448 on PAL (SetPalMode),
 // and PAL draws the same menus in it line for line, so they end higher up the
@@ -602,33 +612,34 @@ void probe_status(const std::string& msg) {
 }
 constexpr uint32_t ram_end=0x02000000u, hidden_bit=4u;
 constexpr uint32_t pal_language=0x001A7C3Cu;
-// A game function by its NTSC name, for comparing with function_at. PAL has none
-// of these names, and a name OpenRAC does not know costs it a walk through every
-// function of every level (several a frame took the PAL menus under 20 fps), so
-// PAL goes by the addresses of pal_layout.hpp alone.
-void* game_function(const char* name){return !pal_disc&&api->function?api->function(name):nullptr;}
-uint32_t exe_address(uint32_t ntsc){return pal_disc?pal::find(pal::addresses,ntsc):ntsc;}
-// An executable address in the level's own copy; 0 when PAL has no such data.
+// A game function by its NTSC v1.01 name, for comparing with function_at. The
+// other discs have none of these names, and a name OpenRAC does not know costs
+// it a walk through every function of every level (several a frame took the PAL
+// menus under 20 fps), so they go by the addresses of their layout alone.
+void* game_function(const char* name){return first_disc()&&api->function?api->function(name):nullptr;}
+uint32_t exe_address(uint32_t ntsc){return first_disc()?ntsc:disc_layout::find(disc->addresses,disc->addresses_end,ntsc);}
+// An executable address in the level's own copy; 0 when the disc has no such data.
 uint32_t relocate(uint32_t ntsc){const auto at=exe_address(ntsc);return at?api->relocate_data(at):0;}
 int32_t disc_text(int32_t ntsc){
-    const auto id=pal_disc?pal::find(pal::texts,uint32_t(ntsc)):0u;
+    const auto id=first_disc()?0u:disc_layout::find(disc->texts,disc->texts_end,uint32_t(ntsc));
     return id?int32_t(id):ntsc;
 }
-// PAL's menu objects are laid out differently. There, menu_object gives an
+// The other discs' menu objects are laid out differently. There, menu_object gives an
 // address in a window no guest address falls in, holding the objects as NTSC
 // lays them out; guest_address turns one of those into the real address.
 // Everything that touches guest memory goes through it, so "object+field"
-// means the same field on both discs.
+// means the same field on every disc.
 constexpr uint32_t menu_window=0x40000000u;
 std::atomic<uint32_t> menu_gui{0};
 uint32_t menu_object(uint32_t gui,uint32_t offset){
-    if(!pal_disc)return gui+offset;
+    if(first_disc())return gui+offset;
     menu_gui.store(gui,std::memory_order_relaxed);return menu_window+offset;
 }
 uint32_t guest_address(uint32_t address){
-    if(address-menu_window>=pal::menu_end)return address;
     const auto offset=address-menu_window;
-    return offset<pal::menu_begin?0:menu_gui.load(std::memory_order_relaxed)+pal::menu_offset(offset);
+    if(offset>=disc_layout::menu_end||first_disc())return address;
+    const auto at=offset<disc_layout::menu_begin?0u:disc->menu_offset(offset);
+    return at?menu_gui.load(std::memory_order_relaxed)+at:0;
 }
 bool guest_range(uint32_t address, size_t bytes) {
     address=guest_address(address);
@@ -712,8 +723,8 @@ void apply_font_slots() {
     font_log("ON: native fill A="+std::to_string(desired[0])+" B="+std::to_string(desired[4])+" outline="+std::to_string(desired[2])+"; native title and footer enabled");
 }
 // The Camera page's callbacks in level 1's program, and how far apart they are.
-uint32_t camera_update(){return pal_disc?0x003449B0u:0x00342520u;}
-uint32_t camera_draw_delta(){return pal_disc?0x198u:0x140u;}
+uint32_t camera_update(){return disc->camera_update;}
+uint32_t camera_draw_delta(){return disc->camera_draw;}
 bool activate_font_probe(const openrac_play_status& status) {
     // Scope this first experiment to the same level/callback pair actually
     // observed in dev.9. Other planets continue using the proven renderer.
@@ -1320,7 +1331,7 @@ bool ensure_runtime_icon(const openrac_play_status& st,int item,int slot,unsigne
         if(profile==GlawksProfile::plksr_detail&&!plksr_available()){profile=GlawksProfile::detail;why+=" plksr unavailable; xBRZ Detail";}
         std::string variant=is_glawks(runtime_upscaler)?profile_cache_tag(profile):"";
         std::filesystem::path cache_root;
-        if(api->data_dir){const char* dir=api->data_dir(self);if(dir&&*dir)cache_root=std::filesystem::u8path(dir)/"runtime-icons"/(pal_disc?"rac2-pal":"rac2-ntsc");}
+        if(api->data_dir){const char* dir=api->data_dir(self);if(dir&&*dir)cache_root=std::filesystem::u8path(dir)/"runtime-icons"/disc->icon_cache;}
         if(!cache_root.empty())path=mask_path(cache_root,cache_id,*original,runtime_outline,runtime_upscaler,variant);
         std::optional<Image> generated;
         try{generated=read_mask(path);}catch(const std::exception&){why+=" cache read failed";}
@@ -2065,7 +2076,7 @@ bool editor_text_hook(int32_t text_id,int32_t result){
     if(!e.object||!editor_source||(e.view!=View::items&&e.view!=View::quick_select))return false;
     openrac_play_status st{};
     if(!equipment_page_current(editor_source)||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level!=e.level||st.loads!=e.loads)return false;
-    const bool panel=e.view==View::items&&text_id>=0xacf&&text_id<=0xad2;
+    const bool panel=e.view==View::items&&(text_id==disc_text(0xacf)||text_id==disc_text(0xad0)||text_id==disc_text(0xad1)||text_id==disc_text(0xad2));
     const auto item=read_word(e.object+(e.view==View::quick_select?0x820u:0x444u));
     if(!panel&&!gadget_text_id(item,text_id)&&!(item==7&&gadget_text_id(49,text_id)))return false;
     std::string name;
@@ -2713,7 +2724,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
 // OpenRAC relocates executable globals to the loaded level's program. Keep
 // the previously observed level-1 address as an additional exact identity.
 uint32_t native_options_page(int level) {
-    if(level==1)return 0x002856E0u;
+    if(level==1)return disc->options_page;
     if(level<0||!api->relocate_data)return 0;
     const auto a=relocate(0x00259328u);
     return guest_range(a,0x124)?a:0;
@@ -2917,9 +2928,9 @@ bool sync_root(const openrac_play_status& st,uint32_t source,uint32_t gui,const 
     if(!guest_range(source,0x130)||!guest_range(gui,0x39590u))return false;
     struct RootSignature{int level;uint32_t page,update,draw;};
     constexpr RootSignature signatures[]={{1,0x282f78u,0x33c920u,0x33ca58u},{18,0x28b5a8u,0x362850u,0x362988u},{19,0x284f88u,0x344578u,0x3446b0u},{20,0x28d088u,0x35c5c8u,0x35c700u}};
-    constexpr RootSignature pal_signature{1,0x282f78u,0x33ee40u,0x33ef78u};
+    const RootSignature other_signature{1,disc->root_page,disc->root_update,disc->root_draw};
     const RootSignature* observed=nullptr;
-    if(pal_disc){if(st.level==pal_signature.level&&source==pal_signature.page)observed=&pal_signature;}
+    if(!first_disc()){if(st.level==other_signature.level&&source==other_signature.page)observed=&other_signature;}
     else for(const auto& sig:signatures)if(st.level==sig.level&&source==sig.page)observed=&sig;
     const bool known=observed!=nullptr;
     const bool linked=links.parent&&guest_range(links.parent,0x130)&&read_word(links.parent+0xe0)==source;
@@ -2941,7 +2952,7 @@ bool sync_root(const openrac_play_status& st,uint32_t source,uint32_t gui,const 
     // callback shape is sufficient even before Options has been opened.
     const bool relocated_shape=relocated&&!known&&w.draw==w.update+0x138u;
     bool relative=false;
-    if(linked&&guest_range(links.camera,0x130))for(unsigned i=0;i<14;++i){const auto c=read_word(links.camera+0xec+4*i);if(guest_range(c,0x28)&&read_word(c)==w.update+(pal_disc?0x5b70u:0x5c00u)&&read_word(c+4)==read_word(c)+camera_draw_delta())relative=true;}
+    if(linked&&guest_range(links.camera,0x130))for(unsigned i=0;i<14;++i){const auto c=read_word(links.camera+0xec+4*i);if(guest_range(c,0x28)&&read_word(c)==w.update+disc->root_to_camera&&read_word(c+4)==read_word(c)+camera_draw_delta())relative=true;}
     std::string sample="level="+std::to_string(st.level)+" page="+std::to_string(source)+" widget="+std::to_string(w.address)+" callbacks="+std::to_string(w.update)+"/"+std::to_string(w.draw)+" object="+std::to_string(object)+" count="+std::to_string(count)+" cursor="+std::to_string(selected)+" enabled="+std::to_string(enabled)+" special="+std::to_string(special)+" mode="+std::to_string(mode)+" flags=";
     bool flags_ok=true;std::array<uint32_t,7> flags{};
     for(unsigned i=0;i<7;++i){flags[i]=read_word(object+0x418+4*i);flags_ok&=flags[i]<=1;sample+=std::to_string(flags[i]);}
@@ -2989,7 +3000,7 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
         const auto label=obj+offsets[i],field=label+0x40u,pos=read_word(label);
         uint32_t original=read_word(field);
         if(existing&&!original&&weapons.labels[i].field==field&&weapons.labels[i].position==pos)original=weapons.labels[i].original;
-        if(!guest_range(pos,8)||!std::isfinite(guest_float(pos))||!std::isfinite(guest_float(pos+4))||read_word(label+0x44)>2||!original||(i==1&&original!=guest_address(obj+0x4a0u))||(i==2&&original!=guest_address(obj+0x4b8u))||!weapon_text(original,i==1?(pal_disc?64:24):i==2?68:40,lines[i]))return reject("label "+std::to_string(i)+" pointer="+std::to_string(original)+" position="+std::to_string(pos)+" align="+std::to_string(read_word(label+0x44)));
+        if(!guest_range(pos,8)||!std::isfinite(guest_float(pos))||!std::isfinite(guest_float(pos+4))||read_word(label+0x44)>2||!original||(i==1&&original!=guest_address(obj+0x4a0u))||(i==2&&original!=guest_address(obj+0x4b8u))||!weapon_text(original,i==1?size_t(disc->weapon_text):i==2?68:40,lines[i]))return reject("label "+std::to_string(i)+" pointer="+std::to_string(original)+" position="+std::to_string(pos)+" align="+std::to_string(read_word(label+0x44)));
         candidate.labels[i]={field,original,pos};
         sample+=" label"+std::to_string(i)+"="+lines[i]+"@"+std::to_string(guest_float(pos))+","+std::to_string(guest_float(pos+4));
     }
@@ -3064,7 +3075,7 @@ bool sync_gadgets(const openrac_play_status& st,uint32_t source,uint32_t gui){
     const auto reject=[&](const std::string& reason){const auto msg=report+" reason="+reason;if(msg!=gadget_rejection){gadget_rejection=msg;log(OPENRAC_LOG_INFO,"Native+ Gadgets fallback: "+msg);}return false;};
     if(!guest_range(parent,0x130)||source!=parent+0x820u)return reject("root parent");
     const auto rw=read_word(parent+0xec);
-    if(!guest_range(rw,0x28)||read_word(rw)+(pal_disc?0x3d0u:0x3f8u)!=u||read_word(rw+4)!=read_word(rw)+0x138u)return reject("root callback");
+    if(!guest_range(rw,0x28)||read_word(rw)+disc->root_to_gadgets!=u||read_word(rw+4)!=read_word(rw)+0x138u)return reject("root callback");
     for(unsigned i=1;i<14;++i)if(read_word(parent+0xec+4*i))return reject("root widgets");
     if((read_word(widget+0x10)&hidden_bit)||read_word(obj+0x488)!=1||!gadget_cursor_valid(obj))return reject("grid fields");
     if(gadgets.source&&!gadget_identity(gadgets,st))restore_gadgets();
@@ -3588,13 +3599,13 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
     HelpTextPage text_page;
     if(!help&&themed_pages()&&status_now(help_st))text_page=help_text_page(source,help_st.level);
     if(!help&&text_page.view==View::list)help_refused_source=0;
-    if(overhaul_quick_select&&editor_widget_matches(source,pal_disc?0x550u:0x578u,0x90u)){
+    if(overhaul_quick_select&&editor_widget_matches(source,disc->root_to_quick_select,0x90u)){
         // InitRadialMenu attaches this object to the resident UI root.
         // These fields identify the active editor independently of selection.
         obj=menu_object(gui,0x3a388u);
         if(read_word(obj+0xa58)!=1||read_word(obj+0x810)!=gui+0x36f10u)return false;
         editor=View::quick_select;
-    }else if(overhaul_items&&editor_widget_matches(source,pal_disc?0x610u:0x638u,0x1a0u)){
+    }else if(overhaul_items&&editor_widget_matches(source,disc->root_to_items,0x1a0u)){
         obj=menu_object(gui,0x39f38u);
         if(read_word(obj+0x438)!=1||read_word(obj+0x368)!=guest_address(obj+0x400)||
            read_word(obj+0x3b0)!=guest_address(obj+0x410)||read_word(obj+0x3f8)!=guest_address(obj+0x420))return false;
@@ -3670,7 +3681,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
         }else if(editor==View::help_ship){
             if(!game(disc_text(0x3213),title)||!game(disc_text(0x2D55),second)||!game(disc_text(0x3212),third)||!exit_ok())why="Ship Help texts";
             else{
-                next.editor_texts.push_back({183.f,28.f,20,0,editor_centre,pal_disc?title:title+" "+second}); // PAL: "Ship"
+                next.editor_texts.push_back({183.f,28.f,20,0,editor_centre,first_disc()?title+" "+second:title}); // later discs: "Ship"
                 next.editor_texts.push_back({397.5f,133.3f,20,0,editor_centre,third});
                 next.editor_texts.push_back({397.5f,152.7f,20,0,editor_centre,title});
                 next.editor_texts.push_back({398.f,210.f,0,70,editor_prompt_exit,"Exit"});
@@ -3881,8 +3892,8 @@ constexpr LevelFunction level_functions[]={
     {"func_002CC6B0",0x002CC6B0u,{0x00345B10,0x0033BEE8,0x0034CA88,0x003471E8,0x00369560,0x00358068,0x00386F90,0x0033BBF0,0x00354048,0x00342E78,0x00359E78,0x0035A428,0x0034B560,0x0034F5B8,0x00350238,0x0035E7D8,0x0033D9F0,0x00349120,0x00361E18,0x00343B40,0x0035BB90,0,0x003494A0,0x0034DBB8,0x0033D178,0x003520A8,0x00345500,0,0,0,0x00346518}},
 };
 const LevelFunction* level_function_entry(const char* name){
-    const auto first=pal_disc?std::begin(pal::level_functions):std::begin(level_functions);
-    const auto last=pal_disc?std::end(pal::level_functions):std::end(level_functions);
+    const auto first=first_disc()?std::begin(level_functions):disc->level_functions;
+    const auto last=first_disc()?std::end(level_functions):disc->level_functions_end;
     const auto found=std::find_if(first,last,[&](const LevelFunction& f){return !std::strcmp(f.name,name);});
     return found==last?nullptr:found;
 }
@@ -4179,11 +4190,12 @@ bool number_format(const std::string& format,std::initializer_list<int> values,s
 std::string save_slots_status;
 bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& why){
     const auto data=[](uint32_t a){return relocate(a);};
-    // PAL prints the bolts as one number, right-aligned, and its separators
-    // over it from formats of their own ("," and ".") in the places of the
-    // thousands and millions formats here; the date is day first.
-    const uint32_t formats[]={data(0x001ABC28u),data(0x001ABAF0u),pal_disc?api->relocate_data(0x001ABD28u):data(0x001ABB20u),
-        pal_disc?api->relocate_data(0x001ABD30u):data(0x001ABC38u),data(0x001ABC48u)};
+    // Later discs print the bolts as one number, right-aligned, and its
+    // separators over it from formats of their own ("," and ".") in the places
+    // of the thousands and millions formats here; PAL's date is day first.
+    const bool one_number=disc->save_right!=0;
+    const uint32_t formats[]={data(0x001ABC28u),data(0x001ABAF0u),one_number?api->relocate_data(disc->save_comma):data(0x001ABB20u),
+        one_number?api->relocate_data(disc->save_stop):data(0x001ABC38u),data(0x001ABC48u)};
     std::string time_fmt,plain_fmt,thousands_fmt,millions_fmt,date_fmt,empty;
     if(!help_format_text(formats[0],time_fmt)||!help_format_text(formats[1],plain_fmt)||!help_format_text(formats[2],thousands_fmt)||
        !help_format_text(formats[3],millions_fmt)||!help_format_text(formats[4],date_fmt)){why="formats";return false;}
@@ -4195,10 +4207,10 @@ bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& 
     const int line=at[0],gap=at[1],icon_h=at[3],count_x=at[4],text_x=at[5],text_y=at[6];
     const int left=int32_t(read_word(list+0x18)),top=int32_t(read_word(list+0x1C)),wide=int32_t(read_word(list+0x20));
     if(left<-512||left>512||top<-512||top>512||wide<0||wide>1024){why="slot list place";return false;}
-    // PAL: how far right of the text's start the bolts end.
-    const auto right_at=pal_disc?api->relocate_data(0x001ABD0Cu):0u;
+    // How far right of the text's start the one number ends.
+    const auto right_at=one_number?api->relocate_data(disc->save_right):0u;
     const int right=guest_range(right_at,4)?int32_t(read_word(right_at)):0;
-    if(pal_disc&&(right<16||right>512)){why="score place="+std::to_string(right);return false;}
+    if(one_number&&(right<16||right>512)){why="score place="+std::to_string(right);return false;}
     std::vector<EditorDraw> texts;
     const auto put=[&](float x,int y,int kind,std::string text){texts.push_back({64.f+.75f*x,float(y+text_y)*hud_down()+9.7f,18.f,0,kind,std::move(text)});};
     const bool listed=read_word(screen)!=10&&read_word(card+8)==2&&int32_t(read_word(card+0x15C))<3&&int32_t(read_word(card+0x164))<0&&int32_t(read_word(pause+0x164))>10;
@@ -4211,12 +4223,12 @@ bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& 
         const auto day=[&](unsigned i){return int(api->memory[row+20+i]);};
         std::string time,number,date,extra;
         if(!number_format(time_fmt,{hours,minutes},time)||
-           !(pal_disc||bolts<1000?number_format(plain_fmt,{bolts},number):bolts<1000000?number_format(thousands_fmt,{bolts/1000,bolts%1000},number):
+           !(one_number||bolts<1000?number_format(plain_fmt,{bolts},number):bolts<1000000?number_format(thousands_fmt,{bolts/1000,bolts%1000},number):
              number_format(millions_fmt,{bolts/1000000,bolts%1000000/1000,bolts%1000},number))||
            !number_format(date_fmt,{day(pal_disc?1:2),day(pal_disc?2:1),day(3)},date)||(count&&!number_format(plain_fmt,{count},extra))){why="slot "+std::to_string(slot)+" values";return false;}
         const float x=float(text_x+icon_h+6);
         put(x,y,3,time);if(count)put(float(text_x+icon_h+2+count_x),y,3,extra);
-        if(pal_disc){
+        if(one_number){
             for(int i=int(number.size())-3;i>0;i-=3)number.insert(size_t(i),thousands_fmt);
             put(x+float(right),y+line,4,number);
         }else put(x,y+line,3,number);
@@ -4295,7 +4307,7 @@ void apply_save_windows(const openrac_play_status& st,uint32_t source,uint32_t l
         if(const auto answers=page_widget(st,source,"func_002C9B88",nullptr);choices.empty()&&answers&&!(read_word(answers+0x10)&hidden_bit)){
             for(const int32_t answer:{4412,4408}){
                 std::string none;std::vector<PromptChoice> one;
-                if(!split_prompt("?"+game(answer),none,one)||one.size()!=1){
+                if(!split_prompt("?"+game(disc_text(answer)),none,one)||one.size()!=1){
                     const auto msg="Native+ menu window: question kept: answer "+std::to_string(answer);
                     if(msg!=save_question_status){save_question_status=msg;log(OPENRAC_LOG_INFO,msg);}
                     return;
@@ -4480,9 +4492,9 @@ void sync_options() {
         const auto w=read_word(source+0xEC+4*i);if(!w)continue;
         if(!guest_range(w,0x28)){refuse("widget address");return;}
         const auto u=read_word(w),d=read_word(w+4),f=read_word(w+0x10);
-        if((st.level==1&&u!=(pal_disc?0x00346C68u:0x00344B10u)&&u!=(pal_disc?0x00346C20u:0x00344AC8u))||!guest_range(u,4)||!guest_range(d,4)||!api->function_at(u)||!api->function_at(d)||f>0xffffu){refuse("widget callback update="+std::to_string(u)+" draw="+std::to_string(d)+" flags="+std::to_string(f));return;}
+        if((st.level==1&&u!=disc->options_first&&u!=disc->options_second)||!guest_range(u,4)||!guest_range(d,4)||!api->function_at(u)||!api->function_at(d)||f>0xffffu){refuse("widget callback update="+std::to_string(u)+" draw="+std::to_string(d)+" flags="+std::to_string(f));return;}
         if(std::any_of(candidate.begin(),candidate.end(),[&](const HiddenPanel& p){return p.address==w;})){refuse("duplicate widget");return;}
-        first|=u==(pal_disc?0x00346C68u:0x00344B10u);second|=u==(pal_disc?0x00346C20u:0x00344AC8u);
+        first|=u==disc->options_first;second|=u==disc->options_second;
         candidate.push_back({w,u,d,(f&hidden_bit)!=0});
     }
     if(candidate.size()!=2||(st.level==1&&(!first||!second))||(candidate.size()==2&&candidate[0].update==candidate[1].update)){refuse("expected two Options widgets");return;}
@@ -5912,8 +5924,9 @@ extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
-    if(safe(a->game)!="rac2" || (safe(a->version)!="ntsc"&&safe(a->version)!="pal")) {a->fail(m,(std::string("Native+ ")+version+" is for RAC2 NTSC and PAL").c_str()); return 1;}
+    if(safe(a->game)!="rac2" || (safe(a->version)!="ntsc"&&safe(a->version)!="ntsc2"&&safe(a->version)!="pal")) {a->fail(m,(std::string("Native+ ")+version+" is for RAC2 NTSC-U v1.01 and v2.00 and PAL").c_str()); return 1;}
     pal_disc=safe(a->version)=="pal";
+    disc=pal_disc?&pal::layout:safe(a->version)=="ntsc2"?&ntsc2::layout:&ntsc_layout;
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();toggles_active=false;toggles_source=0;tab_active=false;tab_index=-1;tab_source=tab_list=tab_count=0;tab_status.clear();submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
     port_rows_taken=port_rows_refused=0;pending_settings.clear();setting_refused.clear();

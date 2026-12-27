@@ -5,14 +5,10 @@
 // mod.cpp: addresses, menu object layouts and text numbers. Sources:
 // rac2-decomp (src/pal, config/pal, aa7bf58) and glawks's PAL menu log of
 // 26 December 2026. Nothing here is used on the NTSC disc.
-#include <algorithm>
-#include <cstdint>
-#include <iterator>
-
-struct LevelFunction{const char* name;uint32_t exe;uint32_t at[31];};
+#include "disc_layout.hpp"
 
 namespace pal {
-struct Address{uint32_t ntsc,pal;};
+using namespace disc_layout;
 // Executable data and functions, sorted by the NTSC address.
 constexpr Address addresses[]={
     {0x138180,0x138200},{0x1393E0,0x139460},{0x139568,0x1395E8},{0x1395B8,0x139638},{0x188510,0x188590},
@@ -62,14 +58,6 @@ constexpr Address texts[]={
     {0x31F7,0x1109},{0x31FE,0x1110},{0x31FF,0x1111},{0x3202,0x1114},{0x320C,0x111E},{0x3212,0x13DB},
     {0x3213,0x13DC},{0x323F,0x1408},
 };
-template<std::size_t N> constexpr uint32_t find(const Address (&table)[N],uint32_t ntsc){
-    for(const auto& a:table)if(a.ntsc==ntsc)return a.pal;
-    return 0;
-}
-// The front end's objects (NTSC gui+0x39140 .. gui+0x3DBB0). A text label is
-// 0x48 bytes on NTSC and 0x58 on PAL, with its fields at the same places, so
-// everything after a label sits 0x10 further on for each label before it.
-struct MenuObject{uint32_t ntsc,pal;uint32_t labels[8];};
 constexpr MenuObject menu_objects[]={
     {0x39140,0x39160,{0x218,0x260,0x2A8,0x2F0,0x338,0x380,0x3C8}},  // page menu
     {0x39590,0x39620,{0x210,0x258,0x2A0,0x2E8,0x330}},              // Weapons
@@ -86,19 +74,14 @@ constexpr MenuObject menu_objects[]={
     {0x3D5C0,0x3DB28,{0x1A0,0x1E8,0x230}},                          // Sound
     {0x3D900,0x3DE98,{0x1A0,0x1E8,0x230}},                          // Subtitles
 };
-constexpr uint32_t menu_begin=0x39140,menu_end=0x3DBB0;
 // The Weapons page's first text buffer (+0x4A0) also grew, 0x18 to 0x40.
-constexpr uint32_t weapons_object=0x39590,weapons_buffer_end=0x4B8,weapons_buffer_growth=0x28;
-constexpr uint32_t label_size=0x48,label_growth=0x10;
+constexpr uint32_t weapons_buffer_end=0x4B8,weapons_buffer_growth=0x28;
 // The PAL place, from the gui block, of an NTSC one.
 constexpr uint32_t menu_offset(uint32_t ntsc){
-    const MenuObject* object=&menu_objects[0];
-    for(const auto& o:menu_objects)if(o.ntsc<=ntsc)object=&o;
-    const uint32_t field=ntsc-object->ntsc;
-    uint32_t moved=0;
-    for(const auto label:object->labels)if(label&&field>=label+label_size)moved+=label_growth;
-    if(object->ntsc==weapons_object&&field>=weapons_buffer_end)moved+=weapons_buffer_growth;
-    return object->pal+field+moved;
+    const auto& object=object_at(menu_objects,ntsc);
+    const uint32_t field=ntsc-object.ntsc;
+    const bool after=object.ntsc==weapons_object&&field>=weapons_buffer_end;
+    return object.other+field+labels_moved(object,field)+(after?weapons_buffer_growth:0u);
 }
 // Each level's own copy of the menu functions (0 = not in that level).
 constexpr LevelFunction level_functions[]={
@@ -151,4 +134,10 @@ constexpr LevelFunction level_functions[]={
     {"func_002DC900",0x002DD600u,{0x003581B8,0x0034E390,0x0035F230,0x00359908,0x0037BC18,0x0036A640,0x003996C0,0x0034E0C0,0x00366758,0x003554B0,0x0036C450,0x0036CA78,0x0035DAC8,0x00361C30,0x003628E8,0x00370E80,0x0034FF80,0x0035B818,0x00374440,0x00355F40,0x0036E368,0,0x0035BAC0,0x003601D8,0x0034F720,0x00364680,0x00357C48,0,0,0,0x00358AE0}},
     {"func_002CC6B0",0x002CD520u,{0x003480D8,0x0033E2B0,0x0034F150,0x00349828,0x0036BB38,0x0035A560,0x003895E0,0x0033DFE0,0x00356678,0x003453D0,0x0035C370,0x0035C998,0x0034D9E8,0x00351B50,0x00352808,0x00360DA0,0x0033FEA0,0x0034B738,0x00364360,0x00345E60,0x0035E288,0,0x0034B9E0,0x003500F8,0x0033F640,0x003545A0,0x00347B68,0,0,0,0x00348A00}},
 };
+constexpr DiscLayout layout{
+    "rac2-pal",std::begin(addresses),std::end(addresses),std::begin(texts),std::end(texts),
+    std::begin(level_functions),std::end(level_functions),menu_offset,
+    0x5B70,0x3D0,0x550,0x610,0x198,
+    0x00282F78,0x0033EE40,0x0033EF78,0x002856E0,0x003449B0,0x00346C68,0x00346C20,
+    0x001ABD0C,0x001ABD28,0x001ABD30,64};
 }
