@@ -2103,6 +2103,14 @@ int main(){
   assert(drawn.size()==2&&std::abs(drawn[0][1]-pal_down(100))<.01f&&std::abs(drawn[0][1]+drawn[0][3]-pal_down(150))<.01f);
   assert(drawn[1][2]==20.f&&std::abs(drawn[1][1]+10.f-pal_down(110))<.01f);
   assert(!page.image_quad);
+  // OpenRAC searches every function of the game for a name it does not have,
+  // and PAL has none of the NTSC names: never ask there.
+  static int asked=0;
+  openrac_api counting=*api;counting.function=[](const char*)->void*{++asked;return nullptr;};
+  const auto* const host=api;api=&counting;
+  assert(!level_function(0x00300000,1,"func_002CC6B0")&&!native_function(0x00300000,0x002CE818u,"func_002CD878")&&asked==0);
+  pal_disc=false;assert(!native_function(0x00300000,0x002CD878u,"func_002CD878")&&asked==1);
+  api=host;
  }
  pal_disc=false;
  std::cout<<"Mock menu integration tests passed\n";

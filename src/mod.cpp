@@ -60,7 +60,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-pal.2";
+constexpr char version[] = "0.2.1-pal.3";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -595,6 +595,11 @@ void probe_status(const std::string& msg) {
 }
 constexpr uint32_t ram_end=0x02000000u, hidden_bit=4u;
 constexpr uint32_t pal_language=0x001A7C3Cu;
+// A game function by its NTSC name, for comparing with function_at. PAL has none
+// of these names, and a name OpenRAC does not know costs it a walk through every
+// function of every level (several a frame took the PAL menus under 20 fps), so
+// PAL goes by the addresses of pal_layout.hpp alone.
+void* game_function(const char* name){return !pal_disc&&api->function?api->function(name):nullptr;}
 uint32_t exe_address(uint32_t ntsc){return pal_disc?pal::find(pal::addresses,ntsc):ntsc;}
 // An executable address in the level's own copy; 0 when PAL has no such data.
 uint32_t relocate(uint32_t ntsc){const auto at=exe_address(ntsc);return at?api->relocate_data(at):0;}
@@ -881,9 +886,8 @@ void sync_suppression() {
         // The relocated pair below was observed on the actual Native+ clone.
         // For other levels require matching native function identities.
         const auto named_camera_pair=[](uint32_t update,uint32_t draw) {
-            if(!api->function) return false;
-            const auto u=api->function("func_0033C590");
-            const auto d=api->function("func_0033C738");
+            const auto u=game_function("func_0033C590");
+            const auto d=game_function("func_0033C738");
             return u && d && api->function_at(update)==u && api->function_at(draw)==d;
         };
         // A cloned mod page points to exactly the Camera page's widget(s).
@@ -1795,7 +1799,7 @@ bool native_function(uint32_t address,uint32_t native,const char* name){
     if(address==native)return true;
     if(!api->function_at||!api->function||!guest_range(address,4))return false;
     const auto at=api->function_at(address);
-    const auto f=api->function(name);
+    const auto f=game_function(name);
     return at&&f&&at==f;
 }
 // The game's bytes as they are, control codes included.
@@ -2729,7 +2733,7 @@ bool sync_camera(const openrac_play_status& st,uint32_t source,uint32_t gui,uint
     for(unsigned i=0;i<14;++i){const auto w=read_word(source+0xEC+4*i);if(!w)continue;
         if(!guest_range(w,0x28))return false;
         const auto u=read_word(w),d=read_word(w+4),f=read_word(w+0x10);
-        const bool named=api->function&&api->function("func_0033C590")&&api->function("func_0033C738")&&api->function_at(u)==api->function("func_0033C590")&&api->function_at(d)==api->function("func_0033C738");
+        const bool named=game_function("func_0033C590")&&game_function("func_0033C738")&&api->function_at(u)==game_function("func_0033C590")&&api->function_at(d)==game_function("func_0033C738");
         const bool observed=st.level==1&&w==exe_address(0x001AB400u)&&u==camera_update()&&d==camera_update()+camera_draw_delta();
         const auto links=options_links(table,count);
         const bool linked=links.camera!=0&&links.camera==source;
