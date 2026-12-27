@@ -2,14 +2,16 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
   "api": "1.42",
   "games": {
     "rac2": [
-      "ntsc"
+      "ntsc",
+      "ntsc2",
+      "pal"
     ]
   },
   "settings": [
@@ -54,11 +56,19 @@
       "section": "Pause screens"
     },
     {
+      "key": "hover_sound",
+      "name": "Menu hover sound",
+      "type": "bool",
+      "default": true,
+      "description": "Play the game's cursor sound when the mouse moves to another menu row or item.",
+      "section": "Pause screens"
+    },
+    {
       "key": "pause_theme",
       "name": "Pause menu theme",
       "type": "choice",
       "default": "default",
-      "description": "Sets the theme for the main pause menu, Options and supported Options submenus.",
+      "description": "Default follows the game's layout. Proto gives the main pause menu the look of the game's prototype; its other pages are Default's. Native+ has its own frames and lists.",
       "section": "Appearance",
       "choices": [
         {
@@ -67,7 +77,7 @@
         },
         {
           "value": "beta",
-          "name": "Beta"
+          "name": "Proto"
         },
         {
           "value": "native_plus",

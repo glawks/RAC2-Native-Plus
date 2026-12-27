@@ -97,7 +97,7 @@ def verify(tag: str, dist: Path, root: Path) -> None:
         missing = [n for n in NOTICES if n not in files]
         if missing:
             raise ValueError(f"Licence notices missing in combined ZIP: {missing}")
-        if manifest.get("games") != {"rac2": ["ntsc"]}:
+        if manifest.get("games") != {"rac2": ["ntsc", "ntsc2", "pal"]}:
             raise ValueError("Unexpected supported game versions")
     print(f"Release verification passed: {tag}, {len(PLATFORMS)} platforms, "
           f"{len(names)} archives and SHA256SUMS")

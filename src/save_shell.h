@@ -33,6 +33,8 @@ inline classic_weapons::Mask submenu(){
 // chosen one can take its own colour (each slot_step below the last).
 constexpr float slot_step=247.7f;
 constexpr float slot_step_overlay=slot_step*448.f/1152.f;
+// The first slot's frame in overlay units, for the mouse.
+constexpr float slot_left=64.f+42*.25f,slot_right=64.f+487*.25f,slot_top=91*7.f/18.f,slot_height=237*7.f/18.f;
 constexpr float slot_image_bottom=332.f/1152.f; // of the picture's height
 // The memory card's outline in the game's picture of it. The picture's blue
 // square round the card stays covered (dev.128).
