@@ -17,7 +17,7 @@ The game still handles selection, saving and sounds. If Native+ does not recogni
 
 ## Install
 
-You need OpenRAC with Going Commando set up from the **NTSC-U v1.01** disc. Other discs are not supported yet.
+You need OpenRAC with Going Commando set up from the **NTSC-U v1.01** disc or the **PAL** disc (SCES-51607) in English. In another language on the PAL disc, the game keeps its own menus. Other discs are not supported yet.
 
 1. In the OpenRAC launcher, open the **Mods** tab and choose **Add from a link**.
 2. Paste `https://github.com/glawks/RAC2-Native-Plus`.
