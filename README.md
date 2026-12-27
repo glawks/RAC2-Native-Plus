@@ -10,7 +10,8 @@ An [OpenRAC](https://openrac.dev) mod that redraws the pause menus of Ratchet & 
 - **Three pause themes:** Default follows the game's own layout, Proto gives the main pause menu the look of the game's prototype and is the same as Default everywhere else, and Native+ has its own frames and lists.
 - **Six colourways:** Classic, Blue, Violet, Amber, Grey, or your own red, green and blue.
 - **Sharper icons:** weapon, gadget and item icons are rebuilt at a higher resolution from your own copy of the game.
-- **Mouse support** on the equipment screens and menu lists, and the left stick works as a D-pad.
+- **Equipped weapon marked:** the weapon in your hand has a light outline on the Weapons page, custom weapons too.
+- **Mouse support** on the equipment screens, menu lists, Save and Load, with the game's cursor sound when you point at another row (it can be switched off), and the left stick works as a D-pad.
 - **Mod browser:** see your installed mods and their current settings from the pause menu. Native+'s own settings can be changed there; other mods' are changed in the launcher.
 
 The game still handles selection, saving and sounds. If Native+ does not recognise a page, the game's own page stays.
@@ -48,7 +49,7 @@ Please [open an issue](https://github.com/glawks/RAC2-Native-Plus/issues). It he
 
 ## Works with
 
-[Custom Weapon Framework](https://github.com/glawks/custom-weapon-framework) (0.63.0 or later is best) and [Expanded Quick Select](https://github.com/glawks/expanded-quick-select). Neither is needed.
+[Custom Weapon Framework](https://github.com/glawks/custom-weapon-framework) (0.68.1 or later is best) and [Expanded Quick Select](https://github.com/glawks/expanded-quick-select). Neither is needed.
 
 ## Build
 
