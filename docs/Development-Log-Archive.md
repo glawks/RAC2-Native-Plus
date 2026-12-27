@@ -2,6 +2,20 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-26 — 0.2.1-pal.1 English PAL test build (own branch, not dev)
+
+- glawks chose to start PAL now, English only. The code keeps the NTSC v1.01 addresses, menu offsets and text numbers; on the PAL disc `src/pal_layout.hpp` translates them (`exe_address`, `relocate`, `menu_object`, `disc_text`, `level_function`). NTSC takes the old path. Another PAL language leaves the menus the game's own.
+- PAL differences handled: Options has no Subtitles row, Movies shows three rows, save slots right-align one bolt number and put the day first.
+- PAL's sound mode was shown the wrong way round, so it is corrected there. The NTSC decomp has the same logic, so NTSC's Mono/Stereo is probably swapped too; left alone until glawks checks it.
+- Tested: UBSan mock on NTSC, tests/pal_layout_test.cpp, and a replay of glawks's PAL menu log (Oozla, not committed: game data) in which every pause page takes the theme and is restored on leaving. That replay does not show positions on screen. glawks to check in game: every pause page, on several planets.
+
+## 2026-12-26 — 0.2.1-dev.2 Beta is now Proto, and only its pause menu differs
+
+- glawks: the prototype's pages match the final game except the main pause menu, so Beta's other pages should be Default's; and Proto is the more accurate name. This replaces the per-page Beta design of dev.119 to dev.121 (src/beta_shell.h, its slot borders and panel frame are removed).
+- Under Proto every page but the pause menu goes through Default's code (default_pages()): frames, rows, mouse areas, colour bars. With Classic those pages are the game's own, and the Mods row opens the Native+ hub; the extra Native+ row in Options is only in the Native+ theme.
+- The saved setting is still "beta", so an existing choice is kept. The page windows are one set again, made once at load.
+- Tested: UBSan mock (Proto and Default draw the same Options and Camera pages, Classic leaves them to the game, pause menu rows and mouse), real-SDK clang check. glawks to check in game: Proto in Classic and in a colour, the way from the pause menu into each page and back, switching themes on the Appearance page.
+
 ## 2026-12-26 — 0.2.1-dev.1 Ready for OpenRAC's menu rows; Video host patch removed
 
 - glawks: build against OpenRAC pull request 1533 (read at b8a80d6d, not merged) and remove the patch file. The host patch, the code that looked for it, its tests and its docs are gone.
