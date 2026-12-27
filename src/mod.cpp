@@ -583,6 +583,10 @@ constexpr uint32_t ram_end=0x02000000u, hidden_bit=4u;
 // The PAL disc (pal_layout.hpp). The code below names everything by its NTSC
 // v1.01 address, object offset and text number; these find the PAL one.
 bool pal_disc=false;
+// The game's 2D picture is 512 x 416 on NTSC and 512 x 448 on PAL (SetPalMode);
+// Native+'s overlay is 448 lines tall on both.
+float hud_lines(){return pal_disc?448.f:416.f;}
+float hud_down(){return 448.f/hud_lines();}
 constexpr uint32_t pal_language=0x001A7C3Cu;
 uint32_t exe_address(uint32_t ntsc){return pal_disc?pal::find(pal::addresses,ntsc):ntsc;}
 // An executable address in the level's own copy; 0 when PAL has no such data.
@@ -1636,7 +1640,7 @@ NativeChrome native_chrome;
 bool quick_select_themed(){return native_chrome.object&&native_chrome.view==View::quick_select&&equipment_page_current(editor_source);}
 View native_chrome_view(){return native_chrome.object?native_chrome.view:View::list;}
 std::string native_chrome_sample;
-constexpr float hud_to_overlay_x=.75f, hud_to_overlay_y=448.f/416.f;
+constexpr float hud_to_overlay_x=.75f;
 // Keep the hue family and alpha; dark fills take the colourway's own fill
 // and shadow, bright trims keep their brightness in the colourway's edge hue.
 uint32_t native_chrome_colour(uint32_t value,int theme){
@@ -1684,7 +1688,7 @@ std::vector<SlotMark> native_slot_marks(const NativeLayout& layout,uint32_t obj,
             const int item=int(int16_t(uint16_t(api->memory[entry+6]|(api->memory[entry+7]<<8))));
             const float gx=sx*col+bx+ox,gy=sy*row+by+oy;
             if(std::abs(gx)>1024||std::abs(gy)>1024){marks.clear();return marks;}
-            marks.push_back({64.f+gx*hud_to_overlay_x,gy*hud_to_overlay_y,item>0&&item==equipped_item});
+            marks.push_back({64.f+gx*hud_to_overlay_x,gy*hud_down(),item>0&&item==equipped_item});
         }
     }
     if(!marks.empty())sample+=" first="+std::to_string(marks.front().x)+","+std::to_string(marks.front().y);
@@ -1963,7 +1967,7 @@ void apply_help_icons(uint32_t obj,Snapshot& next,std::string& sample){
             const auto colour=read_word((read_word(record)&&api->memory[record+4])?alternate:normal);
             IconDraw d{};d.slot=slot;d.icon=icon;d.frame=0;
             d.x=64.f+(px+size*.5f)*hud_to_overlay_x;d.hw=size*.5f*hud_to_overlay_x;
-            d.y=(vt+vb)*.5f*hud_to_overlay_y;d.hh=(vb-vt)*.5f*hud_to_overlay_y;
+            d.y=(vt+vb)*.5f*hud_down();d.hh=(vb-vt)*.5f*hud_down();
             d.v0=(vt-top)/size;d.v1=(vb-top)/size;
             d.tint=guest_to_overlay((colour&0xFFFFFFu)|0x80000000u);
             draws.push_back(d);
@@ -2203,7 +2207,7 @@ void apply_wheel_icons(uint32_t obj,Snapshot& next,std::string& sample){
         value=(value&0x00ffffffu)|cell.alpha;
         const auto centre=wheel_slot_centre(px+hud_hw,py+hud_hh);
         const float size=wheel_icon_size/32.f;
-        next.icon_draws.push_back({64.f+centre.first*hud_to_overlay_x,centre.second*hud_to_overlay_y,hud_hw*size*hud_to_overlay_x,hud_hh*size*hud_to_overlay_y,slot,icon,frame,guest_to_overlay(value)});
+        next.icon_draws.push_back({64.f+centre.first*hud_to_overlay_x,centre.second*hud_down(),hud_hw*size*hud_to_overlay_x,hud_hh*size*hud_down(),slot,icon,frame,guest_to_overlay(value)});
         ++drawn;
     }
     sample+=" wheel=Native+ "+std::to_string(drawn);
@@ -2228,7 +2232,7 @@ void apply_page_icons(const NativeLayout& layout,uint32_t obj,Snapshot& next,std
     // The sprite's position is its top-left corner (glawks's dev.90 captures:
     // icons centred on it sat half an icon up and left of the cells).
     const float hud_hw=sx<=4.f?16.f*sx:sx*.5f,hud_hh=sy<=4.f?16.f*sy:sy*.5f;
-    const float hw=hud_hw*hud_to_overlay_x,hh=hud_hh*hud_to_overlay_y;
+    const float hw=hud_hw*hud_to_overlay_x,hh=hud_hh*hud_down();
     std::set<int> items;std::vector<IconDraw> draws;unsigned missing=0;
     {   std::lock_guard<std::mutex> lock(runtime_icons_mutex);
         for(const auto& g:layout.grids){
@@ -2254,7 +2258,7 @@ void apply_page_icons(const NativeLayout& layout,uint32_t obj,Snapshot& next,std
                 uint32_t tint=cell.disabled?0x80808080u:0x60F0F0B0u;
                 if(g.meter&&cell.item>0&&cell.item<128&&item_icon_colour[cell.item])tint=item_icon_colour[cell.item];
                 const float gx=geo.isx*col+geo.ibx+ox+hud_hw+nudge,gy=geo.isy*row+geo.iby+oy+hud_hh;
-                draws.push_back({64.f+gx*hud_to_overlay_x,gy*hud_to_overlay_y,hw,hh,slot,cell.icon,cell.frame,guest_to_overlay(tint)});
+                draws.push_back({64.f+gx*hud_to_overlay_x,gy*hud_down(),hw,hh,slot,cell.icon,cell.frame,guest_to_overlay(tint)});
             }
         }
     }
@@ -2468,7 +2472,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         const bool pointer=on_grid&&in->pointer_inside&&std::isfinite(in->pointer_x)&&std::isfinite(in->pointer_y);
         const bool click=pointer&&(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0,move=pointer&&(in->mouse_dx!=0||in->mouse_dy!=0);
         int mode=0,col=0,row=0;
-        const bool hit=(click||move)&&native_grid_hit(*layout,obj,in->pointer_x*512.f,in->pointer_y*416.f,mode,col,row);
+        const bool hit=(click||move)&&native_grid_hit(*layout,obj,in->pointer_x*512.f,in->pointer_y*hud_lines(),mode,col,row);
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=editor_source;
             if(hit){
@@ -3352,7 +3356,7 @@ bool apply_help_list(uint32_t list,View view,Snapshot& next,std::string& why){
     const bool log_page=view==View::help_log;
     const float column_top=help_shell::overlay_y(log_page?96.f:94.f),column_bottom=help_shell::overlay_y(604.f);
     const float traced_first=help_shell::overlay_y(log_page?127.9f:131.6f);
-    const auto Y=[](float hud){return hud*448.f/416.f;};
+    const auto Y=[](float hud){return hud*hud_down();};
     // The game's rect must sit inside the traced column; otherwise use the
     // traced first row (the scroll still comes from the game).
     const bool native_rect=h>=40&&h<=416&&Y(float(y))>=column_top-24.f&&Y(float(y+h))<=column_bottom+24.f&&Y(float(first+height/2))<column_top+60.f;
@@ -3418,8 +3422,8 @@ uint32_t page_widget(const openrac_play_status& st,uint32_t source,const char* d
 bool panel_has_picture(uint32_t w);
 void apply_specials_list(View editor,std::vector<int32_t>& blank,Snapshot& next,std::string& why){
     const auto X=[](float x){return 64.f+.75f*x;};
-    const auto Ys=[](float y){return y*448.f/416.f+8.5f;};
-    const auto Ym=[](float y){return y*448.f/416.f+9.7f;};
+    const auto Ys=[](float y){return y*hud_down()+8.5f;};
+    const auto Ym=[](float y){return y*hud_down()+9.7f;};
     const auto data=[&](uint32_t a){return api->relocate_data?relocate(a):0u;};
     const auto text_of=[&](int32_t id,std::string& text){
         const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
@@ -3517,8 +3521,8 @@ void apply_specials_list(View editor,std::vector<int32_t>& blank,Snapshot& next,
 }
 void apply_specials_texts(View editor,std::vector<int32_t>& blank,Snapshot& next,std::string& why){
     const auto X=[](float x){return 64.f+.75f*x;};
-    const auto Ys=[](float y){return y*448.f/416.f+8.5f;};
-    const auto Ym=[](float y){return y*448.f/416.f+9.7f;};
+    const auto Ys=[](float y){return y*hud_down()+8.5f;};
+    const auto Ym=[](float y){return y*hud_down()+9.7f;};
     const auto data=[&](uint32_t a){return api->relocate_data?relocate(a):0u;};
     const auto text_of=[&](int32_t id,std::string& text){
         const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
@@ -3692,7 +3696,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
             // units (text left x, top y); Native+ draws them at the same
             // places: x 64 + .75x, centre y*448/416 + 8.5 (title + 7.3).
             const auto X=[](float x){return 64.f+.75f*x;};
-            const auto Y=[](float y){return y*448.f/416.f+8.5f;};
+            const auto Y=[](float y){return y*hud_down()+8.5f;};
             const auto text_of=[&](int32_t id,std::string& text){
                 const auto a=original_text_lookup?uint32_t(original_text_lookup(id)):0u;
                 blank.push_back(id);
@@ -3726,7 +3730,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
             else{
                 std::string size_line,planet_line;
                 if(!help_sprintf(line_fmt,0,size,size_line)||!help_sprintf(line_fmt,0,planet,planet_line))why="Monsterpedia line format "+line_fmt;
-                next.editor_texts.push_back({X(154),26*448.f/416.f+7.3f,20,0,editor_centre,heading});
+                next.editor_texts.push_back({X(154),26*hud_down()+7.3f,20,0,editor_centre,heading});
                 next.editor_texts.push_back({X(31),Y(62)-3.2f,16,0,3,health});
                 next.editor_texts.push_back({X(31),Y(92)-3.2f,16,0,3,armor});
                 next.editor_texts.push_back({X(31),Y(122)-3.2f,16,0,3,tough});
@@ -4212,7 +4216,7 @@ bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& 
     const int right=guest_range(right_at,4)?int32_t(read_word(right_at)):0;
     if(pal_disc&&(right<16||right>512)){why="score place="+std::to_string(right);return false;}
     std::vector<EditorDraw> texts;
-    const auto put=[&](float x,int y,int kind,std::string text){texts.push_back({64.f+.75f*x,float(y+text_y)*448.f/416.f+9.7f,18.f,0,kind,std::move(text)});};
+    const auto put=[&](float x,int y,int kind,std::string text){texts.push_back({64.f+.75f*x,float(y+text_y)*hud_down()+9.7f,18.f,0,kind,std::move(text)});};
     const bool listed=read_word(screen)!=10&&read_word(card+8)==2&&int32_t(read_word(card+0x15C))<3&&int32_t(read_word(card+0x164))<0&&int32_t(read_word(pause+0x164))>10;
     if(listed)for(int slot=0;slot<4;++slot){
         const uint32_t row=card+0x30u+28u*unsigned(slot);
@@ -5584,7 +5588,7 @@ void draw(void*,const openrac_overlay* o) {
                 // 64 + 0.75x, down y * 448/416. d.x, d.y is the text window's
                 // top left (the native anchor); it ends 3 short on the right.
                 const auto X=[&](float px){return nx(64.f+.75f*px);};
-                const auto Y=[&](float py){return py*448.f/416.f;};
+                const auto Y=[&](float py){return py*hud_down();};
                 const float l=X(d.x),r=X(d.x+d.w-3.f),top=Y(d.y),bottom=Y(d.y+d.h);
                 const float pitch=Y(d.line),size=pitch*1.1f;
                 const auto lines=p.wrap_game_text(d.text,size,r-l);

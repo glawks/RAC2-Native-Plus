@@ -7,6 +7,7 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks chose to start PAL now, English only. The code keeps the NTSC v1.01 addresses, menu offsets and text numbers; on the PAL disc `src/pal_layout.hpp` translates them (`exe_address`, `relocate`, `menu_object`, `disc_text`, `level_function`). NTSC takes the old path. Another PAL language leaves the menus the game's own.
 - PAL differences handled: Options has no Subtitles row, Movies shows three rows, save slots right-align one bolt number and put the day first.
 - PAL's sound mode was shown the wrong way round, so it is corrected there. The NTSC decomp has the same logic, so NTSC's Mono/Stereo is probably swapped too; left alone until glawks checks it.
+- After pal.1, not built yet: glawks saw many pages slightly off in game. PAL draws its menus 448 lines tall, not 416, so `hud_down()`/`hud_lines()` replace the fixed 448/416. The fixed frames wait for glawks's pictures.
 - Tested: UBSan mock on NTSC, tests/pal_layout_test.cpp, and a replay of glawks's PAL menu log (Oozla, not committed: game data) in which every pause page takes the theme and is restored on leaving. That replay does not show positions on screen. glawks to check in game: every pause page, on several planets.
 
 ## 2026-12-25 — 0.2.0 First public release, five platforms
