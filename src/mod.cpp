@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-dev.6";
+constexpr char version[] = "0.2.1-dev.7";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -513,7 +513,7 @@ struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; bool over_rims=false; };
-struct Snapshot { bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+struct Snapshot { bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
 // The words of the disc's language; null for English, where every text is
 // drawn as it is written here. Made on the game's thread (sync_words); a
 // Snapshot takes it along to the drawing.
@@ -1289,6 +1289,28 @@ bool custom_weapon_page(){
     if(!guest_range(cells&~3u,24*10+4))return false;
     for(unsigned i=0;i<24;++i)if((unsigned(api->memory[cells+10*i+6])|(unsigned(api->memory[cells+10*i+7])<<8))==33u)return true;
     return false;
+}
+// The cell of the weapon in the hand, which the game frames brighter on the
+// slot frame Native+ hides; -1 without one. The menu keeps the chosen item at
+// its state +0x40. An upgraded weapon may carry another item number, so its
+// record (g_item_slot_to_record) counts too. Custom weapons share one borrowed
+// item: no cell is marked when several match.
+int equipped_weapon_cell(){
+    if(!api->relocate_data)return -1;
+    const auto held=relocate(0x001F2840u)+0x40u,cells=relocate(0x00259F58u),records=relocate(0x00139568u);
+    if(!guest_range(held,4)||!guest_range(cells&~3u,24*10+4)||!guest_range(records&~3u,128+4))return -1;
+    const int item=int(read_word(held));
+    if(item<=0||item>=128)return -1;
+    int by_item=-1,by_record=-1,items=0,same=0;
+    for(int i=0;i<24;++i){
+        const auto entry=cells+10u*unsigned(i);
+        const int cell=int(int16_t(uint16_t(api->memory[entry+6]|(api->memory[entry+7]<<8))));
+        if(cell<=0||cell>=128)continue;
+        if(cell==item){by_item=i;++items;}
+        if(api->memory[records+item]&&api->memory[records+cell]==api->memory[records+item]){by_record=i;++same;}
+    }
+    if(items)return items==1?by_item:-1;
+    return same==1?by_record:-1;
 }
 bool item_color_output(uint32_t address){
     return api&&api->memory&&!(address&3u)&&address>=0xE0000000u&&address<=0xE00FFFFCu;
@@ -3099,6 +3121,7 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
                 candidate.slots[1]={};
             }
             for(const auto& part:candidate.slots)if(part.field)write_word(part.field,0);
+            next.weapon_equipped=equipped_weapon_cell();
         }
         // Movement is independent and requires custom slots: the native per-cell frame uses a different origin expression.
         next.weapons_shift=next.weapons_slots&&!next.weapons_classic&&custom_weapon_shift&&capture_weapon_shift(candidate,weapons,existing);
@@ -5643,18 +5666,22 @@ void draw(void*,const openrac_overlay* o) {
             if(s.weapons_slots){
                 // Keep the slot border solid enough to cover the cut-out seam.
                 layer(4,(palette.slot<<8)|255u);
+                // One cell of a page image, by its place in the grid.
+                const auto cell_layer=[&](int image,int cell,uint32_t color){
+                    const float x=(269.f+129.8f*(cell%4))*512.f/1649.f;
+                    const float y=(124.f+104.9f*(cell/4))*448.f/928.f;
+                    const float rr=x+116.f*512.f/1649.f,bb=y+94.f*448.f/928.f;
+                    const float q[]={nx(x),y,nx(rr),y,nx(x),bb,nx(rr),bb};
+                    const float tex[]={x/512.f,y/448.f,rr/512.f,y/448.f,x/512.f,bb/448.f,rr/512.f,bb/448.f};
+                    o->image_quad(o->context,classic_images[image],q,tex,color);
+                };
+                // The weapon in the hand has the near white slot that the
+                // equipped item has on Gadgets.
+                if(s.weapon_equipped>=0)cell_layer(4,s.weapon_equipped,0xF3F3F4FFu);
                 if(!s.weapons_underlay){
                     // Apply margin tint per cell; never draw it over the active
                     // cursor. The mask excludes native icon/XP content.
-                    for(int row=0;row<6;++row)for(int col=0;col<4;++col){
-                        if(row*4+col==s.cursor)continue;
-                        const float x=(269.f+129.8f*col)*512.f/1649.f;
-                        const float y=(124.f+104.9f*row)*448.f/928.f;
-                        const float rr=x+116.f*512.f/1649.f,bb=y+94.f*448.f/928.f;
-                        const float q[]={nx(x),y,nx(rr),y,nx(x),bb,nx(rr),bb};
-                        const float tex[]={x/512.f,y/448.f,rr/512.f,y/448.f,x/512.f,bb/448.f,rr/512.f,bb/448.f};
-                        o->image_quad(o->context,classic_images[5],q,tex,(dark<<8)|(alpha*3/5));
-                    }
+                    for(int cell=0;cell<24;++cell)if(cell!=s.cursor)cell_layer(5,cell,(dark<<8)|(alpha*3/5));
                 }
             }
         }else if(s.weapons_shell){
@@ -5662,23 +5689,23 @@ void draw(void*,const openrac_overlay* o) {
             // coordinates. Never paint over native cell interiors or the preview.
             // Top-layer outlines deliberately leave the grid/preview centres clear.
             const uint32_t edge=s.weapon_edge, dark=s.weapon_fill;
-            const auto frame=[&](float l,float t,float r,float b,bool fill){
+            const auto frame=[&](float l,float t,float r,float b,bool fill,uint32_t edge){
                 const float x=nx(l),w=nx(r)-x,th=1.4f*native_scale;
                 if(fill)p.rect(x,t,w,b-t,dark);
                 p.rect(x,t,w,1.5f,edge);p.rect(x,b-1.5f,w,1.5f,edge);
                 p.rect(x,t+1.5f,th,b-t-3,edge);p.rect(x+w-th,t+1.5f,th,b-t-3,edge);
             };
-            frame(79+shift,23,236+shift,48,true); // title
-            frame(76+shift,57,244+shift,365,false); // 4x6 native grid
+            frame(79+shift,23,236+shift,48,true,edge); // title
+            frame(76+shift,57,244+shift,365,false,edge); // 4x6 native grid
             if(s.weapons_slots)for(int r=0;r<6;++r)for(int c=0;c<4;++c){
                 const float cx=101.5f+40.3f*c+shift,cy=79.8f+50.6f*r;
-                frame(cx-18.f,cy-19.5f,cx+18.f,cy+24.f,false);
+                frame(cx-18.f,cy-19.5f,cx+18.f,cy+24.f,false,r*4+c==s.weapon_equipped?0xF3F3F4FFu:edge);
             }
-            frame(244,24,426,228,false); // preview: clear centre
+            frame(244,24,426,228,false,edge); // preview: clear centre
             // Restore the missing preview trough as artwork only; do not invent XP.
-            frame(274,212.5f,402,220.5f,true);
-            frame(238,339,428,376,true); // ammo
-            frame(159,379,428,417,weapon_exit_replaced); // item name / Exit
+            frame(274,212.5f,402,220.5f,true,edge);
+            frame(238,339,428,376,true,edge); // ammo
+            frame(159,379,428,417,weapon_exit_replaced,edge); // item name / Exit
         }
         if(s.weapons_shell&&hd_weapon_icons&&o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad){
             std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);

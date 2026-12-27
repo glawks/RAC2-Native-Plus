@@ -963,6 +963,20 @@ int main(){
  phase=OPENRAC_PLAY_MENU;frame_cb(nullptr);assert(hd_weapon_icons);
  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);assert((get(col_c)&0xff000000u)==0&&get(col_a)==fake_xp1&&get(col_b)==fake_xp2);}
  {int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls>=before+24);}
+ // The weapon in the hand has the white slot, by its item or by its record.
+ {const uint32_t cells=0x00259F58;std::vector<uint8_t> stock(ram+cells,ram+cells+240);const uint32_t held=get(state_addr+0x40);
+  for(int i=0;i<24;++i){ram[cells+10*i+6]=uint8_t(preload_items[i]);ram[cells+10*i+7]=0;}
+  const auto drawn=[&]{frame_cb(nullptr);const int before=image_calls;overlay_callback(nullptr,&o);return image_calls-before;};
+  put(state_addr+0x40,0);const int plain=drawn();assert(snapshot.weapon_equipped==-1);
+  for(int i:{0,9,23}){put(state_addr+0x40,preload_items[i]);assert(drawn()==plain+1&&snapshot.weapon_equipped==i);}
+  int other=1;while(std::find(std::begin(preload_items),std::end(preload_items),other)!=std::end(preload_items))++other;
+  const uint8_t record=ram[0x00139568+other];ram[0x00139568+other]=0;
+  put(state_addr+0x40,other);assert(drawn()==plain&&snapshot.weapon_equipped==-1); // a gadget
+  ram[0x00139568+other]=ram[0x00139568+preload_items[5]];assert(drawn()==plain+1&&snapshot.weapon_equipped==5);
+  ram[0x00139568+other]=record;
+  ram[cells+6]=ram[cells+16]=33;put(state_addr+0x40,33);assert(drawn()<=plain&&snapshot.weapon_equipped==-1); // two custom weapons
+  put(state_addr+0x40,held);std::copy(stock.begin(),stock.end(),ram+cells);frame_cb(nullptr);
+  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);}}
  // Custom Weapon Framework's second page: page 1's icons must not stay over it.
  {const uint32_t cells=0x00259F58;std::vector<uint8_t> stock(ram+cells,ram+cells+240);
   const auto draw_page1=[&]{for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);}};
