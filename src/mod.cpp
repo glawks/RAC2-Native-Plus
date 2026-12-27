@@ -60,7 +60,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-pal.1";
+constexpr char version[] = "0.2.1-pal.2";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -393,6 +393,20 @@ void reset_pointer_input(){analog_seen=mouse_seen=false;analog_dir=0;analog_puls
 // The colour bars on the Appearance page, in the same units as pointer_row.
 struct SliderSpan{float left,right;};
 SliderSpan slider_span(){return pause_theme==PauseTheme::beta?SliderSpan{218,332}:SliderSpan{218,372};}
+// The PAL disc (pal_layout.hpp). The code below names everything by its NTSC
+// v1.01 address, object offset and text number; these find the PAL one.
+bool pal_disc=false;
+// The game's 2D picture is 512 x 416 on NTSC and 512 x 448 on PAL (SetPalMode),
+// and PAL draws the same menus in it line for line, so they end higher up the
+// screen. Everything is laid out for NTSC, and the pages that lie over the
+// game's own art are drawn through pal_down: measured from glawks's captures
+// of 16 pages on both discs (a 0.9225..0.9235, b 1.3 on every page).
+float hud_lines(){return pal_disc?448.f:416.f;}
+constexpr float hud_down(){return 448.f/416.f;}
+constexpr float pal_scale=.9228f,pal_offset=1.3f;
+float pal_down(float y){return y*pal_scale+pal_offset;}
+// A pointer height (0..1 of the picture) in the NTSC layout.
+float pal_pointer(float y){return pal_disc?(y-pal_offset/448.f)/pal_scale:y;}
 float pointer_base_x(const openrac_input& in){
     const float aspect=overlay_aspect.load(std::memory_order_relaxed);
     return 256.f+(in.pointer_x-.5f)*512.f*std::min(1.f,(4.f/3.f)/aspect)/std::clamp((16.f/9.f)/aspect,0.85f,1.3334f);
@@ -402,7 +416,7 @@ int pointer_row(const openrac_input& in, View mode, bool transparent, int count,
     if(!in.focused||in.captured||in.overlay||!in.pointer_inside||count<=0||!std::isfinite(in.pointer_x)||!std::isfinite(in.pointer_y))return -1;
     const float aspect=overlay_aspect.load(std::memory_order_relaxed);
     const float scale=std::clamp((16.f/9.f)/aspect,0.85f,1.3334f);
-    const float x=256.f+(in.pointer_x-.5f)*512.f*std::min(1.f,(4.f/3.f)/aspect), y=in.pointer_y*448.f;
+    const float x=256.f+(in.pointer_x-.5f)*512.f*std::min(1.f,(4.f/3.f)/aspect), y=(pause_theme==PauseTheme::original?pal_pointer(in.pointer_y):in.pointer_y)*448.f;
     const float base=256.f+(x-256.f)/scale;
     const bool plus=pause_theme==PauseTheme::native_plus;
     const bool stock=pause_theme!=PauseTheme::beta;
@@ -580,13 +594,6 @@ void probe_status(const std::string& msg) {
     log(OPENRAC_LOG_INFO,"Native+ panel probe: "+msg);
 }
 constexpr uint32_t ram_end=0x02000000u, hidden_bit=4u;
-// The PAL disc (pal_layout.hpp). The code below names everything by its NTSC
-// v1.01 address, object offset and text number; these find the PAL one.
-bool pal_disc=false;
-// The game's 2D picture is 512 x 416 on NTSC and 512 x 448 on PAL (SetPalMode);
-// Native+'s overlay is 448 lines tall on both.
-float hud_lines(){return pal_disc?448.f:416.f;}
-float hud_down(){return 448.f/hud_lines();}
 constexpr uint32_t pal_language=0x001A7C3Cu;
 uint32_t exe_address(uint32_t ntsc){return pal_disc?pal::find(pal::addresses,ntsc):ntsc;}
 // An executable address in the level's own copy; 0 when PAL has no such data.
@@ -1087,7 +1094,7 @@ void restore_weapons(){
 // the screenshot's cell centres, not the overlay's independent scale.
 int weapon_hit(const openrac_input& in){
     if(!in.pointer_inside||!std::isfinite(in.pointer_x)||!std::isfinite(in.pointer_y))return -1;
-    const float x=in.pointer_x-(weapons.origin?weapon_shift_guest/512.f:0.f),y=in.pointer_y;
+    const float x=in.pointer_x-(weapons.origin?weapon_shift_guest/512.f:0.f),y=pal_pointer(in.pointer_y);
     for(int r=0;r<6;++r)for(int c=0;c<4;++c)if(std::abs(x-(0.097f+0.105f*c))<0.046f&&std::abs(y-(0.18f+0.113f*r))<0.047f)return r*4+c;
     return -1;
 }
@@ -1588,7 +1595,7 @@ constexpr GadgetCell gadget_cells[]={
 };
 const GadgetCell* gadget_hit(const openrac_input& in){
     if(!in.pointer_inside||!std::isfinite(in.pointer_x)||!std::isfinite(in.pointer_y))return nullptr;
-    for(const auto& cell:gadget_cells)if(std::abs(in.pointer_x-cell.x)<.046f&&std::abs(in.pointer_y-cell.y)<.047f)return &cell;
+    for(const auto& cell:gadget_cells)if(std::abs(in.pointer_x-cell.x)<.046f&&std::abs(pal_pointer(in.pointer_y)-cell.y)<.047f)return &cell;
     return nullptr;
 }
 bool gadget_cursor_valid(uint32_t obj){
@@ -3686,7 +3693,7 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
         }else if(editor==View::help_ship){
             if(!game(disc_text(0x3213),title)||!game(disc_text(0x2D55),second)||!game(disc_text(0x3212),third)||!exit_ok())why="Ship Help texts";
             else{
-                next.editor_texts.push_back({183.f,28.f,20,0,editor_centre,title+" "+second});
+                next.editor_texts.push_back({183.f,28.f,20,0,editor_centre,pal_disc?title:title+" "+second}); // PAL: "Ship"
                 next.editor_texts.push_back({397.5f,133.3f,20,0,editor_centre,third});
                 next.editor_texts.push_back({397.5f,152.7f,20,0,editor_centre,title});
                 next.editor_texts.push_back({398.f,210.f,0,70,editor_prompt_exit,"Exit"});
@@ -5327,12 +5334,32 @@ void plus_footer(const Paint& p,float l,float t,float r,const char* back){
     p.gadget_prompt(l+w*.22f,t+20,w*.33f,0xE3F5FFFF,false,"Select");
     p.gadget_prompt(l+w*.78f,t+20,w*.33f,0xE3F5FFFF,true,back);
 }
+// The overlay as a page over PAL's art sees it: every height goes through
+// pal_down. The SDK's own text keeps its size and moves with its middle.
+thread_local const openrac_overlay* pal_overlay=nullptr;
+openrac_overlay pal_page_overlay(const openrac_overlay* o){
+    openrac_overlay out{};
+    std::memcpy(&out,o,std::min<size_t>(o->size,sizeof out));
+    out.size=uint32_t(std::min<size_t>(o->size,sizeof out));
+    pal_overlay=o;
+    out.rect=[](void* c,float x,float y,float w,float h,uint32_t rgba){pal_overlay->rect(c,x,pal_down(y),w,h*pal_scale,rgba);};
+    out.text=[](void* c,float x,float y,float h,uint32_t rgba,const char* t){pal_overlay->text(c,x,pal_down(y+h*.5f)-h*.5f,h,rgba,t);};
+    if(out.image_quad)out.image_quad=[](void* c,int image,const float xy[8],const float uv[8],uint32_t rgba){
+        const float to[]={xy[0],pal_down(xy[1]),xy[2],pal_down(xy[3]),xy[4],pal_down(xy[5]),xy[6],pal_down(xy[7])};
+        pal_overlay->image_quad(c,image,to,uv,rgba);
+    };
+    return out;
+}
 void draw(void*,const openrac_overlay* o) {
     if(!o || o->size<offsetof(openrac_overlay,phase)+sizeof(o->phase) || o->phase!=OPENRAC_OVERLAY_MENU || !o->rect || !o->text || !o->text_width)return;
     Snapshot s; {std::lock_guard<std::mutex> lock(snapshot_mutex);s=snapshot;}
     if(!s.visible || s.native_font)return; // Fully native: no custom text or artwork, even in confirmation dialogs.
     const bool under=o->size>=offsetof(openrac_overlay,layer)+sizeof(o->layer) && o->layer==OPENRAC_OVERLAY_LAYER_UNDER_HUD;
     if(under)return; // No custom fill in the under-HUD pass; it tinted native rows in dev.11.
+    openrac_overlay pal_page{};
+    if(pal_disc&&(s.native_layout||s.view==View::weapons||s.view==View::gadgets||s.view==View::items||s.view==View::quick_select||help_page_view(s.view))){
+        pal_page=pal_page_overlay(o);o=&pal_page;
+    }
     Paint p{o}; p.transparent=s.transparent&&!s.asking; constexpr uint32_t white=0xE3F5FFFF, pale=0xA8CEDFFF, dim=0x83B1C8FF;
     // Native UI is centred on its 4:3 canvas. Overlay coordinates are 512x448
     // over the full picture. Infer the aspect correction from the SDK font metric

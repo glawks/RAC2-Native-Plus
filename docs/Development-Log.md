@@ -2,12 +2,17 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-27 — 0.2.1-pal.2 PAL pages at PAL's height (own branch, not dev)
+
+- glawks: many pal.1 pages looked slightly off, with captures of the game's own PAL pages. Measured against their NTSC captures of 16 pages, PAL has the same layout but 92.3% as tall (its picture is 448 lines, NTSC's 416). Pages over the game's art, and all of the Default theme, are now drawn through `pal_down()`; the mouse uses `pal_pointer()`, and grids use the 448-line picture. Native+ and Beta's own list pages keep their size.
+- PAL's Ship page is titled "Ship", not "Ship Help".
+- Tested: UBSan mock (NTSC, and the PAL height), and the replayed PAL log drawn over glawks's captures: the frames lie on the game's on every page shown. glawks to check in game: every page again, mouse on Weapons, Gadgets, Items and Quick Select, and the pages without a capture (first pause menu, Special, Options and its pages).
+
 ## 2026-12-26 — 0.2.1-pal.1 English PAL test build (own branch, not dev)
 
 - glawks chose to start PAL now, English only. The code keeps the NTSC v1.01 addresses, menu offsets and text numbers; on the PAL disc `src/pal_layout.hpp` translates them (`exe_address`, `relocate`, `menu_object`, `disc_text`, `level_function`). NTSC takes the old path. Another PAL language leaves the menus the game's own.
 - PAL differences handled: Options has no Subtitles row, Movies shows three rows, save slots right-align one bolt number and put the day first.
 - PAL's sound mode was shown the wrong way round, so it is corrected there. The NTSC decomp has the same logic, so NTSC's Mono/Stereo is probably swapped too; left alone until glawks checks it.
-- After pal.1, not built yet: glawks saw many pages slightly off in game. PAL draws its menus 448 lines tall, not 416, so `hud_down()`/`hud_lines()` replace the fixed 448/416. The fixed frames wait for glawks's pictures.
 - Tested: UBSan mock on NTSC, tests/pal_layout_test.cpp, and a replay of glawks's PAL menu log (Oozla, not committed: game data) in which every pause page takes the theme and is restored on leaving. That replay does not show positions on screen. glawks to check in game: every pause page, on several planets.
 
 ## 2026-12-25 — 0.2.0 First public release, five platforms
@@ -32,10 +37,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - The game keeps the answers in a widget of their own (menu_draw_item_side_icons, 002C9B88: texts 4412 and 4408), not in the question's text as dev.128 assumed, so its fill covered them. Native+ now reads them there. If one cannot be read, the whole question stays the game's.
 - The slot frame's picture ran on a few pixels under the line above the first slot, and is drawn four times. It now ends at the frame. Closed windows are painted under the rims, which removes a thin blue line at their left edge.
 - Tested: UBSan mock (answers from the widget, an unreadable answer), real-SDK clang check, Default and Beta rendered. glawks to check in game: Yes and No with keyboard and controller, and the slots' corners on Save and Load.
-
-## 2026-12-24 — 0.1.0-dev.128 The last blue parts of Save, Load and Specials
-
-- glawks's dev.127 captures (Custom orange): the pages take the theme now, but the overwrite question was still wholly the game's, "Saving/Loading Data" and the list scroll boxes were blue, and Save's windows showed two shades. The overwrite question's slot list has no update function, so shell_page() did not know it; it now goes by the question box (002DBB78/002DBC10).
-- Windows in a fixed native colour are closed by an opaque fill over the opening (Snapshot::fills), and Native+ draws what was in them: the question with its Yes/No buttons, the message, the place name, the scroll arrows. A Save window whose text cannot be read stays open. The memory card is cropped to its outline, without its blue square.
-- An empty picture window (locked short cut or movie, skill point not earned) gets the theme's fill; a picture is never covered. The rule under the Specials title no longer pokes through the frame's corner.
-- Tested: UBSan mock (question, message, names, unreadable texts, picture on and off), real-SDK clang check, Default and Beta rendered over the captures. glawks to check in game: overwrite (Yes and No), save and load messages, place names per slot, Skill Points and Short Cuts while scrolling. The slots' own text and the "MODS" label stay in the game's font.

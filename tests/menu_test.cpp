@@ -2089,5 +2089,21 @@ int main(){
  openrac_mod_unload();
  assert(live_images.empty());
  munmap(ram,0x100000000ULL);
+ // PAL draws the same pages shorter; the pointer goes back the same way.
+ assert(pal_pointer(.5f)==.5f);
+ pal_disc=true;
+ assert(std::abs(pal_down(0.f)-1.3f)<.01f&&std::abs(pal_down(448.f)-414.7f)<.1f);
+ assert(std::abs(pal_pointer(pal_down(300.f)/448.f)*448.f-300.f)<.01f);
+ {
+  static std::vector<std::array<float,4>> drawn;
+  openrac_overlay o{};o.size=sizeof o;o.rect=[](void*,float x,float y,float w,float h,uint32_t){drawn.push_back({x,y,w,h});};
+  o.text=[](void*,float x,float y,float h,uint32_t,const char*){drawn.push_back({x,y,h,h});};
+  const auto page=pal_page_overlay(&o);
+  page.rect(nullptr,10,100,20,50,0);page.text(nullptr,10,100,20,0,"x");
+  assert(drawn.size()==2&&std::abs(drawn[0][1]-pal_down(100))<.01f&&std::abs(drawn[0][1]+drawn[0][3]-pal_down(150))<.01f);
+  assert(drawn[1][2]==20.f&&std::abs(drawn[1][1]+10.f-pal_down(110))<.01f);
+  assert(!page.image_quad);
+ }
+ pal_disc=false;
  std::cout<<"Mock menu integration tests passed\n";
 }
