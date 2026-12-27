@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.0";
+constexpr char version[] = "0.3.1-dev.1";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2704,13 +2704,13 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         else if(const auto leftovers=click_leftovers(*in,raw_held)){raw_held&=~leftovers;output(raw_held);}
     }
     uint16_t held=raw_held;
-    const bool expanded=extra_options&&enhanced_hub&&!default_pages();
+    const bool expanded=pause_registered&&extra_options&&enhanced_hub&&!default_pages();
     const bool valid=options_active&&(expanded||coloured_default())&&pad_registered&&options_list&&
        status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&st.level==options_level&&st.loads==options_loads&&
        guest_range(state,0x1c)&&read_word(state+0x14)==options_source&&!read_word(state+0x18)&&
        read_word(options_list+0x2FC)==1&&read_word(options_list+0x220)==1&&
        read_word(options_list+0x2F4)==options_table&&read_word(options_list+0x1CC)==options_count&&
-       read_word(options_table+20u*mods_index+4)==(options_count>option_rows()?0x7e83u:0x7e82u);
+       (!pause_registered||read_word(options_table+20u*mods_index+4)==(options_count>option_rows()?0x7e83u:0x7e82u));
     const uint16_t vertical=OPENRAC_PAD_UP|OPENRAC_PAD_DOWN;
     if(gadgets.source){
         if(!input_ok||in->captured||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!gadget_identity(gadgets,st)||!guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=gadgets.source||read_word(state+0x18)){weapon_stick={};return;}
@@ -4777,7 +4777,7 @@ void sync_options() {
         if(guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18))probe_menu(st,read_word(state+0x14),0);
     }
     if(!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0||(options_level>=0&&options_level!=st.level)){config_pending=false;expanded_parent=false;}
-    if(page_visible||!custom_renderer||!transparency_test||!pause_registered||!overlay_registered||!api->relocate_data||!api->function_at||!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0) {restore_options();return;}
+    if(page_visible||!custom_renderer||!transparency_test||!overlay_registered||!api->relocate_data||!api->function_at||!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0) {restore_options();return;}
     const auto state=relocate(0x001F2840u),game=relocate(0x001A8BB0u);
     if(!guest_range(state,0x1c)||!guest_range(game,4)||read_word(game)!=3u||!read_word(state+4)||read_word(state+0x18)) {
         restore_options();
@@ -4836,6 +4836,10 @@ void sync_options() {
     bool keyboard=false;
     for(int i=0,n=api->mod_count();i<n;++i){openrac_mod_entry e{};e.size=sizeof e;if(api->mod_entry(i,&e)==OPENRAC_HOOK_OK&&safe(e.id)=="keyboard-mouse")keyboard=true;}
     if((count>option_rows())!=keyboard){refuse("unrecognized extra mod layout");return;}
+    // OpenRAC has one row for the mods beside its keyboard and mouse. When
+    // another mod loaded first, `mods` is that mod's row, not Native+'s.
+    std::string other_mod;
+    if(!pause_registered&&(!original_text_lookup||!page_text(0x7e83,uint32_t(original_text_lookup(0x7e83)),other_mod))){refuse("no name for the other mod's row");return;}
     std::vector<HiddenPanel> candidate;
     bool first=false,second=false;
     for(unsigned i=0;i<14;++i){
@@ -4857,7 +4861,7 @@ void sync_options() {
     }
     validated_options_table=table;validated_options_loads=st.loads;validated_options_level=st.level;
     options_list=list;options_source=source;options_table=table;options_count=count;mods_index=(mods-table)/20;
-    const bool expanded=!default_pages()&&extra_options&&enhanced_hub&&pad_registered;
+    const bool expanded=pause_registered&&!default_pages()&&extra_options&&enhanced_hub&&pad_registered;
     expanded_parent=expanded;parent_age=0;
     if(!expanded){virtual_selected=false;up_to_virtual=false;}
     else if(up_to_virtual&&selected==mods_index){virtual_selected=true;up_to_virtual=false;blocked_pad|=last_held&OPENRAC_PAD_UP;}
@@ -4870,7 +4874,8 @@ void sync_options() {
     auto add=[&](const char* label,const char* desc){Row r{};r.label=label;r.full_label=desc;r.kind=OPENRAC_UI_BUTTON;next.rows.push_back(std::move(r));};
     for(unsigned i=0;i<count;++i){
         const auto entry=table+20u*i;
-        if(entry==mods){
+        if(entry==mods&&!pause_registered)add(other_mod.c_str(),"Open this mod's menu.");
+        else if(entry==mods){
             add("Mods","Browse installed mods and Native+ settings.");
             if(expanded)add("Native+","Configure appearance and Native+ preferences.");
         }else if(entry==first_mod)add("Keyb. and Mouse","Configure keyboard and mouse.");
@@ -6316,6 +6321,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     const int title=a->ui_main_item(m,OPENRAC_UI_OPTIONS,"Mods",page);
     const int pause=a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
+    if(!pause_registered)log(OPENRAC_LOG_WARN,"Native+ has no row in the pause menu's Options: another mod loaded first and has it. The themes still work; Native+'s settings are in the title menu and the launcher");
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
     log(OPENRAC_LOG_INFO,std::string("Native+ ")+version+": title="+std::to_string(title)+" pause="+std::to_string(pause));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;

@@ -360,6 +360,24 @@ int main(){
  put(opt_list+0x1cc,11);put(widget_b,0x00300000);frame_cb(nullptr);assert(!options_active&&get(widget_a+0x10)==1);put(widget_b,0x00344AC8u);
  put(opt_table+20*8+4,0x1234);frame_cb(nullptr);assert(!options_active&&get(widget_a+0x10)==1);put(opt_table+20*8+4,0x7e83);
  frame_cb(nullptr);assert(options_active);level_now=2;frame_cb(nullptr);assert(!options_active&&get(widget_a+0x10)==1);level_now=1;
+ // Another mod has the pause menu's row (Dead Aim, loaded first): the themes
+ // stay on, its row keeps its own name and the Native+ row is not offered.
+ {
+     openrac_mod_unload();const auto old_pause=a.ui_pause_item;const bool old_extra=extra_pref;const auto old_theme=weapon_theme_pref;
+     a.ui_pause_item=[](openrac_mod*,const char*,int){return -1;};extra_pref=true;
+     for(const char* theme:{"native_plus","default"}){
+         theme_pref=theme;weapon_theme_pref=2;assert(openrac_mod_load(&a,&m)==0&&!pause_registered);
+         static uint32_t other_name=0;other_name=0;
+         original_text_lookup=[](int32_t id){return id==0x7e83?int32_t(other_name):0;};
+         put(opt_list+0x1bc,8);frame_cb(nullptr);assert(!options_active&&get(widget_a+0x10)==1); // no name: the game's list stays
+         other_name=0xE02E9000u;std::strcpy(reinterpret_cast<char*>(ram+other_name),"Dead Aim");
+         frame_cb(nullptr);assert(options_active&&get(widget_a+0x10)==5&&snapshot.view==View::options&&snapshot.rows.size()==11&&snapshot.cursor==8);
+         assert(snapshot.rows[7].label=="Keyb. and Mouse"&&snapshot.rows[8].label=="Dead Aim"&&snapshot.rows[9].label=="Subtitles");
+         put(state_addr+0x18,static_page);frame_cb(nullptr);assert(!options_active&&get(widget_a+0x10)==1);put(state_addr+0x18,0);
+         openrac_mod_unload();
+     }
+     theme_pref="native_plus";a.ui_pause_item=old_pause;extra_pref=old_extra;weapon_theme_pref=old_theme;std::memset(ram+0xE02E9000u,0,16);assert(openrac_mod_load(&a,&m)==0&&pause_registered);
+ }
  // Enter Mods directly, while preserving access to the previous hub.
  frame_cb(nullptr);assert(options_active);put(state_addr+0x14,static_page);put(static_page+0xec,observed_widget);
  fire(OPENRAC_UI_SHOW);assert(!options_active&&view==View::list&&direct_session&&get(widget_a+0x10)==1);
