@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-dev.8";
+constexpr char version[] = "0.2.1-dev.9";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1121,14 +1121,17 @@ bool capture_weapon_shift(WeaponsState& candidate,const WeaponsState& prior,bool
 // The framework (0.36.0, all saves from 0.68.1) gives a cell another item while
 // the game draws it: any but the held one leaves it dark, and with a stock
 // weapon in the hand the held one lights a custom weapon just picked. Its
-// service does not tell about a pick, so Native+ reads those items after the
-// framework's Item_Colors.
+// service does not tell about a pick, so Native+ reads those items from its own
+// Item_Colors hook. Loaded before the framework, that hook runs inside the
+// framework's: it sees each cell's item only at the next cell, and the last
+// cell's at Native+'s frame callback, which comes before the framework's.
 struct CustomGlow{
     uint32_t page=0;std::array<uint32_t,ORW_PAGE_CELLS> weapon{};
     uint32_t dark=0;int lit=-1,calls=0; // since the last frame
     int cell=-1;
 };
 CustomGlow custom_glow;
+std::string custom_glow_sample;
 bool custom_glow_seen=false; // the framework's items are visible to Native+'s hook
 void restore_weapons(){
     reset_hd_grid();hd_weapon_icons=false;
@@ -1313,7 +1316,6 @@ void watch_custom_glow(){
     const auto cells=relocate(0x00259F58u),held_at=held_item_address();
     if(!guest_range(cells&~3u,24*10+4)||!guest_range(held_at,4))return;
     const int held=int(read_word(held_at));
-    ++custom_glow.calls;
     for(int i=0;i<24;++i){
         const int item=custom_glow.weapon[i]?weapon_cell_item(cells,i):0;
         if(item<=0||item==33)continue;
@@ -1326,6 +1328,7 @@ int custom_weapon_cell(const orw_menu_page& page){
     if(g.page!=page.page||!std::equal(g.weapon.begin(),g.weapon.end(),page.weapon)){
         g={};g.page=page.page;std::copy(std::begin(page.weapon),std::end(page.weapon),g.weapon.begin());
     }
+    if(g.calls)watch_custom_glow(); // the last cell's item
     const auto held_at=held_item_address();
     const int held=guest_range(held_at,4)?int(read_word(held_at)):0;
     int in_hand=-1,bright=-1,count=0,used=0;
@@ -1340,6 +1343,8 @@ int custom_weapon_cell(const orw_menu_page& page){
         else if(held!=33)g.cell=-1;
         else if(custom_glow_seen&&count<2)g.cell=count?bright:-1;
         else g.cell=in_hand;
+        const auto why="page="+std::to_string(page.page)+" cell="+std::to_string(g.cell)+" held="+std::to_string(held)+" lit="+std::to_string(g.lit)+" dark="+std::to_string(g.dark)+" weapons="+std::to_string(used)+" service="+std::to_string(in_hand);
+        if(why!=custom_glow_sample){custom_glow_sample=why;log(OPENRAC_LOG_INFO,"Native+ equipped custom weapon: "+why);}
         g.dark=0;g.lit=-1;g.calls=0;
     }else if(g.cell<0&&!custom_glow_seen&&held==33)g.cell=in_hand;
     return g.cell;
@@ -1603,7 +1608,7 @@ bool quick_select_themed();
 void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t tint){
     if(!original_item_colors)return;
     original_item_colors(item,first,second,tint);
-    if(item==33&&weapons.source&&equipment_page_current(weapons.source))watch_custom_glow();
+    if(item==33&&weapons.source&&equipment_page_current(weapons.source)){++custom_glow.calls;watch_custom_glow();}
     if(item>0&&item<128&&item_color_output(tint))std::memcpy(&item_icon_colour[unsigned(item)],api->memory+tint,4);
     // The game shows an empty wheel slot's XP bar full (meter 100 of 100,
     // menu_update_eight_item_rows). A see-through fill makes it empty. The

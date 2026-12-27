@@ -1014,7 +1014,18 @@ int main(){
    frame_cb(nullptr);assert(snapshot.weapon_equipped==2); // a frame without drawing keeps it
    assert(page(-1,0)==-1);                            // it is on another page
    put(state_addr+0x40,5);assert(page(2,5)==2&&page(-1,5)==-1); // a stock weapon in the hand: a pick, none
-   // Hooks the other way round: every cell looks the same, and the service tells the one in the hand.
+   // Native+ loaded first: its hook runs inside the framework's, before the item of the cell drawn
+   // is given, and its frame callback before the framework puts the last one back.
+   framework_swaps=nullptr;
+   const auto inside=[&](int lit,int hand){for(int turn=0;turn<2;++turn){
+    for(int c=0;c<3;++c){item_colors_cb(33,col_a,col_b,col_c);for(int i:{0,1,2})ram[cells+10*i+6]=33;
+     if(hand){if(c==lit)ram[cells+10*c+6]=uint8_t(hand);}else if(c!=lit)ram[cells+10*c+6]=9;}
+    frame_cb(nullptr);for(int i:{0,1,2})ram[cells+10*i+6]=33;}return snapshot.weapon_equipped;};
+   put(state_addr+0x40,33);framework_hand=9; // the last cell's weapon is in the hand
+   for(int i:{2,0,1,2,-1})assert(inside(i,0)==i);
+   put(state_addr+0x40,5);for(int i:{2,0,-1})assert(inside(i,5)==i);
+   framework_hand=8;
+   // An older framework lights every cell: the service tells the one in the hand.
    put(state_addr+0x40,33);framework_swaps=nullptr;custom_glow={};custom_glow_seen=false;frame_cb(nullptr);assert(snapshot.weapon_equipped==1);
    for(int i=0;i<3;++i)item_colors_cb(33,col_a,col_b,col_c);frame_cb(nullptr);assert(snapshot.weapon_equipped==1);
    framework_hand=0;put(state_addr+0x40,held);std::fill(std::begin(framework_now.weapon),std::end(framework_now.weapon),0u);
