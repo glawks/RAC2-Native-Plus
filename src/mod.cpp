@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-dev.7";
+constexpr char version[] = "0.2.1-dev.8";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1117,13 +1117,26 @@ bool capture_weapon_shift(WeaponsState& candidate,const WeaponsState& prior,bool
     if(x!=250.f&&!(existing&&prior.origin==origin&&x==250.f+weapon_shift_guest)){candidate.shift_conflict=true;return false;}
     candidate.origin=origin;write_word(origin,float_bits(250.f+weapon_shift_guest));return true;
 }
+// Custom weapons all have item 33, so the game would light every one of them.
+// The framework (0.36.0, all saves from 0.68.1) gives a cell another item while
+// the game draws it: any but the held one leaves it dark, and with a stock
+// weapon in the hand the held one lights a custom weapon just picked. Its
+// service does not tell about a pick, so Native+ reads those items after the
+// framework's Item_Colors.
+struct CustomGlow{
+    uint32_t page=0;std::array<uint32_t,ORW_PAGE_CELLS> weapon{};
+    uint32_t dark=0;int lit=-1,calls=0; // since the last frame
+    int cell=-1;
+};
+CustomGlow custom_glow;
+bool custom_glow_seen=false; // the framework's items are visible to Native+'s hook
 void restore_weapons(){
     reset_hd_grid();hd_weapon_icons=false;
     if(!weapons.source)return;
     openrac_play_status st{};
     if(status_now(st)&&weapon_identity(weapons,st)){restore_weapon_shift(weapons);restore_weapon_slots(weapons);restore_weapon_shell(weapons);for(const auto& l:weapons.labels)if(l.field&&read_word(l.field-0x40)==l.position&&read_word(l.field)==0)write_word(l.field,l.original);}
     weapon_shell_status.clear();
-    weapons={};weapons_sample.clear();weapon_exit_replaced=false;reset_pointer_input();
+    weapons={};custom_glow={};weapons_sample.clear();weapon_exit_replaced=false;reset_pointer_input();
     std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::weapons)snapshot={};
     log(OPENRAC_LOG_INFO,"Native+ Weapons: restored native labels");
 }
@@ -1290,21 +1303,65 @@ bool custom_weapon_page(){
     for(unsigned i=0;i<24;++i)if((unsigned(api->memory[cells+10*i+6])|(unsigned(api->memory[cells+10*i+7])<<8))==33u)return true;
     return false;
 }
+int weapon_cell_item(uint32_t cells,int cell){
+    const auto at=cells+10u*unsigned(cell)+6u;
+    return int(int16_t(uint16_t(api->memory[at]|(api->memory[at+1]<<8))));
+}
+uint32_t held_item_address(){return relocate(0x001F2840u)+0x40u;}
+void watch_custom_glow(){
+    if(!custom_glow.page||!api->relocate_data)return;
+    const auto cells=relocate(0x00259F58u),held_at=held_item_address();
+    if(!guest_range(cells&~3u,24*10+4)||!guest_range(held_at,4))return;
+    const int held=int(read_word(held_at));
+    ++custom_glow.calls;
+    for(int i=0;i<24;++i){
+        const int item=custom_glow.weapon[i]?weapon_cell_item(cells,i):0;
+        if(item<=0||item==33)continue;
+        custom_glow_seen=true;
+        if(item==held)custom_glow.lit=i;else custom_glow.dark|=1u<<i;
+    }
+}
+int custom_weapon_cell(const orw_menu_page& page){
+    auto& g=custom_glow;
+    if(g.page!=page.page||!std::equal(g.weapon.begin(),g.weapon.end(),page.weapon)){
+        g={};g.page=page.page;std::copy(std::begin(page.weapon),std::end(page.weapon),g.weapon.begin());
+    }
+    const auto held_at=held_item_address();
+    const int held=guest_range(held_at,4)?int(read_word(held_at)):0;
+    int in_hand=-1,bright=-1,count=0,used=0;
+    for(int i=0;i<24;++i)if(g.weapon[i]){
+        ++used;
+        if(!(g.dark&(1u<<i))){bright=i;++count;}
+        orw_weapon_info info{};info.size=sizeof info;
+        if(weapon_framework->info&&weapon_framework->info(g.weapon[i],&info)==ORW_OK&&info.in_hand)in_hand=i;
+    }
+    if(g.calls>=used&&used){
+        if(g.lit>=0)g.cell=g.lit;
+        else if(held!=33)g.cell=-1;
+        else if(custom_glow_seen&&count<2)g.cell=count?bright:-1;
+        else g.cell=in_hand;
+        g.dark=0;g.lit=-1;g.calls=0;
+    }else if(g.cell<0&&!custom_glow_seen&&held==33)g.cell=in_hand;
+    return g.cell;
+}
 // The cell of the weapon in the hand, which the game frames brighter on the
 // slot frame Native+ hides; -1 without one. The menu keeps the chosen item at
 // its state +0x40. An upgraded weapon may carry another item number, so its
 // record (g_item_slot_to_record) counts too. Custom weapons share one borrowed
-// item: no cell is marked when several match.
+// item: see custom_weapon_cell. With a framework older than 0.63.0 no cell is
+// marked when several match.
 int equipped_weapon_cell(){
     if(!api->relocate_data)return -1;
-    const auto held=relocate(0x001F2840u)+0x40u,cells=relocate(0x00259F58u),records=relocate(0x00139568u);
+    orw_menu_page page;
+    if(framework_page(page)&&page.page>1)return custom_weapon_cell(page);
+    custom_glow={};
+    const auto held=held_item_address(),cells=relocate(0x00259F58u),records=relocate(0x00139568u);
     if(!guest_range(held,4)||!guest_range(cells&~3u,24*10+4)||!guest_range(records&~3u,128+4))return -1;
     const int item=int(read_word(held));
     if(item<=0||item>=128)return -1;
     int by_item=-1,by_record=-1,items=0,same=0;
     for(int i=0;i<24;++i){
-        const auto entry=cells+10u*unsigned(i);
-        const int cell=int(int16_t(uint16_t(api->memory[entry+6]|(api->memory[entry+7]<<8))));
+        const int cell=weapon_cell_item(cells,i);
         if(cell<=0||cell>=128)continue;
         if(cell==item){by_item=i;++items;}
         if(api->memory[records+item]&&api->memory[records+cell]==api->memory[records+item]){by_record=i;++same;}
@@ -1546,6 +1603,7 @@ bool quick_select_themed();
 void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t tint){
     if(!original_item_colors)return;
     original_item_colors(item,first,second,tint);
+    if(item==33&&weapons.source&&equipment_page_current(weapons.source))watch_custom_glow();
     if(item>0&&item<128&&item_color_output(tint))std::memcpy(&item_icon_colour[unsigned(item)],api->memory+tint,4);
     // The game shows an empty wheel slot's XP bar full (meter 100 of 100,
     // menu_update_eight_item_rows). A see-through fill makes it empty. The

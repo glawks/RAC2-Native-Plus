@@ -39,7 +39,8 @@ static openrac_overlay_fn overlay_callback;
 static TextLookup lookup_cb=nullptr;
 static ItemColors item_colors_cb=nullptr;
 static uint32_t fake_icon_color=0x80F0F0B0u, fake_xp1=0x55F0C070u, fake_xp2=0x55F0C070u;
-static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
+static int(*framework_swaps)()=nullptr; // Custom Weapon Framework's hook, inside ours: gives the cell drawn another item
+static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){if(framework_swaps)framework_swaps();put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
 static uint32_t drawn_shadow=0;
 static std::array<uint32_t,4> drawn_gadget_colors{};
 static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
@@ -54,11 +55,13 @@ static int find_row(const std::string& name){auto i=std::find(labels.begin(),lab
 static std::vector<uint32_t> skin_tints;
 // Custom Weapon Framework's service, as 0.63.0 offers it.
 static orw_menu_page framework_now{};static int framework_claim=0,framework_claims=0;static uint32_t framework_size=sizeof(orw_service_v1);
+static uint32_t framework_hand=0;
 static int fake_service_find(openrac_mod*,const char* name,uint32_t version,openrac_service* out){
  static orw_service_v1 table{};
  if(strcmp(name,ORW_SERVICE_NAME)||version!=1)return -1;
  table.size=framework_size;
  table.menu_page=[](orw_menu_page* page){const auto size=page->size;*page=framework_now;page->size=size;return int32_t(ORW_OK);};
+ table.info=[](uint32_t weapon,orw_weapon_info* info){info->in_hand=weapon==framework_hand;return int32_t(ORW_OK);};
  table.claim_page_label=[](int32_t on){framework_claim=on;++framework_claims;return int32_t(ORW_OK);};
  out->table=&table;out->version=1;return OPENRAC_OK;}
 // OpenRAC's menu rows and mod settings, as its pull request 1533 offers them.
@@ -998,6 +1001,24 @@ int main(){
   assert(snapshot.page_line=="1/2 > RT"&&framework_claim==1&&hd_weapon_seen.load()==0xFFFFFFu);
   framework_now.page=2;frame_cb(nullptr);
   assert(snapshot.page_line=="LT < 2/2"&&framework_claims==1&&hd_weapon_seen.load()==0);
+  // The custom weapon in the hand is marked: three share item 33, and the framework
+  // gives each cell another item while the game draws it, unless it should be lit.
+  {static int drawn=0,active=-1,stock=0;const uint32_t held=get(state_addr+0x40);const std::vector<uint8_t> all(ram+cells,ram+cells+240);
+   std::fill(ram+cells,ram+cells+240,uint8_t(0));for(int i:{0,1,2}){ram[cells+10*i+6]=33;framework_now.weapon[i]=uint32_t(i+7);}
+   framework_swaps=[]{for(int i:{0,1,2})ram[0x00259F58+10*i+6]=33;
+    if(stock){if(drawn==active)ram[0x00259F58+10*drawn+6]=uint8_t(stock);}else if(drawn!=active)ram[0x00259F58+10*drawn+6]=9;return 0;};
+   const auto page=[&](int lit,int hand){active=lit;stock=hand;frame_cb(nullptr);for(drawn=0;drawn<3;++drawn)item_colors_cb(33,col_a,col_b,col_c);
+    for(int i:{0,1,2})ram[cells+10*i+6]=33;frame_cb(nullptr);return snapshot.weapon_equipped;};
+   put(state_addr+0x40,33);framework_hand=8;
+   for(int i:{1,0,2})assert(page(i,0)==i);           // in the hand, then two picks
+   frame_cb(nullptr);assert(snapshot.weapon_equipped==2); // a frame without drawing keeps it
+   assert(page(-1,0)==-1);                            // it is on another page
+   put(state_addr+0x40,5);assert(page(2,5)==2&&page(-1,5)==-1); // a stock weapon in the hand: a pick, none
+   // Hooks the other way round: every cell looks the same, and the service tells the one in the hand.
+   put(state_addr+0x40,33);framework_swaps=nullptr;custom_glow={};custom_glow_seen=false;frame_cb(nullptr);assert(snapshot.weapon_equipped==1);
+   for(int i=0;i<3;++i)item_colors_cb(33,col_a,col_b,col_c);frame_cb(nullptr);assert(snapshot.weapon_equipped==1);
+   framework_hand=0;put(state_addr+0x40,held);std::fill(std::begin(framework_now.weapon),std::end(framework_now.weapon),0u);
+   std::copy(all.begin(),all.end(),ram+cells);}
   framework_now.page=1;frame_cb(nullptr);draw_page1();assert(hd_weapon_seen.load()==0xFFFFFFu);
   // The line goes back when Native+ no longer draws the page.
   custom_weapons_shell=false;frame_cb(nullptr);assert(framework_claim==0&&snapshot.page_line.empty());
