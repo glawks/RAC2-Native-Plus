@@ -868,7 +868,7 @@ int main(){
   // dev.116: one shade of fill; the dark ink never touches it.
   for(int y=0;y+1<base.h*samples;++y)for(int x=0;x+1<base.w*samples;++x){const size_t i=size_t(y)*base.w*samples+x;
    for(size_t j:{i+1,i+size_t(base.w)*samples})assert(!((base.ink[i]==panel&&base.ink[j]==shadow)||(base.ink[i]==shadow&&base.ink[j]==panel)));}
-  assert(at(base,240,110)==panel&&at(base,240,128)==trim&&at(base,260,110)==panel);
+  assert(at(base,240,110)==panel&&at(base,240,130)==trim&&at(base,260,110)==panel);
   assert(at(cells,330,170)==clear&&at(cells,330,125)==trim&&at(cells,330,150)==clear);
   for(int r=0;r<6;++r)for(int c=0;c<4;++c){
    int x=int(269.f+129.8f*c),y=int(124.f+104.9f*r);
@@ -879,12 +879,12 @@ int main(){
    for(int yy=9;yy<77;++yy)for(int xx=19;xx<98;++xx)assert(at(margins,x+xx,y+yy)==clear);
    assert(at(base,x+58,y-2)==panel);
   }
-  // Continuous title-to-grid rail, including the former diagonal gap.
-  assert(at(base,258,125)==trim&&at(base,275,110)==trim);
-  assert(at(base,500,109)==trim&&at(base,768,65)==trim);
-  assert(at(base,260,135)==panel&&at(base,230,140)==clear);
+  // One outline: nothing but fill between the grid's corner, the ammo
+  // plate and the name plate, and the same gap between those two.
+  for(int x=640;x<1360;++x)assert(at(base,x,781)==panel);
+  for(int y=745;y<785;++y)assert(at(base,780-(785-y)/4,y)==panel);
+  assert(at(base,260,130)==panel&&at(base,230,140)==clear&&at(base,768,65)==panel);
   assert(at(base,1345,62)!=clear&&at(base,1080,220)==clear);
-  assert(at(base,1200,778)==clear&&at(base,1200,779)==clear);
  }
  custom_weapon_classic=true;frame_cb(nullptr);assert(snapshot.weapons_shell&&snapshot.weapons_classic&&snapshot.weapons_slots&&!snapshot.weapons_shift&&guest_float(grid_origin)==250.f);
  assert(snapshot.weapons_underlay&&get(wo+0x40)==sprite_data+0x40);
@@ -1085,7 +1085,22 @@ int main(){
  put(go+0x130,chrome+0x10);put(chrome+0x10,float_bits(100.f));put(chrome+0x14,float_bits(100.f));put(go+0x130+0x40,chrome+0x100);
  constexpr uint32_t fill_offsets[]={0,0x4c,0x98,0xe4},fill_values[]={0x60442D00u,0x60241700u,0x55F0C070u,0x55F0C070u};
  for(unsigned i=0;i<4;++i){put(go+fill_offsets[i]+0xc,chrome+0x200+4*i);put(chrome+0x200+4*i,fill_values[i]);}
+ for(unsigned i=0;i<4;++i){put(go+fill_offsets[i],chrome+0x240+8*i);put(chrome+0x240+8*i,float_bits(256.f));put(chrome+0x244+8*i,float_bits(208.f));put(go+fill_offsets[i]+0x40,chrome+0x280+4*i);}
  put(state_addr+0x14,gp);frame_cb(nullptr);assert(gadgets.source==gp&&snapshot.view==View::gadgets&&snapshot.title=="Gadgets"&&snapshot.rows.size()==3);
+ {
+     // The game's light rims are hidden, its fills are not; leaving puts the
+     // rims back, and without Native+'s own frame they stay.
+     const auto fill_image=[&](unsigned i){return get(go+fill_offsets[i]+0x40);};
+     const auto kept=[&]{return fill_image(0)==chrome+0x280&&fill_image(1)==chrome+0x284;};
+     assert(kept()&&!fill_image(2)&&!fill_image(3));
+     restore_native_chrome();assert(kept()&&fill_image(2)==chrome+0x288&&fill_image(3)==chrome+0x28c);
+     frame_cb(nullptr);assert(kept()&&!fill_image(2)&&!fill_image(3));
+     const int image=gadget_images[1];gadget_images[1]=-1;frame_cb(nullptr);assert(fill_image(2)==chrome+0x288&&fill_image(3)==chrome+0x28c);
+     gadget_images[1]=image;frame_cb(nullptr);assert(!fill_image(2)&&!fill_image(3));
+     // The game sets the picture again: that one is hidden, and put back.
+     put(go+0x98+0x40,chrome+0x290);frame_cb(nullptr);assert(!fill_image(2));
+     restore_native_chrome();assert(fill_image(2)==chrome+0x290);put(go+0x98+0x40,chrome+0x288);frame_cb(nullptr);
+ }
  {
      // The native slot frame is hidden and replaced by Native+ borders at the
      // game's cell centres: 5 hand (one hidden index), 2 back, 3 foot, minus
@@ -1095,14 +1110,16 @@ int main(){
      const auto& first=snapshot.slot_marks.front();
      assert(std::abs(first.x-(64.f+146.f*.75f))<.01f&&std::abs(first.y-112.f*448.f/416.f)<.01f&&first.equipped);
      assert(std::count_if(snapshot.slot_marks.begin(),snapshot.slot_marks.end(),[](const SlotMark& m){return m.equipped;})==1);
-     for(unsigned i=0;i<4;++i){const auto v=get(chrome+0x200+4*i);assert(v==native_chrome_colour(fill_values[i],2)&&v!=fill_values[i]&&(v>>24)==(fill_values[i]>>24));}
-     assert(get(chrome+0x200)==(0x60000000u|rgb_to_guest(weapon_palettes[2].underlay)));
+     for(unsigned i=0;i<4;++i){const auto v=get(chrome+0x200+4*i);const auto w=native_chrome_colour(fill_values[i],2);assert(v!=fill_values[i]&&(i?v==w:v==((w&0xFFFFFFu)|0x74000000u)));}
+     assert(get(chrome+0x200)==(0x74000000u|rgb_to_guest(weapon_palettes[2].underlay)));
      ring_draws=equipped_rings=0;overlay_callback(nullptr,&o);assert(ring_draws==9&&equipped_rings==1);
      // Classic keeps the game's colours but still uses the Native+ borders.
-     weapon_theme_pref=0;frame_cb(nullptr);for(unsigned i=0;i<4;++i)assert(get(chrome+0x200+4*i)==fill_values[i]);assert(get(go+0x130+0x40)==0);
+     // Its page fill turns as solid as the panel, 91%.
+     const auto plain=[&]{assert(get(chrome+0x200)==0x74442D00u);for(unsigned i=1;i<4;++i)assert(get(chrome+0x200+4*i)==fill_values[i]);};
+     weapon_theme_pref=0;frame_cb(nullptr);plain();assert(get(go+0x130+0x40)==0);
      // The launcher switch turns the recolour off.
-     weapon_theme_pref=3;tint_pref=false;frame_cb(nullptr);for(unsigned i=0;i<4;++i)assert(get(chrome+0x200+4*i)==fill_values[i]);
-     tint_pref=true;frame_cb(nullptr);assert(get(chrome+0x200)==native_chrome_colour(fill_values[0],3));
+     weapon_theme_pref=3;tint_pref=false;frame_cb(nullptr);plain();
+     tint_pref=true;frame_cb(nullptr);assert(get(chrome+0x200)==((native_chrome_colour(fill_values[0],3)&0xFFFFFFu)|0x74000000u));
      // A colour the game sets itself becomes the new original.
      put(chrome+0x208,0x55F0C080u);frame_cb(nullptr);assert(get(chrome+0x208)==native_chrome_colour(0x55F0C080u,3));put(chrome+0x208,fill_values[2]);frame_cb(nullptr);
      // An implausible layout keeps the native frame.
@@ -1215,7 +1232,7 @@ int main(){
  for(int theme=0;theme<theme_count;++theme){
      weapon_theme_pref=theme;frame_cb(nullptr);
      assert(snapshot.view==View::items&&snapshot.weapon_theme==theme&&snapshot.equipment_source==ip);
-     const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls==before+3);
+     const int before=image_calls;overlay_callback(nullptr,&o);assert(image_calls==before+4);
  }
  assert(std::equal(original_items.begin(),original_items.end(),ram+io));
  {
@@ -1271,7 +1288,7 @@ int main(){
  put(iw+4,root_update+0x7d8);frame_cb(nullptr);assert(editor_source==ip);
  overhaul_items=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  const auto items_art=items_shell::artwork();
- for(auto pt:std::initializer_list<classic_weapons::Point>{{64,125},{525,205},{185,460},{620,500},{420,451},{440,588}}){
+ for(auto pt:std::initializer_list<classic_weapons::Point>{{64,125},{525,205},{185,460},{620,500},{420,451},{440,588},{307,129},{226,213}}){
      assert(items_art.at(int(pt.x),int(pt.y))==classic_weapons::clear);
  }
  {
@@ -1378,10 +1395,15 @@ int main(){
      put(fo+0x1e8,ft+0x20);put(ft+0x20,float_bits(357.f));put(ft+0x24,float_bits(318.f));put(fo+0x1e8+0x10,ft+0x14);put(ft+0x14,float_bits(1.f));put(fo+0x1e8+0x40,ft+0x140);put(fo+0x1e8+0x44,1);
      std::strcpy(reinterpret_cast<char*>(ram+0x00610000+0x14*128),"Use the map.");
      put(0x00254EC8u,(0x3114u<<16)|0x3110u);put(0x00254EC8u+4,(0x3113u<<16)|0x3111u);
+     // Its window's sprites, as Save and Load's: two dark fills, a light rim.
+     constexpr uint32_t bar=fo+8,cells=0x00549800;const uint32_t inks[]={0x60442D00u,0x60241700u,0x55F0C070u};
+     put(bar,cells+0x10);put(bar+0x188,(0xC9u<<16)|0xC8u);put(bar+0x18C,0xCAu);
+     for(uint32_t i=0;i<3;++i){put(bar+0x0C+0x4C*i+0x0C,cells+4*i);put(cells+4*i,inks[i]);}
      std::vector<uint8_t> frame_before(ram+fo,ram+fo+0x2B0);
      put(state_addr+0x14,lp);frame_cb(nullptr);
      assert(editor_source==lp&&snapshot.view==View::help_log&&snapshot.visible);
      assert(get(fo+0x1a0+0x40)==0&&get(fo+0x1e8+0x40)==0&&get(ll+0x10)==(1u|4u)&&get(li+0x10)==1u);
+     assert(get(bar+0x188)==((0xC9u<<16)|0xC8u)&&(get(bar+0x18C)&0xFFFFu)==0&&get(cells+8)==inks[2]&&get(cells)!=inks[0]);
      assert(snapshot.description.on&&snapshot.description.text=="You can view your missions.");
      assert(snapshot.help_list.on&&snapshot.help_list.rows.size()==3&&snapshot.help_list.rows[0].text=="Missions Screen");
      assert(snapshot.help_list.rows[1].state==1&&snapshot.help_list.rows[0].state==0);
@@ -1405,6 +1427,7 @@ int main(){
      // Leaving restores everything and stops blanking.
      put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source);
      assert(std::equal(frame_before.begin(),frame_before.end(),ram+fo)&&get(ll+0x10)==1u);
+     for(uint32_t i=0;i<3;++i)assert(get(cells+4*i)==inks[i]);
      assert(lookup_cb(0x3110)!=int32_t(fake_blank));
      // A list with check boxes stays native.
      put(state_addr+0x18,0);put(li+0x30,0x610);frame_cb(nullptr);
@@ -1428,6 +1451,15 @@ int main(){
      assert(snapshot.help_list.rows[0].state==1&&get(ml+0x10)==(1u|4u)&&get(mv+0x10)==9u);
      assert(std::abs(snapshot.help_list.rows[0].y-help_shell::overlay_y(131.6f))<2.f&&std::abs(snapshot.help_list.x-help_shell::overlay_x(206.f))<3.f);
      overlay_callback(nullptr,&o);
+     {   // The popup box loses its light rim (0x98) and keeps its two fills.
+         constexpr uint32_t box=gui+0x8710u,record=0x0054E800;
+         std::vector<uint8_t> before(ram+box,ram+box+0x40);
+         put(box+0x18,3);for(uint32_t i=0;i<3;++i){put(box+0x1C+8*i,0x96+i);put(box+0x20+8*i,record+0x40*i);put(record+0x40*i+12,float_bits(1.f));}
+         put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);frame_cb(nullptr);
+         assert(editor_source==mp&&get(record+12)==float_bits(1.f)&&get(record+0x40+12)==float_bits(1.f)&&get(record+0x80+12)==0);
+         put(state_addr+0x18,wr);frame_cb(nullptr);assert(get(record+0x80+12)==float_bits(1.f));
+         std::copy(before.begin(),before.end(),ram+box);
+     }
      put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&get(ml+0x10)==1u);
      assert(lookup_cb(0x2d4f)==int32_t(fake_exit)&&lookup_cb(0x3111)!=int32_t(fake_blank));
      // Controller: popup and picture stay drawn; title and Exit blanked.
@@ -1871,7 +1903,7 @@ int main(){
  put(state_addr+0x14,qp);std::vector<uint8_t> original_editor(ram+qo,ram+qo+0xa5c);
  for(int theme=0;theme<theme_count;++theme){
      weapon_theme_pref=theme;frame_cb(nullptr);assert(snapshot.view==View::quick_select&&snapshot.weapon_theme==theme);
-     const int draws=image_calls;overlay_callback(nullptr,&o);assert(image_calls==draws+3);
+     const int draws=image_calls;overlay_callback(nullptr,&o);assert(image_calls==draws+4);
  }
  assert(std::equal(original_editor.begin(),original_editor.end(),ram+qo));
  {
@@ -1966,7 +1998,7 @@ int main(){
  put(state_addr+0x18,0);overhaul_quick_select=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  const auto quick_art=quick_select_shell::artwork();
  for(int row=0;row<6;++row)for(int col=0;col<4;++col)
-     assert(quick_art.at(84+int(80.7f*col),140+int(77.6f*row))==classic_weapons::clear);
+     assert(quick_art.at(84+int(80.25f*col),142+int(77.5f*row))==classic_weapons::clear&&quick_art.at(124+int(80.25f*std::min(col,2)),142)==classic_weapons::panel);
  // dev.94: Help (tab 0) and Specials (tab 2) of the shared tab menu redraw
  // like Options, with the game's own row icons upscaled; native until every
  // icon is ready. The left stick gives D-pad pulses in all four directions.

@@ -3,7 +3,7 @@
 #include "gadget_shell.h"
 
 namespace quick_select_shell {
-// The native pause editor uses a 4:3 canvas. The wheel, grid cells and
+// The native pause editor uses a 4:3 canvas. The wheel, the slots and the
 // footer labels are transparent so native assignment and progress stay live.
 inline classic_weapons::Mask artwork(){
     using namespace classic_weapons;
@@ -11,33 +11,27 @@ inline classic_weapons::Mask artwork(){
     Mask mask(w,h);
     const auto shape=[&](Poly points,Ink ink){polygon_on(mask,w,h,points,ink);};
     const Frame frame{mask};
-    frame.rim({{18,75},{52,36},{123,36},{134,48},{339,48},{360,24},{695,24},
-           {721,53},{721,175},{730,187},{730,316},{652,402},{652,556},
-           {707,556},{730,583},{730,611},{704,642},{63,642},{30,602},
-           {30,185},{18,177}},5.5f);
-    shape({{34,570},{652,570},{652,574.5},{34,574.5}},trim);
-    // Inventory grid, four columns by six rows. Include the strip under
-    // each icon and the entire selection rim in the opening.
-    for(int row=0;row<6;++row)for(int col=0;col<4;++col){
-        const float x=46.f+80.7f*col,y=106.f+77.6f*row;
-        shape({{x,y},{x+76,y},{x+76,y+73},{x,y+73}},clear);
-    }
-    shape({{24,76},{52,51},{331,51},{331,67},{312,91},{42,91}},light);
-    shape({{28,76},{54,55},{327,55},{327,65},{310,87},{44,87}},clear);
+    frame.rim({{18,75},{55.7f,31},{123,31},{133.3f,43},{343.7f,43},{360,24},{700,24},{730,59},
+           {730,316},{652,407},{652,556},{707,556},{730,583},{730,611},{704,642},{63,642},{30,603.5f},
+           {30,191},{18,177}},5.5f);
+    // Runs into the outline at both ends.
+    shape({{32,570},{714,570},{718,574.7f},{32,574.7f}},trim);
+    // Title plate: the same gap to the outline all round.
+    shape({{31,73.5f},{48.5f,53},{327,53},{327,71},{309,92},{47,92}},light);
+    shape({{34.5f,73.5f},{50,55.8f},{324.4f,55.8f},{324.4f,69.9f},{307.9f,89.2f},{48.3f,89.2f}},clear);
+    gadget_shell::cell_openings(mask,56,88,4,6,53.5f,48.f);
     // Keep one continuous wheel opening for the eight moving slots,
     // assignment cursor, L1/R1 hints and any native page indicator.
-    const Shape wheel{{378,57},{400,33},{691,33},{713,57},{713,303},{653,376},{395,376},{378,355}};
-    frame.view(inset(wheel,-4.5f,frame.ax),wheel);
-    shape({{383,426},{407,405},{625,405},{639,424},{639,552},{626,566},
-           {401,566},{383,549}},trim);
-    shape({{387,428},{409,410},{623,410},{635,426},{635,550},{624,561},
-           {403,561},{387,547}},clear);
-    shape({{46,599},{56,588},{213,588},{213,627},{70,627}},light);
-    shape({{50,600},{58,592},{210,592},{210,623},{72,623}},clear);
+    frame.view({{374.5f,58},{394.6f,34.5f},{696.2f,34.5f},{716.5f,58.2f},{716.5f,316.8f},{661.9f,380.5f},{391,380.5f},{374.5f,361.2f}},
+        {{378.5f,59.6f},{396.5f,39},{694.4f,39},{712.6f,60.2f},{712.6f,306},{652.7f,376},{392.8f,376},{378.5f,359.4f}});
+    frame.rim({{383,427.3f},{400.4f,407},{618.6f,407},{636,427.3f},{636,544.7f},{618.6f,565},{400.4f,565},{383,544.7f}},3.5f);
+    gadget_shell::cell_openings(mask,284,278,3,2,54.f,46.f,3);
+    shape({{46,607.5f},{62.7f,588},{213,588},{213,627},{62.7f,627}},light);
+    shape({{50,607.5f},{64.2f,591},{210.4f,591},{210.4f,624},{64.2f,624}},clear);
     shape({{220,588},{538,588},{538,627},{220,627}},light);
-    shape({{223,592},{535,592},{535,623},{223,623}},clear);
-    shape({{545,588},{694,588},{707,601},{690,627},{545,627}},light);
-    shape({{548,592},{692,592},{703,601},{688,623},{548,623}},clear);
+    shape({{222.6f,591},{535.4f,591},{535.4f,624},{222.6f,624}},clear);
+    shape({{545,588},{690.3f,588},{707,607.5f},{690.3f,627},{545,627}},light);
+    shape({{547.6f,591},{688.8f,591},{703,607.5f},{688.8f,624},{547.6f,624}},clear);
     return mask;
 }
 }

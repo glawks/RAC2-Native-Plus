@@ -85,38 +85,30 @@ inline void xp_opening(Mask& m,float x,float y){
 }
 inline Mask shell(){
     Mask m(width,height);
-    // Connected left shell and preview: an outer rim and one fill. The dark
-    // inset it had until dev.115 was a second shade that broke off at the
-    // title plate and the grid (dev.116).
-    polygon(m,{{225,82},{270,36},{1323,36},{1392,105},{1392,185},{1373,205},{1373,421},{1316,478},{814,478},{792,500},{792,676},{817,700},{785,762},{276,762},{225,713},{225,694},{246,694},{246,133},{225,133}},trim);
-    polygon(m,{{235,86},{275,45},{1319,45},{1382,109},{1382,181},{1363,201},{1363,417},{1312,468},{809,468},{781,495},{781,680},{804,703},{766,752},{280,752},{254,727},{254,124},{235,124}},panel);
-    // Continuous lower title bevel joins the left grid rail. The native
-    // fill starts on a diagonal here, so do not leave a clear notch.
-    polygon(m,{{246,133},{274,106},{764,106},{764,45},{772,45},
-        {772,113},{278,113},{254,137},{246,137}},trim);
-    // title recess. Separate outlines preserve the characteristic slanted left end.
+    // 1.38: this canvas is that much finer than the other pages', so the
+    // rims come out as thick as theirs.
+    const Frame frame{m,1.f,1.38f};
+    // One outline round everything: grid, preview, ammo and name. Until
+    // 0.2.1-dev.5 the lower two had outlines of their own, whose points ran
+    // into the grid's corner and into each other.
+    frame.rim({{225,82},{270,36},{1323,36},{1392,105},{1392,185},{1373,205},{1373,421},{1316,478},{814,478},{792,500},
+        {792,669},{814,691},{1348,691},{1393,736},{1393,834},{1348,879},{587,879},{470,762},{276,762},{225,713},{225,694},{246,694},{246,133},{225,133}},5.5f);
+    // Title plate.
     polygon(m,{{257,71},{280,49},{758,49},{758,101},{257,101}},light);
     polygon(m,{{261,73},{282,53},{753,53},{753,96},{261,96}},panel);
     // The original native preview image is still rendered; leave its entire
     // chamfered image clear, with a small margin for filtering.
-    polygon(m,{{786,83},{813,55},{1323,55},{1353,84},{1353,412},{1307,458},{814,458},{786,431}},trim);
-    // Exact preview bounds with a small safety margin; the wide lower blue
-    // lip contains the original-style dark decorative XP trough.
-    Frame{m,1.f,1.38f}.fill(inset({{786,83},{813,55},{1323,55},{1353,84},{1353,412},{1307,458},{814,458},{786,431}},6.f,1.f),shadow);
+    frame.rim({{786,83},{813,55},{1323,55},{1353,84},{1353,412},{1307,458},{814,458},{786,431}});
     polygon(m,{{812,60},{1320,60},{1347,86},{1347,408},{1321,433},{812,433}},clear);
-    polygon(m,{{884,440},{1293,440},{1293,446},{884,446}},trim);
     // Safe openings around all native icons, XP bars and the animated cursor.
     // Match the outer slot silhouette to avoid a scenery-coloured halo.
     for(int r=0;r<6;++r)for(int c=0;c<4;++c){float x=269.f+129.8f*c,y=124.f+104.9f*r;cell_outline(m,x,y,clear);xp_opening(m,x,y);}
-    // Ammo plate and long name/footer plate, with the original stepped exit end.
-    polygon(m,{{809,691},{1348,691},{1393,735},{1393,778},{778,778},{750,753}},trim);
-    polygon(m,{{812,701},{1344,701},{1383,739},{1383,777},{786,777},{762,753}},shadow);
-    polygon(m,{{810,705},{1340,705},{1378,742},{1378,776},{787,776},{763,751}},light);
-    polygon(m,{{812,710},{1337,710},{1373,745},{1373,772},{790,772},{771,751}},panel);
-    polygon(m,{{520,780},{1393,780},{1393,836},{1348,879},{1189,879},{1171,863},{795,863},{779,879},{590,879},{501,791}},trim);
-    polygon(m,{{524,782},{1383,782},{1383,831},{1344,869},{1193,869},{1175,854},{578,854},{511,791}},shadow);
-    polygon(m,{{527,783},{1378,783},{1378,829},{1341,866},{1195,866},{1179,852},{580,852},{518,791}},light);
-    polygon(m,{{530,788},{1373,788},{1373,827},{1339,861},{1198,861},{1181,847},{582,847},{525,791}},panel);
+    // Ammo plate, and the name plate with Exit under it: the same gap to the
+    // outline and to each other.
+    polygon(m,{{812,708},{1341,708},{1376,743},{1376,778},{803,778},{786,761},{786,734}},light);
+    polygon(m,{{814,713},{1339,713},{1371,745},{1371,773},{805,773},{791,759},{791,736}},panel);
+    polygon(m,{{516,785},{1376,785},{1376,828},{1342,862},{593,862}},light);
+    polygon(m,{{528,790},{1371,790},{1371,826},{1340,857},{595,857}},panel);
     return m;
 }
 inline Mask slots(){

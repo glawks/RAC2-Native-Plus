@@ -6,6 +6,22 @@ namespace gadget_shell {
 using namespace classic_weapons;
 constexpr int w=768,h=672;
 
+// The openings for the game's slots, from its own grid layout (HUD pixels,
+// logged on every disc): first slot, columns and rows. Each is the outline of
+// Native+'s slot border (native_ring), a little under it, so that the panel
+// meets the border and the game's cursor still shows whole.
+constexpr float ring_x=37.4f,ring_y=35.6f;
+inline void cell_openings(Mask& mask,float x,float y,int columns,int rows,float step_x=54.f,float step_y=46.f,int skip=-1){
+    constexpr float rx=ring_x-.5f,ry=ring_y-.5f,cx=rx*38.f/116.f,cy=ry*38.f/94.f;
+    for(int i=0;i<columns*rows;++i){
+        if(i==skip)continue;
+        const float px=1.5f*(x+step_x*float(i%columns)),py=1.5f*448.f/416.f*(y+step_y*float(i/columns));
+        const Shape cell{{px-rx+cx,py-ry},{px+rx-cx,py-ry},{px+rx,py-ry+cy},{px+rx,py+ry-cy},
+            {px+rx-cx,py+ry},{px-rx+cx,py+ry},{px-rx,py+ry-cy},{px-rx,py-ry+cy}};
+        polygon_on(mask,w,h,cell.data(),cell.data()+cell.size(),clear);
+    }
+}
+
 // Coordinates in the centred 4:3 menu area, traced from the native capture.
 inline Mask artwork(){
     Mask mask(w,h);
@@ -29,15 +45,17 @@ inline Mask artwork(){
         // The heading's rule.
         shape({{39,top+42},{342,top+42},{342,top+45},{39,top+45}},trim);
     }
+    cell_openings(mask,92,112,3,2,54,46,3);
+    cell_openings(mask,145,247,2,1);
+    cell_openings(mask,92,337,3,1);
     // Frame only the preview. Leave its gridded backdrop and 3D model live.
     frame.view({{356.5f,109},{374,88.7f},{688,88.7f},{712.5f,116.7f},{712.5f,343},{693,365.8f},{374,365.8f},{356.5f,346}},
         {{371.5f,102.7f},{683.5f,102.7f},{701.5f,123.1f},{701.5f,335.4f},{690.5f,348.2f},{371.5f,348.2f}});
     // Native names and prompts also use these windows when a label is unrecognised.
     shape({{356,370.4},{706,370.4},{706,408.3},{356,408.3}},trim);
     shape({{359,374.5},{703,374.5},{703,404.8},{359,404.8}},clear);
-    shape({{356,413.6},{706,413.6},{706,435.8},{684,459.7},{591,459.7},{585,450.9},{465,450.9},
-           {457.5,459.7},{356,459.7}},trim);
-    shape({{359,417.1},{703,417.1},{703,433.4},{690.5,446.8},{359,446.8}},clear);
+    shape({{356,413.6},{706,413.6},{706,434.8},{690,450.9},{356,450.9}},trim);
+    shape({{359,417.1},{703,417.1},{703,433.4},{688.5f,446.8},{359,446.8}},clear);
     return mask;
 }
 }
