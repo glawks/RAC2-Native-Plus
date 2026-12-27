@@ -346,6 +346,11 @@ constexpr Entry table[]={
         "Standardwerte markieren",
         "Marcar valores predeterminados",
         "Segna i valori predefiniti"}},
+    {"Menu hover sound",0,{
+        "Son au survol des menus",
+        "Ton beim Überfahren",
+        "Sonido al pasar el ratón",
+        "Suono al passaggio del mouse"}},
     {"Enable Native+ overlay",0,{
         "Activer l'affichage Native+",
         "Native+-Darstellung aktivieren",

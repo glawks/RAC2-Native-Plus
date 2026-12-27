@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.2.1-dev.9";
+constexpr char version[] = "0.2.1-dev.10";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -76,7 +76,7 @@ constexpr bool specials_view(View v){return v==View::special_cheats||v==View::sp
 // Keyboard and mouse and Video (shell_submenu), Save and Load (dev.118).
 constexpr bool bar_view(View v){return v==View::shell_submenu||v==View::shell_save;}
 constexpr bool help_page_view(View v){return bar_view(v)||v==View::help_items||v==View::help_log||v==View::help_moves||v==View::help_controller||v==View::help_ship||v==View::help_monsterpedia||specials_view(v);}
-enum class Action { none, mod, prev, next, back, prefs, sort, defaults, reset, renderer, transparency, font, typeface, pause_style, weapon_theme, custom_colour, mod_setting, browse, appearance, diagnostics, help, hub };
+enum class Action { none, mod, prev, next, back, prefs, sort, defaults, reset, renderer, transparency, hover_sound, font, typeface, pause_style, weapon_theme, custom_colour, mod_setting, browse, appearance, diagnostics, help, hub };
 struct Row { std::string label; uint32_t kind; Action action; int arg; uint32_t choice; std::string value; std::string full_label; std::vector<std::pair<std::string,std::string>> options={}; };
 struct Entry { int index; std::string id, name, version; int count; };
 std::vector<Entry> entries;
@@ -388,7 +388,40 @@ float default_submenu_row(View v,int n,int i){
 }
 struct ColourDrag{int channel=-1;uint32_t tick=0,held_since=0;int direction=0;uint32_t release=0;bool released=false;};
 ColourDrag colour_drag;
-void reset_pointer_input(){analog_seen=mouse_seen=false;analog_dir=0;analog_pulse=mouse_pulse=0;mouse_page_source=0;weapon_stick={};colour_drag={};}
+// A click on a Native+ row is one confirm. The built-in keyboard and mouse mod
+// also presses Cross while the button is down, and may queue steps and a Cross
+// of its own. Motion and page changes split that into several presses, which
+// ran on through the pages behind. From the click until the button is up and
+// the queue has run dry, Cross and the directions stay out of the report.
+struct ClickGuard{bool active=false;uint16_t buttons=0;uint32_t clicked=0,seen=0,released=0;int quiet=0;};
+ClickGuard click_guard;
+constexpr int click_quiet_ticks=6;          // above the mod's 4 ticks between steps
+constexpr uint32_t click_guard_ticks=120;   // longest wait after the release
+constexpr uint16_t click_buttons=OPENRAC_PAD_CROSS|OPENRAC_PAD_UP|OPENRAC_PAD_DOWN|OPENRAC_PAD_LEFT|OPENRAC_PAD_RIGHT;
+void claim_click(uint32_t tick,uint16_t buttons=click_buttons){click_guard={true,buttons,tick,tick,tick,0};}
+// What the click still sends, to leave out of this report.
+uint16_t click_leftovers(const openrac_input& in,uint16_t held){
+    auto& g=click_guard;
+    if(!g.active||in.tick==g.clicked)return 0;
+    if(g.seen!=in.tick){
+        g.seen=in.tick;
+        const bool down=(in.mouse_held&OPENRAC_MOUSE_LEFT)!=0;
+        // A new click is for the page to take.
+        if(in.mouse_pressed&OPENRAC_MOUSE_LEFT){g={};return 0;}
+        if(down)g.released=in.tick;
+        g.quiet=down||(held&g.buttons)?0:g.quiet+1;
+        if(g.quiet>=click_quiet_ticks||in.tick-g.released>click_guard_ticks){g={};return 0;}
+    }
+    return held&g.buttons;
+}
+// Save and Load under the mouse. The game's slot texts are blank there, and
+// OpenRAC's own mouse support goes by those, so Native+ does it: the slot
+// frames, and Yes and No of the overwrite question. Set by sync_shell_page.
+struct SaveAnswer{float x,y,half;uint16_t button;};
+struct SaveMouse{uint32_t list=0,loads=0;int level=-1;std::vector<SaveAnswer> answers;};
+SaveMouse save_mouse;
+// A page change within the click's own tick must not let the next page take it.
+void reset_pointer_input(){analog_seen=false;mouse_seen=click_guard.active&&click_guard.clicked==mouse_tick;analog_dir=0;analog_pulse=mouse_pulse=0;mouse_page_source=0;weapon_stick={};colour_drag={};}
 // The colour bars on the Appearance page, in the same units as pointer_row.
 struct SliderSpan{float left,right;};
 constexpr SliderSpan slider_span{218,372};
@@ -461,7 +494,7 @@ int pointer_row(const openrac_input& in, View mode, bool transparent, int count,
     return row;
 }
 std::string selected_id;
-bool alphabetical = false, mark_defaults = true, custom_renderer = true;
+bool alphabetical = false, mark_defaults = true, custom_renderer = true, hover_sound = true;
 bool transparency_test = true, native_hidden = false;
 bool native_font_test = false, native_font_active = false;
 bool native_panel_active = false;
@@ -575,6 +608,7 @@ void read_prefs() {
     alphabetical = api->setting_bool(self, "alphabetical") != 0;
     mark_defaults = api->setting_bool(self, "mark_defaults") != 0;
     custom_renderer = api->setting_bool(self, "custom_renderer") != 0;
+    hover_sound = api->setting_bool(self, "hover_sound") != 0;
     transparency_test = api->setting_bool(self, "native_panel_suppression") != 0;
     native_font_test = api->setting_bool(self, "native_font_experiment") != 0;
 }
@@ -2532,7 +2566,7 @@ bool take_port_rows(uint32_t menu){
     port_rows_taken=menu;return true;
 }
 void restore_options() {
-    take_port_rows(0);port_rows_refused=0;
+    take_port_rows(0);port_rows_refused=0;save_mouse={};
     help_list_ids.clear();help_blank_ids.clear();help_text_source=0;restore_help_sprites();restore_shell_bar();
     if(editor_source){
         editor_source=0;
@@ -2561,6 +2595,18 @@ void restore_options() {
 int native_tab_page(uint32_t source,int level);
 void render();
 void publish();
+// The game's own cursor sound: its lists and grids play sound 3 of the global
+// bank (snd_play_from_global_bank) when a button moves the selection. Native+
+// writes the selection for the mouse, which the game does not notice.
+uint32_t level_function_address(int level,const char* name);
+void play_hover_sound(int level){
+    if(!hover_sound||!api->function_at)return;
+    const auto at=level_function_address(level,"func_002E5E58");
+    void* f=at?api->function_at(at):nullptr;
+    static bool reported=false;
+    if(!f){if(!reported){reported=true;log(OPENRAC_LOG_WARN,"Native+ hover sound: not found on level "+std::to_string(level));}return;}
+    reinterpret_cast<int32_t(*)(int32_t,int32_t,uint32_t)>(f)(3,0,0);
+}
 // Red, green and blue on the Appearance page: the mouse sets and drags a bar,
 // a held direction keeps stepping. Both save once, on release. True while the
 // mouse owns the page, so its click does not also step the value.
@@ -2602,16 +2648,62 @@ bool custom_colour_input(const openrac_input& in,const uint8_t* report,int size,
     }
     return false;
 }
+constexpr uint32_t save_cursor_address=0x001A7C08u; // g_save_slot_cursor
+bool save_slots_listed(){
+    const auto card=relocate(0x001393E0u),pause=relocate(0x001F2840u);
+    return guest_range(card,0x168)&&guest_range(pause,0x168)&&read_word(card+8)==2&&
+        int32_t(read_word(card+0x15C))<3&&int32_t(read_word(card+0x164))<0&&int32_t(read_word(pause+0x164))>10;
+}
+int save_slot_at(float x,float y){
+    if(x<save_shell::slot_left||x>=save_shell::slot_right)return -1;
+    for(int i=0;i<4;++i){const float top=save_shell::slot_top+save_shell::slot_step_overlay*float(i);
+        if(y>=top&&y<top+save_shell::slot_height)return i;}
+    return -1;
+}
+// The buttons for this report.
+uint16_t save_mouse_input(const openrac_input& in,int level,uint16_t held){
+    if(!in.pointer_inside||!std::isfinite(in.pointer_x)||!std::isfinite(in.pointer_y))return held;
+    const bool click=(in.mouse_pressed&OPENRAC_MOUSE_LEFT)!=0,move=in.mouse_dx!=0||in.mouse_dy!=0;
+    if(!click&&!move)return held;
+    const bool fresh=!mouse_seen||mouse_tick!=in.tick;
+    if(fresh){mouse_seen=true;mouse_tick=in.tick;mouse_pulse=0;mouse_page_source=editor_source;}
+    const float x=64.f+in.pointer_x*384.f,y=in.pointer_y*hud_lines()*hud_down();
+    if(!save_mouse.answers.empty()){
+        if(!click)return held;
+        constexpr uint16_t answers=click_buttons|OPENRAC_PAD_CIRCLE|OPENRAC_PAD_TRIANGLE;
+        if(fresh){
+            claim_click(in.tick,answers);
+            for(const auto& a:save_mouse.answers)if(std::abs(x-a.x)<a.half&&std::abs(y-a.y)<16.f)mouse_pulse=a.button;
+        }
+        return uint16_t((held&~answers)|(mouse_page_source==editor_source?mouse_pulse:0));
+    }
+    const auto list=save_mouse.list,cursor=relocate(save_cursor_address);
+    if(!guest_range(list,0x44)||!guest_range(cursor,4)||!save_slots_listed())return held;
+    if(fresh){
+        // A click beside the slots must not save over the chosen one.
+        if(click)claim_click(in.tick);
+        if(const int slot=save_slot_at(x,y);slot>=0){
+            if(read_word(cursor)!=uint32_t(slot))play_hover_sound(level);
+            write_word(cursor,uint32_t(slot));write_word(list+0x40,uint32_t(slot));
+            if(click)mouse_pulse=OPENRAC_PAD_CROSS;
+        }
+    }
+    return uint16_t((held&~(OPENRAC_PAD_UP|OPENRAC_PAD_DOWN|OPENRAC_PAD_CROSS))|(mouse_page_source==editor_source?mouse_pulse:0));
+}
 // Only intercept input on a validated Options page or our own overlay page.
 void options_pad(void*,int port,uint8_t* report,int size) {
     if(port!=0||!report||size<2)return;
-    const uint16_t raw_held=static_cast<uint16_t>(~(uint16_t(report[0])|(uint16_t(report[1])<<8)));
-    uint16_t held=raw_held;
+    uint16_t raw_held=static_cast<uint16_t>(~(uint16_t(report[0])|(uint16_t(report[1])<<8)));
     const auto* in=api->input?api->input():nullptr;
     const bool input_ok=in&&in->size>=offsetof(openrac_input,pointer_inside)+sizeof(in->pointer_inside)&&in->focused&&!in->overlay;
     const auto output=[&](uint16_t value){const uint16_t raw=~value;report[0]=uint8_t(raw);report[1]=uint8_t(raw>>8);};
     const auto state=api->relocate_data?relocate(0x001F2840u):0;
     openrac_play_status st{};
+    if(click_guard.active){
+        if(!input_ok||in->captured||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU)click_guard={};
+        else if(const auto leftovers=click_leftovers(*in,raw_held)){raw_held&=~leftovers;output(raw_held);}
+    }
+    uint16_t held=raw_held;
     const bool expanded=extra_options&&enhanced_hub&&!default_pages();
     const bool valid=options_active&&(expanded||coloured_default())&&pad_registered&&options_list&&
        status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&st.level==options_level&&st.loads==options_loads&&
@@ -2629,6 +2721,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=gadgets.source;
             if(cell){
+                if(read_word(obj+0x48c)!=uint32_t(cell->col)||read_word(obj+0x490)!=uint32_t(cell->row)||read_word(obj+0x498)!=uint32_t(cell->mode))play_hover_sound(st.level);
                 write_word(obj+0x48c,uint32_t(cell->col));write_word(obj+0x490,uint32_t(cell->row));write_word(obj+0x498,uint32_t(cell->mode));
             }
         }
@@ -2639,6 +2732,13 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         // The validated hit test only positions the cursor.
         // Left stick: discrete D-pad pulses in all four directions, as Weapons.
         output(weapon_stick_input(report,size,in->tick,held,cell!=nullptr));
+        return;
+    }
+    if(editor_source&&(save_mouse.list||!save_mouse.answers.empty())){
+        last_held=raw_held;
+        if(!input_ok||in->captured||!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level!=save_mouse.level||st.loads!=save_mouse.loads||
+           !guest_range(state,0x1c)||!read_word(state+4)||read_word(state+0x14)!=editor_source||read_word(state+0x18))return;
+        output(save_mouse_input(*in,st.level,held));
         return;
     }
     if(editor_source&&(native_chrome.view==View::items||native_chrome.view==View::quick_select)&&native_chrome.object){
@@ -2657,6 +2757,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=editor_source;
             if(hit){
+                if(read_word(obj+layout->column)!=uint32_t(col)||read_word(obj+layout->row)!=uint32_t(row)||current!=uint32_t(mode))play_hover_sound(st.level);
                 write_word(obj+layout->column,uint32_t(col));write_word(obj+layout->row,uint32_t(row));write_word(obj+layout->mode,uint32_t(mode));
             }
         }
@@ -2672,7 +2773,9 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         const bool click=(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0,move=in->mouse_dx!=0||in->mouse_dy!=0;
         const int target=(click||move)?weapon_hit(*in):-1;
         if(click||move){
-            if(!mouse_seen||mouse_tick!=in->tick){mouse_seen=true;mouse_tick=in->tick;if(target>=0){write_word(obj+0x4fc,uint32_t(target%4));write_word(obj+0x500,uint32_t(target/4));}}
+            if(!mouse_seen||mouse_tick!=in->tick){mouse_seen=true;mouse_tick=in->tick;if(target>=0){
+                if(read_word(obj+0x4fc)!=uint32_t(target%4)||read_word(obj+0x500)!=uint32_t(target/4))play_hover_sound(st.level);
+                write_word(obj+0x4fc,uint32_t(target%4));write_word(obj+0x500,uint32_t(target/4));}}
             // A click in Weapons selects only. Do not turn a mouse click into
             // an equip action or let native mouse geometry move a second time.
             if(click)held&=~OPENRAC_PAD_CROSS;
@@ -2701,10 +2804,12 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         const auto enabled=[&](int i){return i>=0&&i<7&&read_word(root_object+0x418+4u*uint32_t(i))==1&&(i!=6||read_word(root_object+0x448)==1);};
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=root_source;
+            if(click)claim_click(in->tick);
             int target=-1;
             if(wheel){const int step=in->wheel_y>0?-1:1;for(int i=int(selected)+step;i>=0&&i<7;i+=step)if(enabled(i)){target=i;break;}}
             else if(click||move)target=pointer_row(*in,View::pause_root,true,7,int(selected));
             if(enabled(target)){
+                if(uint32_t(target)!=selected)play_hover_sound(st.level);
                 write_word(root_object+0x43c,uint32_t(target));
                 if(click&&!wheel&&read_word(root_object+0x43c)==uint32_t(target))mouse_pulse=OPENRAC_PAD_CROSS;
             }
@@ -2732,9 +2837,11 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         int target=-1;
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=tab_source;
+            if(click)claim_click(in->tick);
             if(wheel)target=std::clamp(int(selected)+(in->wheel_y>0?-1:1),0,int(tab_count)-1);
             else if(click||move)target=pointer_row(*in,View::options,true,int(tab_count),int(selected),true);
             if(target>=0){
+                if(uint32_t(target)!=selected)play_hover_sound(st.level);
                 write_word(child_cursor,uint32_t(target));write_word(cursor_addr,uint32_t(target));
                 if(click&&!wheel)mouse_pulse=OPENRAC_PAD_CROSS;
             }
@@ -2776,7 +2883,9 @@ void options_pad(void*,int port,uint8_t* report,int size) {
                 int target=-1;
                 if(wheel)target=std::clamp(int(selected)+(in->wheel_y>0?-1:1),0,submenu_rows-1);
                 else if(click||in->mouse_dx!=0||in->mouse_dy!=0)target=pointer_row(*in,mode,true,submenu_rows,int(selected));
+                if(click)claim_click(in->tick);
                 if(target>=0){
+                    if(uint32_t(target)!=selected)play_hover_sound(st.level);
                     write_word(submenu_cursor_addr,uint32_t(target));
                     if(click&&!wheel&&(!sound_active||target==2))mouse_pulse=OPENRAC_PAD_CROSS;
                 }
@@ -2793,10 +2902,12 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=0;
             const bool click=(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0;
+            if(click)claim_click(in->tick);
             if(click||in->mouse_dx!=0||in->mouse_dy!=0){
                 const int target=pointer_row(*in,view,native_hidden,static_cast<int>(rows.size()),cursor);
                 if(target>=0&&rows[target].kind!=OPENRAC_UI_TEXT){
-                    api->ui_cursor(self,page,target);
+                    const int before=api->ui_cursor(self,page,-1);
+                    if(api->ui_cursor(self,page,target)==target&&before!=target)play_hover_sound(st.level);
                     if(click&&api->ui_cursor(self,page,-1)==target)mouse_pulse=OPENRAC_PAD_CROSS;
                 }
             }
@@ -2826,6 +2937,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=options_source;
             const bool click=(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0;
             const bool wheel=in->pointer_inside&&std::isfinite(in->wheel_y)&&std::abs(in->wheel_y)>=0.5f;
+            if(click)claim_click(in->tick);
             const int selected=int(native)+(expanded&&(native>mods_index||virtual_selected)?1:0);
             const int displayed_count=int(options_count)+int(expanded);
             int target=-1;
@@ -2836,6 +2948,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
                 const bool virt=expanded&&target==int(mods_index)+1;
                 const uint32_t carrier=expanded&&target>int(mods_index)?uint32_t(target-1):uint32_t(target);
                 if(carrier<options_count){
+                    if(target!=selected)play_hover_sound(st.level);
                     write_word(child_cursor,carrier);write_word(options_list+0x1BC,carrier);native=carrier;
                     virtual_selected=virt;up_to_virtual=false;blocked_pad=0;config_pending=false;
                     if(click&&!wheel)mouse_pulse=OPENRAC_PAD_CROSS;
@@ -4057,6 +4170,8 @@ constexpr LevelFunction level_functions[]={
     {"func_002C9B88",0x002C9B88u,{0x00342FE8,0x003393C0,0x00349F60,0x003446C0,0x00366A38,0x00355540,0x00384468,0x003390C8,0x00351520,0x00340350,0x00357350,0x00357900,0x00348A38,0x0034CA90,0x0034D710,0x0035BCB0,0x0033AEC8,0x003465F8,0x0035F2F0,0x00341018,0x00359068,0,0x00346978,0x0034B090,0x0033A650,0x0034F580,0x003429D8,0,0,0,0x003439F0}},
     {"func_002DC900",0x002DC900u,{0x00355D68,0x0034C140,0x0035CCE0,0x00357440,0x003797B8,0x003682C0,0x003971E8,0x0034BE48,0x003642A0,0x003530D0,0x0036A0D0,0x0036A680,0x0035B7B8,0x0035F810,0x00360490,0x0036EA30,0x0034DC48,0x00359378,0x00372070,0x00353D98,0x0036BDE8,0,0x003596F8,0x0035DE10,0x0034D3D0,0x00362300,0x00355758,0,0,0,0x00356770}},
     {"func_002CC6B0",0x002CC6B0u,{0x00345B10,0x0033BEE8,0x0034CA88,0x003471E8,0x00369560,0x00358068,0x00386F90,0x0033BBF0,0x00354048,0x00342E78,0x00359E78,0x0035A428,0x0034B560,0x0034F5B8,0x00350238,0x0035E7D8,0x0033D9F0,0x00349120,0x00361E18,0x00343B40,0x0035BB90,0,0x003494A0,0x0034DBB8,0x0033D178,0x003520A8,0x00345500,0,0,0,0x00346518}},
+    // snd_play_from_global_bank, for the mouse.
+    {"func_002E5E58",0x002E5E58u,{0x0035F508,0x003558E0,0x00366C90,0x00360BE0,0x00382F58,0x00371A60,0x003A0AA8,0x003555E8,0x0036DA40,0x0035C990,0x00373870,0x00373E20,0x00364F58,0x00368FB0,0x00369C30,0x003781D0,0x003573E8,0x00362B18,0x0037B810,0x0035D538,0x003755E0,0,0x00362E98,0x003675B0,0x00356B70,0x0036BAA0,0x0035EEF8,0,0,0,0x0035FF10}},
 };
 const LevelFunction* level_function_entry(const char* name){
     const auto first=first_disc()?std::begin(level_functions):disc->level_functions;
@@ -4389,7 +4504,7 @@ bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& 
     if(one_number&&(right<16||right>512)){why="score place="+std::to_string(right);return false;}
     std::vector<EditorDraw> texts;
     const auto put=[&](float x,int y,int kind,std::string text){texts.push_back({64.f+.75f*x,float(y+text_y)*hud_down()+9.7f,18.f,0,kind,std::move(text)});};
-    const bool listed=read_word(screen)!=10&&read_word(card+8)==2&&int32_t(read_word(card+0x15C))<3&&int32_t(read_word(card+0x164))<0&&int32_t(read_word(pause+0x164))>10;
+    const bool listed=read_word(screen)!=10&&save_slots_listed();
     if(listed)for(int slot=0;slot<4;++slot){
         const uint32_t row=card+0x30u+28u*unsigned(slot);
         const int y=top+slot*(3*line+gap);
@@ -4501,6 +4616,7 @@ void apply_save_windows(const openrac_play_status& st,uint32_t source,uint32_t l
         for(size_t i=0;i<choices.size();++i){
             const float x=middle+(float(i)-float(choices.size()-1)*.5f)*step;
             next.editor_texts.push_back({64.f+x*.25f,655.f*7.f/18.f,18.f,step*.24f,choices[i].kind,choices[i].word});
+            save_mouse.answers.push_back({64.f+x*.25f,655.f*7.f/18.f,step*.12f,uint16_t(choices[i].kind==editor_prompt_equip?OPENRAC_PAD_CROSS:choices[i].kind==editor_prompt_circle?OPENRAC_PAD_CIRCLE:OPENRAC_PAD_TRIANGLE)});
         }
         return;
     }
@@ -4508,7 +4624,7 @@ void apply_save_windows(const openrac_play_status& st,uint32_t source,uint32_t l
     if(!guest_range(card,0x168)||!guest_range(pause,0x168))return;
     // The slots are listed; until then the picture window holds a message.
     const bool ready=read_word(card+8)==2;
-    const bool listed=ready&&int32_t(read_word(card+0x15C))<3&&int32_t(read_word(card+0x164))<0&&int32_t(read_word(pause+0x164))>=11;
+    const bool listed=save_slots_listed();
     if(const auto picture=page_widget(st,source,"func_002DA9A8",nullptr);picture&&!panel_has_picture(picture)){
         const auto id=read_word(pause+0x138)?int32_t(read_word(pause+0x13C)):disc_text(0x2E00);
         const bool message=ready&&!listed&&(read_word(picture+0x34)&0x100u)&&int32_t(read_word(picture+0x58))>=0&&!(read_word(picture+0x10)&hidden_bit);
@@ -4581,9 +4697,11 @@ bool sync_shell_page(const openrac_play_status& st,View view,uint32_t source,uin
     }
     if(view==View::shell_save){
         next.save_slot=int(read_word(list+0x40));
+        save_mouse={0,st.loads,st.level,{}};
         apply_save_windows(st,source,list,prompt,next);
         std::string slots;
-        if(!apply_save_slots(source,list,next,slots)){restore_help_formats();help_blank_ids.clear();help_text_source=0;}
+        if(apply_save_slots(source,list,next,slots)){if(!prompt)save_mouse.list=list;}
+        else{restore_help_formats();help_blank_ids.clear();help_text_source=0;}
         if(slots!=save_slots_status){save_slots_status=slots;if(!slots.empty())log(OPENRAC_LOG_INFO,"Native+ menu window: slot texts kept: "+slots);}
         // The game's highlight (resident sprite 214) lies under the frames.
         std::string sprites;
@@ -4874,6 +4992,7 @@ void render() {
         choice(say("Mark default values"),Action::defaults,mark_defaults);
         choice(say("Enable Native+ overlay"),Action::renderer,custom_renderer);
         choice(say("Replace native pause panels"),Action::transparency,transparency_test);
+        choice(say("Menu hover sound"),Action::hover_sound,hover_sound);
         button(say("Appearance"),Action::appearance);
         button(say("Reset browser preferences"),Action::reset);
         if(config_session&&!prefs_from_hub)button(say("Native+ hub"),Action::hub);
@@ -4961,7 +5080,7 @@ void event(void*, int p, const openrac_ui_event* e) {
     if(e->kind==OPENRAC_UI_BACK) { back(); return; }
     if(e->kind==OPENRAC_UI_ANSWER && e->tag==reset_tag) {
         asking=false; if(e->value!=1) return;
-        api->setting_set_bool(self,"alphabetical",0); api->setting_set_bool(self,"mark_defaults",1); api->setting_set_bool(self,"custom_renderer",1); api->setting_set_bool(self,"native_panel_suppression",1); api->setting_set_bool(self,"native_font_experiment",0); if(api->setting_set_int)api->setting_set_int(self,"overlay_typeface",1); read_prefs(); render(); return;
+        api->setting_set_bool(self,"alphabetical",0); api->setting_set_bool(self,"mark_defaults",1); api->setting_set_bool(self,"custom_renderer",1); api->setting_set_bool(self,"native_panel_suppression",1); api->setting_set_bool(self,"hover_sound",1); api->setting_set_bool(self,"native_font_experiment",0); if(api->setting_set_int)api->setting_set_int(self,"overlay_typeface",1); read_prefs(); render(); return;
     }
     if(e->kind!=OPENRAC_UI_CHOOSE && e->kind!=OPENRAC_UI_CHANGE) return;
     if(e->item<0 || static_cast<size_t>(e->item)>=rows.size()) return;
@@ -5000,7 +5119,7 @@ void event(void*, int p, const openrac_ui_event* e) {
                 log(OPENRAC_LOG_WARN,"Pause theme change refused");
             read_pause_theme();render();return;
         }
-        const char* key=r.action==Action::sort?"alphabetical":r.action==Action::defaults?"mark_defaults":r.action==Action::renderer?"custom_renderer":r.action==Action::transparency?"native_panel_suppression":r.action==Action::font?"native_font_experiment":nullptr;
+        const char* key=r.action==Action::sort?"alphabetical":r.action==Action::defaults?"mark_defaults":r.action==Action::renderer?"custom_renderer":r.action==Action::transparency?"native_panel_suppression":r.action==Action::hover_sound?"hover_sound":r.action==Action::font?"native_font_experiment":nullptr;
         if(key) { if(r.action==Action::font){font_faulted=false;font_status.clear();} const int result=api->setting_set_bool(self,key,e->value!=0); if(result!=OPENRAC_HOOK_OK) log(OPENRAC_LOG_WARN,"setting change refused"); read_prefs();
             log(OPENRAC_LOG_INFO,std::string("Native+ setting: ")+key+" requested="+std::to_string(e->value)+" actual="+std::to_string(api->setting_bool(self,key))+" result="+std::to_string(result));render(); }
         return;

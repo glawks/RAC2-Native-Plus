@@ -2,7 +2,7 @@
   "format": 2,
   "id": "rac2-native-plus",
   "name": "RAC2 Native+",
-  "version": "0.2.1-dev.9",
+  "version": "0.2.1-dev.10",
   "author": "glawks",
   "description": "Themed pause screens, equipment menus and a mod browser for Going Commando.",
   "license": "GPL-3.0-only",
@@ -53,6 +53,14 @@
       "type": "bool",
       "default": true,
       "description": "Theme the inventory, preview and collectible frames.",
+      "section": "Pause screens"
+    },
+    {
+      "key": "hover_sound",
+      "name": "Menu hover sound",
+      "type": "bool",
+      "default": true,
+      "description": "Play the game's cursor sound when the mouse moves to another menu row or item.",
       "section": "Pause screens"
     },
     {
