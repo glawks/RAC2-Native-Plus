@@ -104,5 +104,5 @@ int(*play_status)(openrac_play_status*); int(*on_overlay_phases)(openrac_mod*,op
 uint32_t size;
 int(*mod_setting_info)(openrac_mod*,int,int,openrac_mod_setting_info*); int(*mod_setting_choice)(openrac_mod*,int,int,int,const char**,const char**); int(*mod_setting_set)(openrac_mod*,int,const char*,const char*);
 int(*menu_view)(openrac_mod*,int,openrac_menu_view*); int(*menu_row)(openrac_mod*,int,int,openrac_menu_row*); int(*menu_rows_take)(openrac_mod*,uint32_t);
-int(*ui_pause_item_info)(openrac_mod*,int,openrac_ui_pause_item_info*);
+int(*ui_pause_list_take)(openrac_mod*,int); int(*ui_pause_item_info)(openrac_mod*,int,openrac_ui_pause_item_info*); int(*ui_pause_item_open)(openrac_mod*,int);
 };

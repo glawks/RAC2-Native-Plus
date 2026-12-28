@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1-dev.2";
+constexpr char version[] = "0.3.1-dev.3";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -78,7 +78,7 @@ constexpr bool bar_view(View v){return v==View::shell_submenu||v==View::shell_sa
 constexpr bool help_page_view(View v){return bar_view(v)||v==View::help_items||v==View::help_log||v==View::help_moves||v==View::help_controller||v==View::help_ship||v==View::help_monsterpedia||specials_view(v);}
 enum class Action { none, mod, prev, next, back, prefs, sort, defaults, reset, renderer, transparency, hover_sound, font, typeface, pause_style, weapon_theme, custom_colour, mod_setting, browse, appearance, diagnostics, help, hub };
 struct Row { std::string label; uint32_t kind; Action action; int arg; uint32_t choice; std::string value; std::string full_label; std::vector<std::pair<std::string,std::string>> options={}; };
-struct Entry { int index; std::string id, name, version; int count; };
+struct Entry { int index; std::string id, name, version; int count; int menu=-1; }; // menu: its own page in the pause menu
 std::vector<Entry> entries;
 std::vector<Row> rows;
 View view = View::list;
@@ -324,6 +324,11 @@ bool direct_session=false, pause_registered=false;
 // OpenRAC's list of the mods has the Options row that would be Native+'s.
 bool pause_shared=false;
 bool own_pause_row(){return pause_registered&&!pause_shared;}
+// Native+ shows that list: its mod browser opens the other mods' own menus.
+bool pause_list_taken=false;
+// Another mod's menu is open from the browser, and where the player left it.
+struct Handoff{bool active=false,separate=false,config=false;int cursor=0,level=0;uint32_t loads=0;};
+Handoff handoff;
 bool extra_options=false, pad_registered=false, separate_session=false, config_session=false;
 // Virtual row lives immediately after Mods. Its native carrier is always Mods.
 bool virtual_selected=false, config_pending=false, expanded_parent=false;
@@ -615,15 +620,21 @@ void read_prefs() {
     transparency_test = api->setting_bool(self, "native_panel_suppression") != 0;
     native_font_test = api->setting_bool(self, "native_font_experiment") != 0;
 }
+bool status_now(openrac_play_status&);
 void refresh() {
     entries.clear();
     const int count = api->mod_count();
+    // Only the pause menu can open them, so the title's browser shows settings.
+    openrac_play_status st{};
+    const auto menus = pause_list_taken && status_now(st) && st.phase == OPENRAC_PLAY_MENU ? port_menus::pause_items(api, self) : std::vector<port_menus::PauseItem>{};
     for (int i = 0; i < count; ++i) {
         openrac_mod_entry e{}; e.size = sizeof e;
         if (api->mod_entry(i, &e) != OPENRAC_HOOK_OK) continue;
         auto name = words::from_utf8(safe(e.name)), key = safe(e.id);
         if (key.empty() || key == id) continue;
         entries.push_back({i,key,name.empty()?words::from_utf8(key):name,words::from_utf8(safe(e.version)),std::max(0,e.settings)});
+        const auto menu = std::find_if(menus.begin(), menus.end(), [&](const port_menus::PauseItem& m){return m.mod == i;});
+        if (menu != menus.end()) entries.back().menu = menu->index;
     }
     if (alphabetical) std::stable_sort(entries.begin(), entries.end(), [](const Entry& a,const Entry& b){return a.name < b.name;});
 }
@@ -4780,6 +4791,8 @@ void sync_options() {
         if(guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18))probe_menu(st,read_word(state+0x14),0);
     }
     if(!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0||(options_level>=0&&options_level!=st.level)){config_pending=false;expanded_parent=false;}
+    // Leaving the pause menu closes the other mod's page as well.
+    if(handoff.active&&(!have||st.phase!=OPENRAC_PLAY_MENU))handoff={};
     if(page_visible||!custom_renderer||!transparency_test||!overlay_registered||!api->relocate_data||!api->function_at||!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0) {restore_options();return;}
     const auto state=relocate(0x001F2840u),game=relocate(0x001A8BB0u);
     if(!guest_range(state,0x1c)||!guest_range(game,4)||read_word(game)!=3u||!read_word(state+4)||read_word(state+0x18)) {
@@ -4842,7 +4855,7 @@ void sync_options() {
     // OpenRAC has one row for the mods beside its keyboard and mouse. When
     // another mod loaded first, `mods` is that mod's row, not Native+'s. From
     // interface 1.43 several mods share the row, which opens a list of them.
-    pause_shared=port_menus::pause_items(api,self)>1;
+    pause_shared=!pause_list_taken&&port_menus::pause_items(api,self).size()>1;
     std::string other_mod;
     if(!pause_registered&&(!original_text_lookup||!page_text(0x7e83,uint32_t(original_text_lookup(0x7e83)),other_mod))){refuse("no name for the other mod's row");return;}
     std::vector<HiddenPanel> candidate;
@@ -5071,12 +5084,34 @@ void back() {
     if(view==View::list||view==View::hub) { restore_panels(); if(api->ui_open(self,OPENRAC_UI_GO_BACK)==OPENRAC_HOOK_OK) page_visible=false; return; }
     view=View::list; refresh(); render(); api->ui_cursor(self,page,return_cursor);
 }
+// Opens the mod's own menu in place of its settings. It draws and takes the
+// input until the player leaves it; this page's next SHOW is the way back.
+bool open_mod_menu(const Entry& mod,int row) {
+    openrac_play_status status{};
+    if(mod.menu<0||!status_now(status))return false;
+    if(!port_menus::open_pause_item(api,self,mod.menu)){log(OPENRAC_LOG_WARN,"Native+ mod menu: "+mod.id+" refused, showing its settings");return false;}
+    handoff={true,separate_session,config_session,row,status.level,status.loads};
+    restore_panels();
+    log(OPENRAC_LOG_INFO,"Native+ mod menu: "+mod.id+" opened");
+    return true;
+}
 void event(void*, int p, const openrac_ui_event* e) {
     if(!e || p!=page) return;
     // Publish after processing the event, including early returns. Native API is game-thread only.
     struct Guard { ~Guard(){ cursor=api->ui_cursor(self,page,-1); publish(); } } guard;
     if(e->kind==OPENRAC_UI_HIDE) { save_custom_rgb();page_visible=false; asking=false; config_session=false;separate_session=false; return; }
     if(e->kind==OPENRAC_UI_FRAME) return;
+    if(e->kind==OPENRAC_UI_SHOW&&handoff.active) {
+        // The other mod's menu closed: the browser is where the player left it.
+        const auto from=handoff;handoff={};
+        openrac_play_status status{};
+        if(status_now(status)&&status.phase==OPENRAC_PLAY_MENU&&status.level==from.level&&status.loads==from.loads){
+            restore_options();restore_panels();font_status.clear();font_faulted=false;owned_source=0;last_probe_source=0;
+            page_visible=true;asking=false;separate_session=from.separate;config_session=from.config;
+            read_prefs();sync_words();refresh();render();api->ui_cursor(self,page,from.cursor);
+            log(OPENRAC_LOG_INFO,"Native+ mod menu: closed");return;
+        }
+    }
     if(e->kind==OPENRAC_UI_SHOW) { const bool from_expanded=expanded_parent&&extra_options&&pad_registered;expanded_parent=false;
         const bool wants_config=config_pending&&config_age<=90; config_pending=false;
         restore_options();restore_panels();font_status.clear();font_faulted=false;owned_source=0;last_probe_source=0;page_visible=true; asking=false; view=View::list; list_page=0; read_prefs();
@@ -5136,7 +5171,9 @@ void event(void*, int p, const openrac_ui_event* e) {
     }
     switch(r.action) {
     case Action::mod:
-        if(r.arg>=0 && static_cast<size_t>(r.arg)<entries.size()) {selected_id=entries[r.arg].id; return_cursor=e->item; view=View::detail; detail_page=0; setting_refused.clear(); refresh(); render(); api->ui_cursor(self,page,first_setting_row());} break;
+        if(r.arg>=0 && static_cast<size_t>(r.arg)<entries.size()) {
+            if(open_mod_menu(entries[r.arg],e->item))break;
+            selected_id=entries[r.arg].id; return_cursor=e->item; view=View::detail; detail_page=0; setting_refused.clear(); refresh(); render(); api->ui_cursor(self,page,first_setting_row());} break;
     case Action::prefs: prefs_from_hub=view==View::hub;if(prefs_from_hub)hub_cursor=e->item;return_cursor=e->item; view=View::preferences; read_prefs(); render(); api->ui_cursor(self,page,0); break;
     case Action::hub: hub_session=true;hub_cursor=0;view=View::hub;render();api->ui_cursor(self,page,0);break;
     case Action::browse: if(direct_session&&!config_session)hub_session=false;hub_cursor=e->item;view=View::list;list_page=0;refresh();render();api->ui_cursor(self,page,0);break;
@@ -6320,15 +6357,17 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     disc=pal_disc?&pal::layout:safe(a->version)=="ntsc2"?&ntsc2::layout:&ntsc_layout;
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();toggles_active=false;toggles_source=0;tab_active=false;tab_index=-1;tab_source=tab_list=tab_count=0;tab_status.clear();submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
-    pause_shared=false;port_rows_taken=port_rows_refused=0;pending_settings.clear();setting_refused.clear();
+    pause_shared=false;handoff={};port_rows_taken=port_rows_refused=0;pending_settings.clear();setting_refused.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
     if(page<0) {a->fail(m,"No native UI page available"); return 1;}
     const int title=a->ui_main_item(m,OPENRAC_UI_OPTIONS,"Mods",page);
-    const int pause=a->ui_pause_item(m,"Mods",page);
+    // The list comes with the row. Without it Native+ asks for a row of its own.
+    pause_list_taken=port_menus::take_pause_list(a,m,page);
+    const int pause=pause_list_taken?OPENRAC_HOOK_OK:a->ui_pause_item(m,"Mods",page);
     pause_registered=pause==OPENRAC_HOOK_OK;
     if(!pause_registered)log(OPENRAC_LOG_WARN,"Native+ has no row in the pause menu's Options: another mod loaded first and has it. The themes still work; Native+'s settings are in the title menu and the launcher");
     if(title!=OPENRAC_HOOK_OK && pause!=OPENRAC_HOOK_OK) {a->fail(m,"No native menu entry available"); return 1;}
-    log(OPENRAC_LOG_INFO,std::string("Native+ ")+version+": title="+std::to_string(title)+" pause="+std::to_string(pause));
+    log(OPENRAC_LOG_INFO,std::string("Native+ ")+version+": title="+std::to_string(title)+" pause="+std::to_string(pause)+(pause_list_taken?" (the mods' list)":""));
     pad_registered=a->on_pad && a->on_pad(m,options_pad,nullptr)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     overlay_registered=a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU)==OPENRAC_HOOK_OK;

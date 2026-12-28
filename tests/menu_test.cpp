@@ -327,7 +327,7 @@ int main(){
  int old_back=back_count;fire(OPENRAC_UI_CHOOSE,5);assert(back_count==old_back+1&&!page_visible&&get(widget_a+0x10)==1);fire(OPENRAC_UI_HIDE);
  // Native and title entries keep the previous opening view.
  font_pref=true;fire(OPENRAC_UI_SHOW);assert(view==View::list&&!hub_session);fire(OPENRAC_UI_HIDE);font_pref=false;
- phase=OPENRAC_PLAY_FRONT_END;fire(OPENRAC_UI_SHOW);assert(view==View::list&&!hub_session);fire(OPENRAC_UI_HIDE);phase=OPENRAC_PLAY_MENU;
+ phase=OPENRAC_PLAY_FRONT_END;fire(OPENRAC_UI_SHOW);assert(view==View::list&&!hub_session);fire(OPENRAC_UI_HIDE);phase=OPENRAC_PLAY_MENU;put(state_addr+0x14,source_addr);
  hub_pref=false;fire(OPENRAC_UI_SHOW);assert(view==View::list&&!hub_session);fire(OPENRAC_UI_HIDE);
  // Test no extra registrations: one available slot is enough in each menu.
  openrac_mod_unload();static int title_calls=0,pause_calls=0,page_calls=0;
@@ -391,6 +391,41 @@ int main(){
      put(state_addr+0x18,static_page);frame_cb(nullptr);assert(!options_active);put(state_addr+0x18,0);
      openrac_mod_unload();a.ui_pause_item_info=old_info;a.size=old_size;extra_pref=old_extra;original_text_lookup=old_lookup;
      assert(openrac_mod_load(&a,&m)==0&&pause_registered&&!pause_shared);
+ }
+ // Native+ takes the mods' list: a mod with a menu of its own opens it from
+ // the browser, has the page to itself, and closing it returns to the same row.
+ {
+     const auto old_info=a.ui_pause_item_info;const auto old_size=a.size;a.size=sizeof a;const auto old_lookup=original_text_lookup;const auto old_entry=a.mod_entry;const auto old_pause=a.ui_pause_item;const int old_total=mod_total;const bool old_extra=extra_pref;
+     static int take_answer=0,own_items=0,opened=-1,open_answer=0;extra_pref=true;mod_total=12;
+     a.mod_entry=[](int i,openrac_mod_entry* e){static std::string name;name=i==0?"rac2-native-plus":i==1?"keyboard-mouse":i==10?"Dead Aim":"Mod "+std::to_string(i);e->id=name.c_str();e->name=name.c_str();e->version="1";e->settings=3;return 0;};
+     a.ui_pause_item=[](openrac_mod*,const char*,int){++own_items;return 0;};
+     a.ui_pause_list_take=[](openrac_mod*,int p){assert(p==0);return take_answer;};
+     a.ui_pause_item_info=[](openrac_mod*,int i,openrac_ui_pause_item_info* out){if(i<0||i>1)return -1;out->mod=i?10:4;out->label=i?"Dead Aim":"Four";return 0;};
+     a.ui_pause_item_open=[](openrac_mod*,int i){if(open_answer)return open_answer;opened=i;return 0;};
+     for(const char* theme:{"native_plus","default"}){
+         theme_pref=theme;own_items=0;opened=-1;
+         openrac_mod_unload();assert(openrac_mod_load(&a,&m)==0&&pause_registered&&pause_list_taken&&own_items==0);
+         frame_cb(nullptr);assert(!pause_shared&&own_pause_row());put(state_addr+0x14,static_page);put(static_page+0xec,observed_widget);
+         fire(OPENRAC_UI_SHOW);if(view==View::hub)fire(OPENRAC_UI_CHOOSE,0);
+         const bool was_hub=hub_session;
+         fire(OPENRAC_UI_CHOOSE,find_row("Next page"));const int row=find_row("Dead Aim");assert(list_page==1&&row>0);
+         fire(OPENRAC_UI_CHOOSE,row);assert(opened==1&&view==View::list&&handoff.active);
+         fire(OPENRAC_UI_HIDE);frame_cb(nullptr);assert(!page_visible&&!snapshot.visible&&handoff.active);
+         current_cursor=0;fire(OPENRAC_UI_SHOW);
+         assert(page_visible&&snapshot.visible&&view==View::list&&list_page==1&&current_cursor==row&&hub_session==was_hub&&!handoff.active);
+         // A mod without a menu, or one OpenRAC refuses, still shows its settings.
+         fire(OPENRAC_UI_CHOOSE,find_row("Mod 11"));assert(view==View::detail);fire(OPENRAC_UI_BACK);assert(view==View::list);
+         fire(OPENRAC_UI_CHOOSE,find_row("Previous page"));
+         open_answer=-1;fire(OPENRAC_UI_CHOOSE,find_row("Mod 4"));assert(view==View::detail&&!handoff.active);open_answer=0;fire(OPENRAC_UI_BACK);
+         // Leaving the pause menu from the other mod's page starts over.
+         fire(OPENRAC_UI_CHOOSE,find_row("Mod 4"));assert(opened==0&&handoff.active);fire(OPENRAC_UI_HIDE);
+         phase=OPENRAC_PLAY_FRONT_END;frame_cb(nullptr);assert(!handoff.active);
+         fire(OPENRAC_UI_SHOW);assert(entries[2].menu==-1&&entries[3].menu==-1);fire(OPENRAC_UI_HIDE);phase=OPENRAC_PLAY_MENU;put(state_addr+0x14,source_addr);
+     }
+     // Another mod has the list: Native+ asks for its own row, as before.
+     take_answer=-7;own_items=0;openrac_mod_unload();assert(openrac_mod_load(&a,&m)==0&&pause_registered&&!pause_list_taken&&own_items==1);
+     openrac_mod_unload();a.ui_pause_list_take=nullptr;a.ui_pause_item_open=nullptr;a.ui_pause_item_info=old_info;a.size=old_size;a.mod_entry=old_entry;a.ui_pause_item=old_pause;mod_total=old_total;extra_pref=old_extra;theme_pref="native_plus";original_text_lookup=old_lookup;
+     assert(openrac_mod_load(&a,&m)==0&&pause_registered&&!pause_list_taken);
  }
  // Enter Mods directly, while preserving access to the previous hub.
  frame_cb(nullptr);assert(options_active);put(state_addr+0x14,static_page);put(static_page+0xec,observed_widget);
