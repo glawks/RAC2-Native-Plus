@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-28 — 0.3.1-dev.7 Enter and clicks open the title's menus
+
+- glawks on dev.6: on the title's main menu, Enter and a click went back to "Press START"; the controller worked. OpenRAC's keyboard and mouse presses Start with Cross at the title when the game prints fewer than three texts (`confirm_presses_start`), and Native+ blanks them. Start closes the menu.
+- `title_start_press` leaves out a Start that comes with Cross on the title's themed pages and while the next one comes in, until it is let go. A controller's Start alone, and "Press START" itself, are as before.
+- Tested: UBSan mock (Enter, a click, a page change, Start alone, "Press START"), words and layout tests, Windows cross-build. glawks to check: each title page by Enter and by click, and "Press START" with both.
+
 ## 2026-12-28 — 0.3.1-dev.6 The title's main menu, Options and Save hints
 
 - glawks's log of dev.5: the main menu and Options stayed native because of one row each (Mods 0x7E80, Planets 0x7F01). OpenRAC answers for its own rows above the text hook, so the hook's original does not know them. `shown_game_text` asks the game's lookup itself (00288FB8 by address), which also gives "Video" instead of the disc's "16:9".
@@ -28,10 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - Native+ now takes the mods' list, so the pause menu's Mods row is always Native+'s, whatever the load order. A mod with a menu of its own opens it from the browser; closing it returns to the same page and row (`open_mod_menu`, `handoff`). Mods without one, and the title's browser, show the settings as before. A mod with several menus opens its first.
 - On the stable OpenRAC, or when another mod has the list, all stays as in dev.2.
 - Tested: UBSan mock (both themes, a refused menu, leaving the pause menu from the other mod's page, another mod holding the list), words and layout tests, compile check against SDK 1.42.0 and OpenRAC's develop. Never run in the game. glawks to check on the dev build with Dead Aim: open it from Mods, its tabs and Back, the way back in each theme, and quitting the pause menu from inside it.
-
-## 2026-12-28 — 0.3.1-dev.2 OpenRAC's menu rows and mod settings switched on
-
-- OpenRAC merged pull request 1533, and it is in their dev build 1.2.1-dev.1046121. The calls Native+ uses are the same as when 0.2.1-dev.1 was written, so src/port_menus.h is now compiled in: Native+ draws the rows of Video and Keyboard and mouse and the "MODS" save label, and the mod browser can change other mods' settings.
-- sdk.lock pins that build's commit (interface 1.43), because there is no 1.43 SDK release yet. It has OpenRAC's new git form, so tools/fetch_sdk.py is their new copy and build.ps1 uses it (needs Git). The manifest stays "api" 1.42: the same ZIP loads on the stable OpenRAC, where those pages stay as before.
-- The new OpenRAC gives several mods one shared "Mods" row in the pause Options. With Dead Aim beside Native+ that row opens OpenRAC's list, so Native+ no longer offers its own extra row under it. Native+ showing that list itself (ui_pause_list_take) is not built yet.
-- Tested: UBSan mock (the shared row too), Windows cross-build against the new SDK with its layout, words and icon tests under Wine, and a compile check against SDK 1.42.0. build.ps1's new SDK step was not run (no Windows here). Never run in the game. glawks to check on the dev build: Video and Keyboard and mouse in each theme, the save label, changing another mod's setting and restarting, and Options with Dead Aim.

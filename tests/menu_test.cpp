@@ -2103,6 +2103,21 @@ int main(){
          hover_sounds=0;point(256,title_top(4)+title_step(4)*2+10);input_state.mouse_dy=1;++input_state.tick;assert(press(0)==0&&get(list+0x50)==2&&hover_sounds==1);still();
          input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);still();assert(press(OPENRAC_PAD_CROSS)==0);
          point(40,20);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(list+0x50)==2);still();press(0);
+         // Enter and a click come with Start, which closes the menu: left out,
+         // also while the next page comes in, until it is let go.
+         {
+             constexpr uint16_t both=OPENRAC_PAD_CROSS|OPENRAC_PAD_START;
+             point(40,20);input_state.tick+=20;click_guard={};
+             assert(press(both)==OPENRAC_PAD_CROSS);++input_state.tick;assert(press(both)==OPENRAC_PAD_CROSS);
+             put(state_addr+0x18,wr);frame_cb(nullptr);assert(!title_shown);++input_state.tick;assert(press(both)==OPENRAC_PAD_CROSS);
+             ++input_state.tick;press(0);++input_state.tick;assert(press(both)==OPENRAC_PAD_CROSS);press(0);put(state_addr+0x18,0);frame_cb(nullptr);
+             // A click on a row: one Cross and never Start.
+             point(256,title_top(4)+title_step(4)*2+10);input_state.mouse_pressed=input_state.mouse_held=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(both)==OPENRAC_PAD_CROSS);
+             input_state.mouse_pressed=0;for(int i=0;i<4;++i){++input_state.tick;assert(press(both)==0);}input_state.mouse_held=0;still();press(0);click_guard={};
+             // A controller's Start still closes it, and "Press START" still starts.
+             ++input_state.tick;assert(press(OPENRAC_PAD_START)==OPENRAC_PAD_START);press(0);
+             const auto active=get(state_addr+4);put(state_addr+4,0);frame_cb(nullptr);assert(!title_shown);++input_state.tick;assert(press(both)==both);press(0);put(state_addr+4,active);frame_cb(nullptr);assert(title_shown);
+         }
          put(list+0x5C+4,0);frame_cb(nullptr);assert(snapshot.rows[1].kind==OPENRAC_UI_TEXT);
          input_state.wheel_y=1;++input_state.tick;press(0);assert(get(list+0x50)==0);still();press(0);put(list+0x5C+4,1);
          // The stick (WASD) presses down once.
@@ -2145,6 +2160,7 @@ int main(){
              assert(drew("V-Sync: On"));
              // The movement keys (left stick) step through it, as in a level.
              input_state.tick+=60;stick(128);++input_state.tick;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
+             ++input_state.tick;assert(!(press(OPENRAC_PAD_CROSS|OPENRAC_PAD_START)&OPENRAC_PAD_START));press(0);
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!editor_source&&rows_owner==0&&!snapshot.title_screen&&get(b+0x1D8)==strings);
              // Native+'s own page there: its hints are Native+'s too.
              std::memset(ram+strings+0x40,0,0x80);fire(OPENRAC_UI_SHOW);assert(footer_now.size()==1&&footer_now[0]==" ");frame_cb(nullptr);

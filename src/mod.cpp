@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1-dev.6";
+constexpr char version[] = "0.3.1-dev.7";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -569,7 +569,7 @@ std::shared_ptr<const words::Words> disc_words;
 std::string say(const std::string& english) { return words::say(disc_words.get(),english); }
 // The title screen's menus (0.3.1-dev.5): whether OpenRAC lets Native+ draw over
 // them, whether the game is there, and whether a Snapshot is being made for it.
-bool title_overlay=false,title_sync=false;
+bool title_overlay=false,title_sync=false,title_shown=false;
 std::atomic<bool> title_page{false};
 Snapshot menu_snapshot(){
     Snapshot s;
@@ -2641,6 +2641,7 @@ void restore_options() {
     if(was){options_log("restored");std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::pause_root||snapshot.view==View::options||snapshot.view==View::camera||snapshot.view==View::sound||snapshot.view==View::controls||snapshot.view==View::toggles)snapshot={};}
 }
 uint32_t title_widget(uint32_t source,uint32_t draw);
+bool title_themed();
 // The title screen's page for Video, Planets and every mod's page.
 bool title_mod_page(uint32_t source){
     const auto game=relocate(0x001A8BB0u);
@@ -2767,6 +2768,22 @@ uint16_t save_mouse_input(const openrac_input& in,int level,uint16_t held){
 }
 // The pause menu, or the title screen's menus where Native+ may draw them.
 bool menu_shown(const openrac_play_status& st){return st.phase==OPENRAC_PLAY_MENU||(title_overlay&&st.phase==OPENRAC_PLAY_FRONT_END);}
+// At the title, OpenRAC's keyboard and mouse presses Start together with Cross
+// (Enter, a click) when the game prints fewer than three texts, taking that for
+// "Press START". Native+ blanks the texts of the menus, and Start closes those,
+// so it is left out there until it is let go. A controller's Start alone stays.
+bool title_start_held=false;
+uint16_t title_start_press(uint16_t held){
+    const bool start=(held&OPENRAC_PAD_START)!=0;
+    openrac_play_status st{};
+    if(!start||!title_overlay||!status_now(st)||st.phase!=OPENRAC_PLAY_FRONT_END){title_start_held=false;return held;}
+    if(!title_start_held&&(held&OPENRAC_PAD_CROSS)){
+        const auto state=relocate(0x001F2840u);
+        // A page on its way in has no texts yet either.
+        title_start_held=title_shown||(title_themed()&&guest_range(state,0x1c)&&read_word(state+4)&&read_word(state+0x18));
+    }
+    return title_start_held?uint16_t(held&~OPENRAC_PAD_START):held;
+}
 // Only intercept input on a validated Options page or our own overlay page.
 void options_pad(void*,int port,uint8_t* report,int size) {
     if(port!=0||!report||size<2)return;
@@ -2776,6 +2793,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
     const auto output=[&](uint16_t value){const uint16_t raw=~value;report[0]=uint8_t(raw);report[1]=uint8_t(raw>>8);};
     const auto state=api->relocate_data?relocate(0x001F2840u):0;
     openrac_play_status st{};
+    if(const auto left=title_start_press(raw_held);left!=raw_held){raw_held=left;output(raw_held);}
     if(click_guard.active){
         if(!input_ok||in->captured||!status_now(st)||!menu_shown(st))click_guard={};
         else if(const auto leftovers=click_leftovers(*in,raw_held)){raw_held&=~leftovers;output(raw_held);}
@@ -5120,11 +5138,11 @@ void sync_options() {
         const auto state=relocate(0x001F2840u);
         if(guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18))probe_menu(st,read_word(state+0x14),0);
     }
-    title_page=have&&st.phase==OPENRAC_PLAY_FRONT_END;
+    title_page=have&&st.phase==OPENRAC_PLAY_FRONT_END;title_shown=false;
     if(title_page&&title_themed()&&api->relocate_data&&api->memory){
         config_pending=expanded_parent=false;handoff={};
-        title_sync=true;const bool shown=sync_title(st);title_sync=false;
-        if(!shown)restore_options();
+        title_sync=true;title_shown=sync_title(st);title_sync=false;
+        if(!title_shown)restore_options();
         return;
     }
     if(!have||st.phase!=OPENRAC_PLAY_MENU||st.level<0||(options_level>=0&&options_level!=st.level)){config_pending=false;expanded_parent=false;}
