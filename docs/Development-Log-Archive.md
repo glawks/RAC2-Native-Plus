@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-27 — 0.3.0 Second public release
+
+- glawks asked for the release and chose 0.3 because the update is big. The code is 0.2.1-dev.10's; only the version, the README (outline, mouse on Save and Load, framework 0.68.1) and docs/releases/v0.3.0.md are new.
+- Confirmed in game by glawks: PAL in English, a first look at v2.00, and dev.10's mouse fixes. Not yet: French, German and Italian, dev.9's outline after a pick, Linux and macOS.
+- Tested: UBSan mock, words and layout tests; the workflow builds and tests the five platforms.
+
 ## 2026-12-27 — 0.2.1-dev.10 One click is one click, hover sound, mouse on Save and Load
 
 - glawks: a left click counted two or three times and ran through several pages. OpenRAC's keyboard and mouse mod also presses Cross while the button is down (and may queue steps and a Cross of its own); Native+ took that out only on the click's first tick, so motion or a page change made new presses of it. `ClickGuard` now keeps it out until the button is up and nothing has come for 6 ticks.

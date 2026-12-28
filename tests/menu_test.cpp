@@ -2136,6 +2136,8 @@ int main(){
              bar(b);put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!(get(tw+0x10)&4u));put(tw+4,0x002D3290);add_port_menus(a);port_rows_now={{"V-Sync","On",4u|1u}};port_first=0;port_total=1;frame_cb(nullptr);
              assert(editor_source==tp&&snapshot.view==View::shell_submenu&&snapshot.title_screen&&snapshot.title=="Planets"&&rows_owner==OPENRAC_MENU_PAGES&&snapshot.editor_texts.size()==3&&!(get(tw+0x10)&4u));
              assert(drew("V-Sync: On"));
+             // The movement keys (left stick) step through it, as in a level.
+             input_state.tick+=60;stick(128);++input_state.tick;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!editor_source&&rows_owner==0&&!snapshot.title_screen&&get(b+0x1D8)==strings);
              // Native+'s own page there: its hints are Native+'s too.
              std::memset(ram+strings+0x40,0,0x80);fire(OPENRAC_UI_SHOW);assert(footer_now.size()==1&&footer_now[0]==" ");frame_cb(nullptr);

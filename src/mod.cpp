@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1-dev.4";
+constexpr char version[] = "0.3.1-dev.5";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2640,6 +2640,12 @@ void restore_options() {
     {std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::native_page)snapshot={};}
     if(was){options_log("restored");std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::pause_root||snapshot.view==View::options||snapshot.view==View::camera||snapshot.view==View::sound||snapshot.view==View::controls||snapshot.view==View::toggles)snapshot={};}
 }
+uint32_t title_widget(uint32_t source,uint32_t draw);
+// The title screen's page for Video, Planets and every mod's page.
+bool title_mod_page(uint32_t source){
+    const auto game=relocate(0x001A8BB0u);
+    return page_range(source,0x130)&&guest_range(game,4)&&read_word(game)!=message_mode&&title_widget(source,0x002D3290u);
+}
 // Pad reports are active-low little-endian. The left stick Y is byte 5.
 int native_tab_page(uint32_t source,int level);
 // OpenRAC's pages for mods only take the D-pad, but the movement keys (WASD)
@@ -2981,8 +2987,8 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         output(weapon_stick_input(report,size,in->tick,held,false));
         return;
     }
-    const bool mod_stick=!valid&&input_ok&&!in->captured&&status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&
-       mod_page_shown(read_word(state+0x14));
+    const bool mod_stick=!valid&&input_ok&&!in->captured&&status_now(st)&&guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&
+       (st.phase==OPENRAC_PLAY_MENU?mod_page_shown(read_word(state+0x14)):st.phase==OPENRAC_PLAY_FRONT_END&&title_mod_page(read_word(state+0x14)));
     if(mod_stick&&!page_visible){
         last_held=raw_held;
         output(mod_page_stick(report,size,in->tick,held));

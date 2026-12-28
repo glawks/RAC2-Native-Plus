@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-28 — 0.3.1-dev.5 The title screen's menus and the quit question
+
+- glawks: replace the extra screens too, now that the game supports it. OpenRAC's `OPENRAC_OVERLAY_TITLE` lets Native+ draw there: the title's main menu, Options, Vibration, Subtitles, Progressive Scan, Video, mods' pages, Save and Load use the frames of the pause menu (`sync_title`). On a stable OpenRAC without it, the title stays native.
+- "Are you sure you want to quit your current game?" is a Native+ window (`sync_question`). The game's box is held back by its own timer (g_modal_state +0x7C), which runs out by itself.
+- Mouse and WASD work on the new pages. Still the game's font: the names on Planets and another mod's footer or question, which OpenRAC prints itself. The memory card messages stay native.
+- Tested: UBSan mock (every page, mouse, stick, refusals, an OpenRAC without the title phase), words and layout tests, Windows cross-build. Never run in the game. glawks to check: each title page by keyboard, mouse and controller, Save after New Game with its three hints, starting and loading a game, and quitting from the pause menu.
+
 ## 2026-12-28 — 0.3.1-dev.4 WASD moves through Keyboard and Mouse
 
 - glawks: WASD does not move through the Keyboard and Mouse menu. The movement keys are the left stick, and OpenRAC's pages for mods only take the D-pad; the game's own pages take both.
@@ -27,9 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - A player with Dead Aim saw no Native+ in the pause menu. OpenRAC has one Options row for mods beside its keyboard and mouse, and the first mod to load gets it. Native+ then also switched off every pause page it themes, Weapons and Gadgets included.
 - The themes no longer depend on the row. Options shows the other mod's row under its own name; without a readable name the game's list stays. The separate Native+ row is only offered with Native+'s own row.
 - Tested: UBSan mock (Native+ and Default themes, with and without the name) and words test. glawks to check in game with Dead Aim above Native+: pause menu, Options, opening Dead Aim and going back, Weapons, and the mouse on Options.
-
-## 2026-12-27 — 0.3.0 Second public release
-
-- glawks asked for the release and chose 0.3 because the update is big. The code is 0.2.1-dev.10's; only the version, the README (outline, mouse on Save and Load, framework 0.68.1) and docs/releases/v0.3.0.md are new.
-- Confirmed in game by glawks: PAL in English, a first look at v2.00, and dev.10's mouse fixes. Not yet: French, German and Italian, dev.9's outline after a pick, Linux and macOS.
-- Tested: UBSan mock, words and layout tests; the workflow builds and tests the five platforms.
