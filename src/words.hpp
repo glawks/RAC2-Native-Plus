@@ -190,6 +190,11 @@ constexpr Entry table[]={
         "Aussehen und Einstellungen von Native+ anpassen.",
         "Configura el aspecto y las preferencias de Native+.",
         "Configura l'aspetto e le preferenze di Native+."}},
+    {"Open this mod's menu.",0,{
+        "Ouvre le menu de ce mod.",
+        "Öffnet das Menü dieser Mod.",
+        "Abre el menú de este mod.",
+        "Apre il menu di questa mod."}},
     {"Configure keyboard and mouse.",0,{
         "Configure le clavier et la souris.",
         "Tastatur und Maus einstellen.",
