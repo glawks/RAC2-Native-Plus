@@ -4,7 +4,6 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $lock = Get-Content (Join-Path $PSScriptRoot 'sdk.lock') -Raw | ConvertFrom-Json
 $v = $lock.version
-$cache = Join-Path $env:LOCALAPPDATA 'ForgeDock\sdk-cache'
 function Find-Sdk($root) {
     if (-not $root -or -not (Test-Path $root)) { return $null }
     if (Test-Path (Join-Path $root 'cmake\OpenRACModConfig.cmake')) { return (Resolve-Path $root).Path }
@@ -13,23 +12,20 @@ function Find-Sdk($root) {
     return $null
 }
 $sdk = Find-Sdk $env:OPENRAC_SDK
-if (-not $sdk) { $sdk = Find-Sdk (Join-Path $PSScriptRoot '.sdk') }
-if (-not $sdk) { $sdk = Find-Sdk (Join-Path $cache "openrac-mod-sdk-$v") }
 if (-not $sdk) {
-    New-Item -ItemType Directory -Force -Path $cache | Out-Null
-    $zip=Join-Path $cache "openrac-mod-sdk-$v.zip"
-    $hash=$lock.sha256
-    if (-not (Test-Path $zip) -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $hash) {
-        Invoke-WebRequest -UseBasicParsing ($lock.url) -OutFile $zip
+    # tools/fetch_sdk.py gets the commit sdk.lock pins, with Git, and keeps it in .sdk.
+    foreach ($tool in 'python', 'git') {
+        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Fetching the SDK needs $tool on PATH. Or set OPENRAC_SDK to an unpacked SDK folder." }
     }
-    if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $hash) { throw 'SDK SHA256 mismatch' }
-    $dest=Join-Path $cache "openrac-mod-sdk-$v"
-    Expand-Archive $zip -DestinationPath $dest -Force
-    $sdk=Find-Sdk $dest
+    $fetched = python (Join-Path $PSScriptRoot 'tools\fetch_sdk.py')
+    if ($LASTEXITCODE) { throw "SDK $v could not be fetched" }
+    $sdk = Find-Sdk ($fetched | Select-Object -Last 1)
 }
 if (-not $sdk) { throw 'SDK not found. Set OPENRAC_SDK to the unpacked SDK folder.' }
 $header=Join-Path $sdk 'include\openrac\openrac_mod.h'
-if (-not (Select-String -Path $header -Pattern '^#define OPENRAC_MOD_API_MINOR 42\b' -Quiet)) { throw 'Use SDK 1.42.0 for this test' }
+$minor = [int](Select-String -Path $header -Pattern '^#define OPENRAC_MOD_API_MINOR (\d+)').Matches[0].Groups[1].Value
+if ($minor -lt 42) { throw 'Native+ needs OpenRAC Mod SDK 1.42 or later' }
+if ($minor -lt 43) { Write-Warning "This SDK is 1.$minor. Without 1.43, Video, Keyboard and mouse and other mods' settings stay OpenRAC's own." }
 Write-Host "SDK: $sdk"
 cmake -S . -B build -A x64 "-DOpenRACMod_DIR=$sdk\cmake" -DBUILD_TESTING=ON
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

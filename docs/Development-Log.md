@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-28 — 0.3.1-dev.2 OpenRAC's menu rows and mod settings switched on
+
+- OpenRAC merged pull request 1533, and it is in their dev build 1.2.1-dev.1046121. The calls Native+ uses are the same as when 0.2.1-dev.1 was written, so src/port_menus.h is now compiled in: Native+ draws the rows of Video and Keyboard and mouse and the "MODS" save label, and the mod browser can change other mods' settings.
+- sdk.lock pins that build's commit (interface 1.43), because there is no 1.43 SDK release yet. It has OpenRAC's new git form, so tools/fetch_sdk.py is their new copy and build.ps1 uses it (needs Git). The manifest stays "api" 1.42: the same ZIP loads on the stable OpenRAC, where those pages stay as before.
+- The new OpenRAC gives several mods one shared "Mods" row in the pause Options. With Dead Aim beside Native+ that row opens OpenRAC's list, so Native+ no longer offers its own extra row under it. Native+ showing that list itself (ui_pause_list_take) is not built yet.
+- Tested: UBSan mock (the shared row too), Windows cross-build against the new SDK with its layout, words and icon tests under Wine, and a compile check against SDK 1.42.0. build.ps1's new SDK step was not run (no Windows here). Never run in the game. glawks to check on the dev build: Video and Keyboard and mouse in each theme, the save label, changing another mod's setting and restarting, and Options with Dead Aim.
+
 ## 2026-12-27 — 0.3.1-dev.1 Themes stay on when another mod has the pause row
 
 - A player with Dead Aim saw no Native+ in the pause menu. OpenRAC has one Options row for mods beside its keyboard and mouse, and the first mod to load gets it. Native+ then also switched off every pause page it themes, Weapons and Gadgets included.
@@ -26,9 +33,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks on dev.8: the outline moved only with a stock weapon in the hand; a custom one kept it. Their log has Native+ loaded before the framework, so its colour hook runs inside the framework's and sees each cell's item one cell late, and never the last cell's. Two cells then looked lit, and dev.8 fell back to the weapon in the hand.
 - The last cell's item is now read at Native+'s frame callback, before the framework puts it back. Both load orders work. New log line on each change: "Native+ equipped custom weapon" (cell, held item, dark cells, and what the service says).
 - Tested: UBSan mock in both load orders, and real-SDK clang check. glawks to check in game: with a custom weapon in the hand, pick others with X, the last one on the page too.
-
-## 2026-12-27 — 0.2.1-dev.8 The custom weapon in the hand is marked too
-
-- glawks: which custom weapon is equipped can be told, "I fixed that" (Custom Weapon Framework 0.68.1). The framework gives each custom cell another item while the game draws it, so that only the right one is lit.
-- Native+ reads those items after the framework's Item_Colors (`watch_custom_glow`, `custom_weapon_cell`), so a weapon just picked with X counts as well. If they are not visible, the framework's service names the weapon in the hand, without a fresh pick. The framework's own files are unchanged.
-- Tested: UBSan mock with a stand-in for the framework, and real-SDK clang check. glawks to check in game, with framework 0.68.1: the outline on a custom page, after a pick with X, and on the other pages.
