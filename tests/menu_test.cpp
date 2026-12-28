@@ -378,6 +378,20 @@ int main(){
      }
      theme_pref="native_plus";a.ui_pause_item=old_pause;extra_pref=old_extra;weapon_theme_pref=old_theme;std::memset(ram+0xE02E9000u,0,16);assert(openrac_mod_load(&a,&m)==0&&pause_registered);
  }
+ // Interface 1.43: with another mod's menu beside Native+'s, the row opens
+ // OpenRAC's list, so it is no longer Native+'s own and offers no Native+ row.
+ {
+     const bool old_extra=extra_pref;const auto old_info=a.ui_pause_item_info;const auto old_size=a.size;a.size=sizeof a;const auto old_lookup=original_text_lookup;
+     static int items=1;extra_pref=true;theme_pref="native_plus";
+     a.ui_pause_item_info=[](openrac_mod*,int i,openrac_ui_pause_item_info* out){if(i<0||i>=items)return -1;out->mod=i;out->label=i?"Dead Aim":"Mods";return 0;};
+     openrac_mod_unload();assert(openrac_mod_load(&a,&m)==0&&pause_registered);
+     put(opt_list+0x1bc,8);frame_cb(nullptr);assert(options_active&&!pause_shared&&snapshot.rows.size()==12&&snapshot.rows[9].label=="Native+");
+     items=2;frame_cb(nullptr);assert(options_active&&pause_shared&&snapshot.rows.size()==11&&snapshot.cursor==8&&snapshot.rows[8].label=="Mods"&&snapshot.rows[9].label=="Subtitles");
+     items=1;frame_cb(nullptr);assert(!pause_shared&&snapshot.rows.size()==12);
+     put(state_addr+0x18,static_page);frame_cb(nullptr);assert(!options_active);put(state_addr+0x18,0);
+     openrac_mod_unload();a.ui_pause_item_info=old_info;a.size=old_size;extra_pref=old_extra;original_text_lookup=old_lookup;
+     assert(openrac_mod_load(&a,&m)==0&&pause_registered&&!pause_shared);
+ }
  // Enter Mods directly, while preserving access to the previous hub.
  frame_cb(nullptr);assert(options_active);put(state_addr+0x14,static_page);put(static_page+0xec,observed_widget);
  fire(OPENRAC_UI_SHOW);assert(!options_active&&view==View::list&&direct_session&&get(widget_a+0x10)==1);

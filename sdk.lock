@@ -1,1 +1,9 @@
-{"version": "1.42.0", "url": "https://github.com/OpenRAC/OpenRAC/releases/download/sdk-v1.42.0/openrac-mod-sdk-1.42.0.zip", "sha256": "f16093e5bc93a697be5a69bdf80c2cb87b9c8d8e2f0105af9d76cc0e8ee7bcf1"}
+{
+  "about": "OpenRAC's mod SDK as in its dev build launcher-dev-1.2.1-dev.1046121, interface 1.43. There is no sdk-v1.43.0 release yet: once there is, run python3 tools/fetch_sdk.py --update and commit this file.",
+  "version": "1.43.0",
+  "git": [
+    "https://github.com/OpenRAC/OpenRAC.git",
+    "https://git.openrac.dev/OpenRAC/OpenRAC.git"
+  ],
+  "commit": "bd1371cf7213ddb19a7ef95cb0d59e04c61b5fda"
+}

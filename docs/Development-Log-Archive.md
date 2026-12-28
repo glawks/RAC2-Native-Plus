@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-27 — 0.2.1-dev.8 The custom weapon in the hand is marked too
+
+- glawks: which custom weapon is equipped can be told, "I fixed that" (Custom Weapon Framework 0.68.1). The framework gives each custom cell another item while the game draws it, so that only the right one is lit.
+- Native+ reads those items after the framework's Item_Colors (`watch_custom_glow`, `custom_weapon_cell`), so a weapon just picked with X counts as well. If they are not visible, the framework's service names the weapon in the hand, without a fresh pick. The framework's own files are unchanged.
+- Tested: UBSan mock with a stand-in for the framework, and real-SDK clang check. glawks to check in game, with framework 0.68.1: the outline on a custom page, after a pick with X, and on the other pages.
+
 ## 2026-12-27 — 0.2.1-dev.7 The weapon in the hand is marked on Weapons
 
 - glawks: Gadgets' Hand Items show the selected item, Weapons does not. The game marks it with a brighter slot frame, and Native+ hides that frame under its own slots.

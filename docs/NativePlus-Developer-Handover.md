@@ -126,7 +126,7 @@ Read `sync_camera`, `sync_sound`, `sync_controls`, `sync_toggles` for the exact 
 - Sound: reads the native 0–1024 volume values as percentages; native adjustment/mixer/persistence. Stereo/Mono based on native playback flag.
 - Controls: Vibration and Quick Select Pause. Earlier dev.27–28 read the wrong object/flag addresses. dev.29 identifies two_toggle_b at GUI + 0x3CDB0, cursor + 0x2A8; flags at individually relocated 0x001A7BB2 and 0x001A7BB3. Do not resurrect fixed-address/two_toggle_a assumptions.
 - HelpDesk/Subtitles: separate widget shapes and row signatures, live toggles; preserve native action ownership.
-- Video, Keyboard and mouse: SDK 1.42 does not expose the port's live rows, so they stay the port's own. `src/port_menus.h` draws them where OpenRAC offers its menu rows (its pull request 1533).
+- Video, Keyboard and mouse: interface 1.42 does not expose the port's live rows, so there they stay the port's own. From 1.43 `src/port_menus.h` draws them.
 
 ## 4. Weapons: current subsystem
 
@@ -296,7 +296,7 @@ No ESRGAN/NCNN code, model weights, worker pool, GPU dependency or related runti
 | `tests/mock/openrac/openrac_mod.h` | Test-only SDK subset; not ABI-compatible with the real SDK |
 | `tests/runtime_icon_test.cpp`, `tests/runtime_icon_fixture.hpp` | Synthetic icon/decode/cache/profile tests and optional actual dependency smoke tests |
 | `openrac-mod.json` | Mod identity, API, game/version support and launcher settings |
-| `sdk.lock` | SDK version, download URL and checksum |
+| `sdk.lock` | SDK version and the OpenRAC commit it is taken from |
 | `CMakeLists.txt`, `build.cmd`, `build.ps1` | Build, dependency integration, tests and Windows ZIP packaging |
 | `README.md` | Extensive chronological changelog dev.19–66; valuable details for debugging old regressions |
 | `LICENSE`, `NOTICE.md` | Project and third-party distribution terms |

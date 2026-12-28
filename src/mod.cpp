@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1-dev.1";
+constexpr char version[] = "0.3.1-dev.2";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -321,6 +321,9 @@ void save_custom_rgb(){
 }
 constexpr float weapon_shift_guest=-12.f, weapon_shift_overlay=-9.f;
 bool direct_session=false, pause_registered=false;
+// OpenRAC's list of the mods has the Options row that would be Native+'s.
+bool pause_shared=false;
+bool own_pause_row(){return pause_registered&&!pause_shared;}
 bool extra_options=false, pad_registered=false, separate_session=false, config_session=false;
 // Virtual row lives immediately after Mods. Its native carrier is always Mods.
 bool virtual_selected=false, config_pending=false, expanded_parent=false;
@@ -2704,7 +2707,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         else if(const auto leftovers=click_leftovers(*in,raw_held)){raw_held&=~leftovers;output(raw_held);}
     }
     uint16_t held=raw_held;
-    const bool expanded=pause_registered&&extra_options&&enhanced_hub&&!default_pages();
+    const bool expanded=own_pause_row()&&extra_options&&enhanced_hub&&!default_pages();
     const bool valid=options_active&&(expanded||coloured_default())&&pad_registered&&options_list&&
        status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&st.level==options_level&&st.loads==options_loads&&
        guest_range(state,0x1c)&&read_word(state+0x14)==options_source&&!read_word(state+0x18)&&
@@ -4837,7 +4840,9 @@ void sync_options() {
     for(int i=0,n=api->mod_count();i<n;++i){openrac_mod_entry e{};e.size=sizeof e;if(api->mod_entry(i,&e)==OPENRAC_HOOK_OK&&safe(e.id)=="keyboard-mouse")keyboard=true;}
     if((count>option_rows())!=keyboard){refuse("unrecognized extra mod layout");return;}
     // OpenRAC has one row for the mods beside its keyboard and mouse. When
-    // another mod loaded first, `mods` is that mod's row, not Native+'s.
+    // another mod loaded first, `mods` is that mod's row, not Native+'s. From
+    // interface 1.43 several mods share the row, which opens a list of them.
+    pause_shared=port_menus::pause_items(api,self)>1;
     std::string other_mod;
     if(!pause_registered&&(!original_text_lookup||!page_text(0x7e83,uint32_t(original_text_lookup(0x7e83)),other_mod))){refuse("no name for the other mod's row");return;}
     std::vector<HiddenPanel> candidate;
@@ -4861,7 +4866,7 @@ void sync_options() {
     }
     validated_options_table=table;validated_options_loads=st.loads;validated_options_level=st.level;
     options_list=list;options_source=source;options_table=table;options_count=count;mods_index=(mods-table)/20;
-    const bool expanded=pause_registered&&!default_pages()&&extra_options&&enhanced_hub&&pad_registered;
+    const bool expanded=own_pause_row()&&!default_pages()&&extra_options&&enhanced_hub&&pad_registered;
     expanded_parent=expanded;parent_age=0;
     if(!expanded){virtual_selected=false;up_to_virtual=false;}
     else if(up_to_virtual&&selected==mods_index){virtual_selected=true;up_to_virtual=false;blocked_pad|=last_held&OPENRAC_PAD_UP;}
@@ -6315,7 +6320,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     disc=pal_disc?&pal::layout:safe(a->version)=="ntsc2"?&ntsc2::layout:&ntsc_layout;
     if(a->api_minor<42) {a->fail(m,"Native+ requires SDK interface 1.42"); return 1;}
     page_visible=false; asking=false; hub_session=false; direct_session=false; separate_session=config_session=virtual_selected=config_pending=expanded_parent=pad_armed=up_to_virtual=false;config_age=parent_age=0;last_held=blocked_pad=0;options_list=options_source=mods_index=options_table=options_count=0;observed_pages.clear();observed_level=-1;options_level=-1;validated_options_table=0;validated_options_level=-1;root_active=false;root_source=root_object=0;root_sample.clear();root_rejection.clear();camera_active=false;camera_source=0;sound_active=false;sound_source=0;controls_active=false;controls_source=0;controls_sample.clear();toggles_active=false;toggles_source=0;tab_active=false;tab_index=-1;tab_source=tab_list=tab_count=0;tab_status.clear();submenu_cursor_addr=0;submenu_rows=0;options_active=false;options_panels.clear();options_status.clear(); view=View::list; native_hidden=false; native_font_active=false; font_probe={}; font_status.clear(); font_faulted=false;native_panel_active=false; owned_source=0; last_probe_source=0; last_probe_status.clear(); hidden_panels.clear();
-    port_rows_taken=port_rows_refused=0;pending_settings.clear();setting_refused.clear();
+    pause_shared=false;port_rows_taken=port_rows_refused=0;pending_settings.clear();setting_refused.clear();
     page=a->ui_page(m,OPENRAC_UI_OWN_BACK,event,nullptr);
     if(page<0) {a->fail(m,"No native UI page available"); return 1;}
     const int title=a->ui_main_item(m,OPENRAC_UI_OPTIONS,"Mods",page);

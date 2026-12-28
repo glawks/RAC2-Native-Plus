@@ -53,7 +53,7 @@ Please [open an issue](https://github.com/glawks/RAC2-Native-Plus/issues). It he
 
 ## Build
 
-On Windows with Visual Studio 2022, CMake and Python 3, run `build.cmd`; the ZIP goes in `dist/`. On Linux or macOS:
+On Windows with Visual Studio 2022, CMake, Python 3 and Git, run `build.cmd`; the ZIP goes in `dist/`. On Linux or macOS:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOpenRACMod_DIR="$(python3 tools/fetch_sdk.py)/cmake"

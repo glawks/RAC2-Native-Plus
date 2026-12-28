@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (c) 2026 glawks
 // OpenRAC's calls for the rows it draws in the game's menus and for other
-// mods' settings (its pull request 1533). An SDK without them builds the same
-// code with every call answering "not available", and so does an older
-// OpenRAC at run time: the rows and settings then stay as they were.
+// mods' settings (interface 1.43). An SDK without them builds the same code
+// with every call answering "not available", and so does an older OpenRAC at
+// run time: the rows and settings then stay as they were. The manifest's "api"
+// stays 1.42, so one build runs on both.
 #pragma once
 #include <openrac/openrac_mod.h>
 #include <cmath>
@@ -77,6 +78,23 @@ inline bool read(const openrac_api*,openrac_mod*,uint32_t,Menu& out){out={};retu
 inline void describe(const openrac_api*,openrac_mod*,int,int,Setting&){}
 inline Set set(const openrac_api*,openrac_mod*,int,const std::string&,const std::string&){return Set::refused;}
 #endif
+
+// How many mods share the pause menu's Options rows beside OpenRAC's keyboard
+// and mouse. There is room for one: two or more get one row, "Mods", that
+// opens OpenRAC's list of them. 0 on an OpenRAC without that list.
+inline int pause_items(const openrac_api* api,openrac_mod* self){
+#ifdef OPENRAC_UI_PAUSE_LIST_ITEMS_MAX
+    if(!api||api->size<offsetof(openrac_api,ui_pause_item_info)+sizeof(void*)||!api->ui_pause_item_info)return 0;
+    int n=0;
+    for(openrac_ui_pause_item_info info{};n<OPENRAC_UI_PAUSE_LIST_ITEMS_MAX;++n){
+        info.size=sizeof info;
+        if(api->ui_pause_item_info(self,n,&info)!=OPENRAC_OK)break;
+    }
+    return n;
+#else
+    (void)api;(void)self;return 0;
+#endif
+}
 
 // What a row in the mod browser offers for a setting: the value and the name
 // of each choice, and which one it has now.
