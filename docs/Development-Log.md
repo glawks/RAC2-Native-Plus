@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-28 — 0.3.1-dev.4 WASD moves through Keyboard and Mouse
+
+- glawks: WASD does not move through the Keyboard and Mouse menu. The movement keys are the left stick, and OpenRAC's pages for mods only take the D-pad; the game's own pages take both.
+- Native+ now turns the stick into D-pad presses there (`mod_page_stick`), on its own pages and on other mods' pages opened from the pause menu too. A controller's left stick gains the same. A key held as the page opens, or pressed to bind it, moves nothing until it is let go.
+- Tested: UBSan mock (the four directions, repeat, binding a key, another mod's page, Camera left alone) and Windows cross-build. Never run in the game. glawks to check: WASD in Keyboard and Mouse and in Native+'s Mods pages, and binding W to an action without the cursor moving.
+
 ## 2026-12-28 — 0.3.1-dev.3 Other mods' own menus open from Native+
 
 - glawks: picking Dead Aim in Native+ should open Dead Aim's own menu, not a copy of its settings, and closing it should come back to Native+. OpenRAC added the calls glawks asked for (`ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`, interface 1.43).
@@ -27,10 +33,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks asked for the release and chose 0.3 because the update is big. The code is 0.2.1-dev.10's; only the version, the README (outline, mouse on Save and Load, framework 0.68.1) and docs/releases/v0.3.0.md are new.
 - Confirmed in game by glawks: PAL in English, a first look at v2.00, and dev.10's mouse fixes. Not yet: French, German and Italian, dev.9's outline after a pick, Linux and macOS.
 - Tested: UBSan mock, words and layout tests; the workflow builds and tests the five platforms.
-
-## 2026-12-27 — 0.2.1-dev.10 One click is one click, hover sound, mouse on Save and Load
-
-- glawks: a left click counted two or three times and ran through several pages. OpenRAC's keyboard and mouse mod also presses Cross while the button is down (and may queue steps and a Cross of its own); Native+ took that out only on the click's first tick, so motion or a page change made new presses of it. `ClickGuard` now keeps it out until the button is up and nothing has come for 6 ticks.
-- The game's cursor sound (`snd_play_from_global_bank` 3) plays when the mouse moves to another row or slot. Native+ writes the cursor itself, which the game does not notice. New setting "Menu hover sound", on by default, in the launcher and in Native+ preferences.
-- Save and Load had no mouse with Native+: OpenRAC goes by the slots' texts, which Native+ blanks. Native+ now does the slots, and Yes and No of the overwrite question. A click beside the slots does nothing.
-- Tested: UBSan mock, words and layout tests, real-SDK clang check, Windows cross-build. glawks to check in game, on each disc: clicking through the pause menu while moving the mouse, the sound on every page and switched off, and saving, overwriting and loading by mouse.

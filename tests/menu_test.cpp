@@ -1893,6 +1893,24 @@ int main(){
              assert(snapshot.view==View::shell_submenu&&!snapshot.port_rows&&take_calls==asked+1&&rows_owner==0);
              drawn_text.clear();overlay_callback(nullptr,&o);assert(!drew("Row: 1"));
              take_result=0;put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);frame_cb(nullptr);assert(rows_owner==OPENRAC_MENU_PAGES);
+             // WASD is the left stick; OpenRAC's mod pages only take the D-pad.
+             {
+                 const auto push=[&](uint8_t x,uint8_t y,uint16_t held=0){++input_state.tick;const uint16_t raw=~held;uint8_t b[6]={uint8_t(raw),uint8_t(raw>>8),128,128,x,y};pad_cb(nullptr,0,b,6);
+                     assert(b[4]==128&&b[5]==128);return uint16_t(~(uint16_t(b[0])|(uint16_t(b[1])<<8)));};
+                 assert(push(128,255)==0&&push(128,255)==0); // held as the page opened: not a press
+                 push(128,128);
+                 assert(push(128,255)==OPENRAC_PAD_DOWN&&push(128,255)==0&&push(128,128)==0&&push(128,0)==OPENRAC_PAD_UP);
+                 push(128,128);assert(push(255,128)==OPENRAC_PAD_RIGHT);push(128,128);assert(push(0,128)==OPENRAC_PAD_LEFT);push(128,128);
+                 assert(push(128,0,OPENRAC_PAD_DOWN)==OPENRAC_PAD_DOWN);push(128,128);
+                 int presses=0;for(int i=0;i<35;++i)presses+=push(128,255)==OPENRAC_PAD_DOWN;assert(presses==4);push(128,128);
+                 // A key being bound (W) does not move the cursor, nor right after.
+                 const auto rows_before=port_rows_now;port_rows_now[0].label="Move forward: press a key (Esc: keep)";
+                 assert(push(128,0)==0);port_rows_now=rows_before;assert(push(128,0)==0);push(128,128);assert(push(128,0)==OPENRAC_PAD_UP);push(128,128);
+                 // Another mod's page too; the game's Camera page has its own stick.
+                 const auto page_before=get(state_addr+0x14);put(state_addr+0x14,static_page);assert(push(128,255)==OPENRAC_PAD_DOWN);push(128,128);
+                 put(state_addr+0x14,get(opt_table+20*5+12));++input_state.tick;uint8_t b[6]={0xff,0xff,128,128,128,255};pad_cb(nullptr,0,b,6);assert(b[0]==0xff&&b[5]==255);
+                 put(state_addr+0x14,page_before);
+             }
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(rows_owner==0&&native(kb,cells,strings));
              remove_port_menus(a);
          }
