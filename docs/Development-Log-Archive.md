@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-27 — 0.3.1-dev.1 Themes stay on when another mod has the pause row
+
+- A player with Dead Aim saw no Native+ in the pause menu. OpenRAC has one Options row for mods beside its keyboard and mouse, and the first mod to load gets it. Native+ then also switched off every pause page it themes, Weapons and Gadgets included.
+- The themes no longer depend on the row. Options shows the other mod's row under its own name; without a readable name the game's list stays. The separate Native+ row is only offered with Native+'s own row.
+- Tested: UBSan mock (Native+ and Default themes, with and without the name) and words test. glawks to check in game with Dead Aim above Native+: pause menu, Options, opening Dead Aim and going back, Weapons, and the mouse on Options.
+
 ## 2026-12-27 — 0.3.0 Second public release
 
 - glawks asked for the release and chose 0.3 because the update is big. The code is 0.2.1-dev.10's; only the version, the README (outline, mouse on Save and Load, framework 0.68.1) and docs/releases/v0.3.0.md are new.

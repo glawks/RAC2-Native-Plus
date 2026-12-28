@@ -180,6 +180,7 @@ constexpr Entry table[]={
         "Vibration des Controllers ein- oder ausschalten.",
         "Activa o desactiva la vibración del mando.",
         "Attiva o disattiva la vibrazione del controller."}},
+    {"Continue without saving",0,{"Continuer sans sauvegarder","Weiter ohne Speichern","Continuar sin guardar","Continua senza salvare"}},
     {"Start on a planet of your choice.",0,{
         "Commence sur la planète de ton choix.",
         "Auf einem Planeten deiner Wahl starten.",

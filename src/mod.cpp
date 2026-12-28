@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1-dev.5";
+constexpr char version[] = "0.3.1-dev.6";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -4378,9 +4378,23 @@ void collect_tab_icons(std::vector<PageIcon>& out){
     }
 }
 // Game text without control codes: line breaks become spaces.
+std::string plain_text(const std::string& raw);
 std::string plain_game_text(int32_t id,size_t cap){
     if(!original_text_lookup||id<=0||id>=0xffff)return {};
-    const auto raw=raw_game_text(uint32_t(original_text_lookup(id)),cap);
+    return plain_text(raw_game_text(uint32_t(original_text_lookup(id)),cap));
+}
+// A text as the game's menus show it. OpenRAC's own rows (Mods, Planets, Video
+// in place of 16:9) are answered above the hook, so the hook's original does
+// not know them: this asks the game's lookup itself, by its address.
+std::string shown_game_text(int32_t id,size_t cap){
+    const auto at=exe_address(0x00288FB8u);
+    if(void* const f=at&&api->function_at&&id>0&&id<0xffff?api->function_at(at):nullptr){
+        auto text=plain_text(raw_game_text(uint32_t(reinterpret_cast<TextLookup>(f)(id)),cap));
+        if(!text.empty())return text;
+    }
+    return plain_game_text(id,cap);
+}
+std::string plain_text(const std::string& raw){
     std::string out;
     for(unsigned char c:raw){if(c==1||c=='\n'){if(!out.empty()&&out.back()!=' ')out+=' ';}else if(game_letter(c))out+=char(c);else odd_byte(c);}
     while(!out.empty()&&out.back()==' ')out.pop_back();
@@ -4718,53 +4732,34 @@ bool split_prompt(const std::string& raw,std::string& body,std::vector<PromptCho
     return letters&&choices.size()<=3;
 }
 std::string save_question_status;
-// "Select file", "Continue without saving" and "Exit": the title's Save prints
-// them from one text label. False leaves that window as the game draws it.
-bool title_save_hints(const openrac_play_status& st,uint32_t source,Snapshot& next){
-    if(!original_text_lookup)return false;
-    std::string report;
-    for(unsigned i=0;i<14;++i){
-        const auto w=read_word(source+0xECu+4*i);
-        if(!guest_range(w,0x48)||(read_word(w+0x10)&hidden_bit)||!level_function(read_word(w+4),st.level,"func_002CC6B0")||!(read_word(w+0x30)&4u))continue;
-        const auto id=read_word(w+0x34);
-        if(!id||id>=0xFFFFu)continue;
-        // The label's lines, each with the button it starts with, if any.
-        struct Line{int kind=editor_centre;std::string text;};
-        std::vector<Line> lines(1);unsigned prompts=0;bool known=true;
-        for(const char ch:raw_game_text(uint32_t(original_text_lookup(int32_t(id))),512)){
-            const unsigned char c=static_cast<unsigned char>(ch);
-            if(c==1){lines.push_back({});continue;}
-            if(c>=0x10&&c<=0x12){
-                if(!lines.back().text.empty())lines.push_back({});
-                lines.back().kind=c==0x10?editor_prompt_equip:c==0x11?editor_prompt_circle:editor_prompt_exit;++prompts;continue;
-            }
-            if(c<32)continue;
-            if(!game_letter(c)){known=false;break;}
-            if(c!=' '||!lines.back().text.empty())lines.back().text+=ch;
-        }
-        for(auto& l:lines)while(!l.text.empty()&&l.text.back()==' ')l.text.pop_back();
-        lines.erase(std::remove_if(lines.begin(),lines.end(),[](const Line& l){return l.text.empty();}),lines.end());
-        report+=" "+std::to_string(id)+"/"+std::to_string(prompts)+"/"+std::to_string(lines.size());
-        if(!known||prompts<2)continue;
-        // Long ones on two lines, as the game has them.
-        for(size_t k=0;k<lines.size();++k){
-            const std::string whole=lines[k].text;
-            if(whole.size()<=16)continue;
-            size_t cut=std::string::npos;
-            for(size_t at=whole.find(' ');at!=std::string::npos;at=whole.find(' ',at+1))
-                if(cut==std::string::npos||std::max(at+3,whole.size()-at)<std::max(cut+3,whole.size()-cut))cut=at;
-            if(cut==std::string::npos)continue;
-            lines[k].text=whole.substr(0,cut);
-            lines.insert(lines.begin()+std::ptrdiff_t(k)+1,Line{editor_centre,whole.substr(cut+1)});++k;
-        }
-        if(lines.size()>6)continue;
-        const float pitch=std::min(24.f,104.f/float(lines.size()));
-        for(size_t k=0;k<lines.size();++k)
-            next.editor_texts.push_back({264.f,361.f+(float(k)-float(lines.size()-1)*.5f)*pitch,lines.size()>4?15.f:18.f,124.f,lines[k].kind,lines[k].text});
-        return true;
+// "Select file", "Continue without saving" and "Exit": the Save page after New
+// Game has three hints outside the prompt bar. What its buttons do is known from
+// save_slot_menu_update_with_confirm (002DD400), so Native+ writes them itself.
+// False leaves that window as the game draws it.
+bool title_save_hints(const openrac_play_status& st,uint32_t list,Snapshot& next){
+    if(!level_function(read_word(list),st.level,"func_002DD400")||(read_word(list+0x30)&0x2000u)){
+        static uint32_t reported=0;const auto update=read_word(list);
+        if(update!=reported){reported=update;char hex[16];std::snprintf(hex,sizeof hex,"%08x",unsigned(update));log(OPENRAC_LOG_INFO,std::string("Native+ menu window: title hints kept: ")+hex);}
+        return false;
     }
-    menu_window_log("title hints kept: labels"+(report.empty()?std::string(" none"):report));
-    return false;
+    struct Line{int kind=editor_centre;std::string text;};
+    const auto word=[&](int32_t id,const char* english){auto text=plain_game_text(disc_text(id),64);text.erase(0,std::min(text.size(),text.find_first_not_of(' ')));return text.empty()?say(english):text;};
+    std::vector<Line> lines{{editor_prompt_equip,word(0x2D9C,"Select file")},{editor_prompt_circle,say("Continue without saving")},{editor_prompt_exit,word(0x2D4F,"Exit")}};
+    // Long ones on two lines, as the game has them.
+    for(size_t k=0;k<lines.size();++k){
+        const std::string whole=lines[k].text;
+        if(whole.size()<=16)continue;
+        size_t cut=std::string::npos;
+        for(size_t at=whole.find(' ');at!=std::string::npos;at=whole.find(' ',at+1))
+            if(cut==std::string::npos||std::max(at+3,whole.size()-at)<std::max(cut+3,whole.size()-cut))cut=at;
+        if(cut==std::string::npos)continue;
+        lines[k].text=whole.substr(0,cut);
+        lines.insert(lines.begin()+std::ptrdiff_t(k)+1,Line{editor_centre,whole.substr(cut+1)});++k;
+    }
+    const float pitch=std::min(24.f,104.f/float(lines.size()));
+    for(size_t k=0;k<lines.size();++k)
+        next.editor_texts.push_back({264.f,361.f+(float(k)-float(lines.size()-1)*.5f)*pitch,lines.size()>4?15.f:18.f,124.f,lines[k].kind,lines[k].text});
+    return true;
 }
 void apply_save_windows(const openrac_play_status& st,uint32_t source,uint32_t list,bool prompt,Snapshot& next){
     const auto data=[](uint32_t a){return relocate(a);};
@@ -4772,9 +4767,9 @@ void apply_save_windows(const openrac_play_status& st,uint32_t source,uint32_t l
     const auto name=[&](int32_t id,std::string& text){return id>0&&id<0xFFFF&&original_text_lookup&&page_text(id,uint32_t(original_text_lookup(id)),text);};
     const auto& kept=shell_bar.kept;
     if(!kept[0])next.fills.push_back(save_window(511,113,1436,194));
-    // The title screen's Save has three hints in a label of its own.
+    // The title screen's Save has three hints of its own.
     const bool hints=prompt||!next.title_screen||std::any_of(next.editor_texts.begin(),next.editor_texts.end(),[](const EditorDraw& t){return t.kind==editor_prompt_equip||t.kind==editor_prompt_exit;});
-    if(!kept[1]&&!kept[2]&&(hints||title_save_hints(st,source,next)))next.fills.push_back(save_window(538,777,1062,1079));
+    if(!kept[1]&&!kept[2]&&(hints||title_save_hints(st,list,next)))next.fills.push_back(save_window(538,777,1062,1079));
     if(prompt){
         // menu_prompt_box_draw: g_prompt_box_kind picks the text.
         const auto kind_at=data(0x001F2924u);
@@ -5052,11 +5047,14 @@ bool title_list_page(const openrac_play_status& st,uint32_t source,uint32_t widg
     TitleList now;now.source=source;now.cursor=list+0x50;now.copy=copy;now.count=int(count);now.view=view;
     for(unsigned i=0;i<count;++i){
         const auto id=read_word(table+20u*i+4);
-        Row r{};r.kind=OPENRAC_UI_BUTTON;r.label=plain_game_text(int32_t(id),64);
-        if(r.label.empty()){title_log("native: row "+std::to_string(i)+" text="+std::to_string(id));return false;}
+        Row r{};r.kind=OPENRAC_UI_BUTTON;r.label=shown_game_text(int32_t(id),64);
         now.enabled[i]=read_word(list+0x5C+4u*i)!=0;
         if(!now.enabled[i])r.kind=OPENRAC_UI_TEXT;
-        for(const auto& known:title_rows)if(uint32_t(disc_text(int32_t(known.text)))==id){r.value=known.label;r.full_label=known.help;}
+        for(const auto& known:title_rows)if(uint32_t(disc_text(int32_t(known.text)))==id){
+            r.value=known.label;r.full_label=known.help;
+            if(r.label.empty())r.label=say(known.label);
+        }
+        if(r.label.empty()){title_log("native: row "+std::to_string(i)+" text="+std::to_string(id));return false;}
         next.rows.push_back(std::move(r));
     }
     if(!title_hide(st,widget)){title_log("native: widget in use");return false;}
