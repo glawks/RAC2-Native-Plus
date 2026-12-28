@@ -112,11 +112,12 @@ inline Art tab(){return {
     {{{8,30},{8,0},{392,0},{392,30}},shadow}};}
 
 // Row icons as white masks; 128 x 128. Unknown labels draw no icon.
-enum class Icon { none, help, save, load, controller, keyboard, sound, camera, video, subtitles, quit, mods, star };
+enum class Icon { none, help, save, load, controller, keyboard, sound, camera, video, subtitles, quit, mods, star, television, vibration, planet };
 inline Icon icon_for(const std::string& label){
     static const std::pair<const char*,Icon> known[]={{"HelpDesk",Icon::help},{"Save",Icon::save},{"Load",Icon::load},
         {"Controller",Icon::controller},{"Keyb. and Mouse",Icon::keyboard},{"Sound",Icon::sound},{"Camera",Icon::camera},
-        {"Video",Icon::video},{"Subtitles",Icon::subtitles},{"Quit Game",Icon::quit},{"Mods",Icon::mods},{"Native+",Icon::star}};
+        {"Video",Icon::video},{"Subtitles",Icon::subtitles},{"Quit Game",Icon::quit},{"Mods",Icon::mods},{"Native+",Icon::star},
+        {"Progressive Scan",Icon::television},{"Vibration",Icon::vibration},{"Planets",Icon::planet}};
     for(const auto& k:known)if(label==k.first)return k.second;
     return Icon::none;
 }
@@ -148,9 +149,14 @@ inline Art icon(Icon which){
     case Icon::mods: add(rect(30,30,98,98));add(disc(64,30,13));add(disc(98,64,13));
         add(disc(30,64,13),none);add(disc(64,98,13),none);break;
     case Icon::star:{Shape s;for(int i=0;i<10;++i){const float r=i%2?22.f:54.f,an=(-90+36*i)*3.14159265f/180.f;s.push_back({64+r*std::cos(an),68+r*std::sin(an)});}add(s);break;}
+    case Icon::television: add(rect(14,40,114,106));add(rect(24,50,84,96),none);add(disc(99,60,6),none);add(disc(99,80,6),none);
+        add(bar(36,12,62,42,6));add(bar(92,12,66,42,6));add(rect(28,106,44,114));add(rect(84,106,100,114));break;
+    case Icon::vibration: add({{44,34},{84,34},{92,48},{84,62},{72,62},{72,110},{56,110},{56,62},{44,62},{36,48}});
+        add(arc(64,48,38,45,-40,40));add(arc(64,48,52,59,-40,40));add(arc(64,48,38,45,140,220));add(arc(64,48,52,59,140,220));break;
+    case Icon::planet: add(disc(64,64,34));add(bar(10,88,118,40,12),none);add(bar(8,89,120,39,6));break;
     case Icon::none: break;
     }
     return a;
 }
-constexpr int icon_count=13;
+constexpr int icon_count=16;
 }
