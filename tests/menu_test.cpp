@@ -83,6 +83,7 @@ static void add_port_menus(openrac_api& a){
  a.mod_setting_set=[](openrac_mod*,int mod,const char* key,const char* value){if(settings_refuse)return -6;settings_set.push_back(std::to_string(mod)+":"+key+"="+value);for(auto& f:fake_settings)if(f.key==key&&(f.flags&OPENRAC_SETTING_LIVE))f.value=value;return 0;};
 }
 static void remove_port_menus(openrac_api& a){a.size=0;}
+static bool refuse_title=false; // an OpenRAC without the title screen's phase
 int main(){
  // The Proto link starts under its row and ends where the next row starts.
  {const auto plain=[](uint32_t c){return c;};
@@ -126,7 +127,7 @@ int main(){
  a.play_status=[](openrac_play_status*s){s->phase=phase;s->level=level_now;s->loads=loads_now;return 0;};
  a.guest_text=[](openrac_mod*,const char* str){assert(std::string(str)==" ");std::strcpy(reinterpret_cast<char*>(ram+fake_blank),str);return fake_blank;};
  a.hook=[](openrac_mod*,const char* name,const char* sig,void* replacement,void** original){if(std::string(name)=="Item_Colors"){assert(std::string(sig)=="void(i32,u32,u32,u32)");item_colors_cb=reinterpret_cast<ItemColors>(replacement);*original=reinterpret_cast<void*>(&fake_item_colors);return OPENRAC_HOOK_OK;}assert(std::string(name)=="Text_ById"&&std::string(sig)=="i32(i32)");lookup_cb=reinterpret_cast<TextLookup>(replacement);*original=reinterpret_cast<void*>(&fake_lookup);return OPENRAC_HOOK_OK;};
- a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){assert(phases==OPENRAC_OVERLAY_MENU);overlay_callback=f;return 0;};
+ a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){if(refuse_title&&phases!=OPENRAC_OVERLAY_MENU)return -1;assert(phases==(refuse_title?OPENRAC_OVERLAY_MENU:(OPENRAC_OVERLAY_MENU|OPENRAC_OVERLAY_TITLE)));overlay_callback=f;return 0;};
  openrac_overlay o{};o.size=sizeof o;o.phase=OPENRAC_OVERLAY_MENU;
  o.rect=[](void*,float x,float y,float w,float h,uint32_t){if(blend_now!=0)++wash_rects;assert(x>=0&&y>=0&&x+w<=512&&y+h<=448);if(checking_native_body){assert(!(x<390&&x+w>122&&y<280&&y+h>108));}if(checking_extent) { assert(!(y<43||y+h>403)); } ++drawn_rects;};
  o.set_blend=[](void*,uint32_t b){if(b>OPENRAC_OVERLAY_BLEND_SUBTRACT)return 0;blend_now=b;return 1;};
@@ -2049,6 +2050,110 @@ int main(){
          font_pref=font_before;read_prefs();
          put(opt_list+0x2fc,tab_before);std::memset(ram+save_page,0,0x400);
      }
+     // The title screen's menus and the quit question (0.3.1-dev.5).
+     {
+         constexpr uint32_t tp=0x00700000,tw=0x00700200,rows_at=0x00700400,str=0x00701000,modal=0x001BAC80;
+         static const std::pair<int32_t,const char*> said[]={{0x31E4,"16:9"},{0x31E5,"Progressive Scan"},{0x2D9A,"Vibration"},{0x2D99,"Subtitles"},{0x7F01,"Planets"},{0x7F02,"Video"},
+             {0x5001,"New Game"},{0x5002,"Load"},{0x5003,"Options"},{0x7E80,"Mods"},{0x32A8,"Use directional buttons to adjust screen position"},
+             {0x2DCD,"Are you sure you want\x01to quit your current game?"},{0x113B,"\x11 Yes"},{0x1138,"\x12 No"},{0x5010,"\x10 Select file\x01\x11 Continue without saving\x01\x12 Exit"},{0x5011,"Just words"}};
+         for(uint32_t i=0;i<std::size(said);++i)std::strcpy(reinterpret_cast<char*>(ram+str+0x80*i),said[i].second);
+         extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<std::size(said);++i)if(said[i].first==id)return int32_t(str+0x80*i);return 0;};
+         std::vector<uint8_t> gui_before(ram+gui+0x3CAA8u,ram+gui+0x3E858u);
+         const auto kept=input_state;const auto kept_input=a.input;const int kept_level=level_now;const uint32_t flags_before=get(0x001A7BB0),wide_before=get(0x001A7B94),prog_before=get(0x001A7BB8);
+         const bool font_before=font_pref;font_pref=false;read_prefs();
+         a.input=[]()->const openrac_input*{return &input_state;};input_state={};input_state.size=sizeof input_state;input_state.focused=1;input_state.tick=kept.tick+5000;input_state.pointer_inside=1;click_guard={};
+         const auto drew=[&](const std::string& t){drawn_text.clear();overlay_callback(nullptr,&o);return std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end();};
+         const auto point=[&](float x,float y){input_state.pointer_x=(x-64.f)/384.f;input_state.pointer_y=y/448.f;};
+         const auto still=[&]{input_state.mouse_pressed=0;input_state.mouse_dx=input_state.mouse_dy=0;input_state.wheel_y=0;++input_state.tick;};
+         phase=OPENRAC_PLAY_FRONT_END;level_now=-1;put(game_addr,2);put(state_addr+0x18,0);put(state_addr+0x14,tp);
+         put(tp+0xEC,tw);put(tw,0x002D55E0);put(tw+4,0x002D5718);put(tw+0x10,1);
+         const auto table=[&](std::initializer_list<uint32_t> ids){uint32_t at_=rows_at;for(const auto id:ids){put(at_,float_bits(1.f));put(at_+4,id);at_+=20;}put(at_+4,0);};
+         const uint32_t menu=gui+0x3E430u,list=menu+0x10u;
+         const auto main_menu=[&](uint32_t n){put(list+0xB0,n);put(list+0x50,0);for(uint32_t i=0;i<16;++i)put(list+0x5C+4*i,1);put(menu+0xD8,rows_at);};
+         table({0x5001,0x5002,0x5003,0x7E80});main_menu(4);
+         o.phase=OPENRAC_OVERLAY_TITLE;frame_cb(nullptr);
+         assert(title_overlay&&snapshot.view==View::title_menu&&snapshot.title_screen&&snapshot.rows.size()==4&&snapshot.rows[0].label=="New Game"&&(get(tw+0x10)&4u));
+         default_banner_draws=0;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls>4&&default_banner_draws==0);
+         // Each phase only shows its own menus.
+         o.phase=OPENRAC_OVERLAY_MENU;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls==0);o.phase=OPENRAC_OVERLAY_TITLE;
+         // Mouse: hover, click, wheel past a disabled row, and one sound each.
+         hover_sounds=0;point(256,title_top(4)+title_step(4)*2+10);input_state.mouse_dy=1;++input_state.tick;assert(press(0)==0&&get(list+0x50)==2&&hover_sounds==1);still();
+         input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);still();assert(press(OPENRAC_PAD_CROSS)==0);
+         point(40,20);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(list+0x50)==2);still();press(0);
+         put(list+0x5C+4,0);frame_cb(nullptr);assert(snapshot.rows[1].kind==OPENRAC_UI_TEXT);
+         input_state.wheel_y=1;++input_state.tick;press(0);assert(get(list+0x50)==0);still();press(0);put(list+0x5C+4,1);
+         // The stick (WASD) presses down once.
+         input_state.tick+=60;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
+         // Many mods' entries stay inside the picture.
+         table({0x5001,0x5002,0x5003,0x7E80,0x7E80,0x7E80,0x7E80,0x7E80,0x7E80});main_menu(9);frame_cb(nullptr);
+         assert(snapshot.rows.size()==9&&title_top(9)>40&&title_top(9)+title_step(9)*8+title_height(9)<400);overlay_callback(nullptr,&o);
+         // The table and the list disagree, or a message is open: the game's own.
+         put(list+0xB0,8);frame_cb(nullptr);assert(!(get(tw+0x10)&4u)&&snapshot.view!=View::title_menu);put(list+0xB0,9);frame_cb(nullptr);assert(get(tw+0x10)&4u);
+         put(game_addr,4);frame_cb(nullptr);assert(!(get(tw+0x10)&4u)&&!snapshot.title_screen);put(game_addr,2);
+         // Default + Classic keeps them native.
+         {const auto w=weapon_theme_pref;weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!themed_pages()&&!(get(tw+0x10)&4u));weapon_theme_pref=w;settings_cb(nullptr);}
+         // Options.
+         const uint32_t om=gui+0x3E1D8u,ol=om+0x188u;
+         put(tw+4,0x002D5870);table({0x7F02,0x31E5,0x2D9A,0x2D99,0x7F01});put(ol+0xB0,5);put(ol+0x50,1);for(uint32_t i=0;i<16;++i)put(ol+0x5C+4*i,1);put(om+0x250,rows_at);
+         frame_cb(nullptr);
+         assert(snapshot.view==View::options&&snapshot.title_screen&&snapshot.rows.size()==5&&snapshot.cursor==1&&snapshot.rows[2].label=="Vibration");
+         for(const auto& r:snapshot.rows)assert(native_menu::icon_for(r.value)!=native_menu::Icon::none);
+         default_icon_draws=0;overlay_callback(nullptr,&o);assert(default_icon_draws>=5);
+         {int hit=-1;for(float y=60;y<400&&hit!=4;y+=2){point(200,y);input_state.mouse_dy=1;++input_state.tick;press(0);hit=int(get(ol+0x50));}assert(hit==4&&get(om+0x16C)==4);still();press(0);}
+         // The settings with one row.
+         const auto setting=[&](uint32_t draw_at,uint32_t object,uint32_t bar_text){put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);put(tw+4,draw_at);put(gui+object+0x2A8u,0);put(gui+object+8u+0x198u+0x40u,bar_text);frame_cb(nullptr);assert(snapshot.view==View::toggles&&snapshot.title_screen&&snapshot.rows.size()==1&&(get(tw+0x10)&4u));};
+         ram[0x001A7BB2]=1;setting(0x002D3050,0x3E5A8,str+0x80*2);assert(snapshot.title=="Vibration"&&snapshot.rows[0].value=="On"&&snapshot.note.empty());overlay_callback(nullptr,&o);
+         ram[0x001A7BB2]=0;frame_cb(nullptr);assert(snapshot.rows[0].value=="Off");
+         ram[0x001A7B96]=1;setting(0x002D2F98,0x3D900,str+0x80*3);assert(snapshot.title=="Subtitles"&&snapshot.rows[0].value=="On");overlay_callback(nullptr,&o);
+         put(0x001A7BB8,1);setting(0x002D31D8,0x3DBB0,str+0x80);assert(snapshot.title=="Progressive Scan"&&snapshot.rows[0].value=="On"&&!snapshot.note.empty());overlay_callback(nullptr,&o);
+         // Video, Planets and mods' pages: the shared prompt bar page.
+         {
+             constexpr uint32_t cells=0x00702000,strings=0x00703000;const uint32_t b=gui+0x3DE60u+8u;
+             static const char* words[]={"Planets","\x10 Select","\x12 Exit"};for(uint32_t i=0;i<3;++i)std::strcpy(reinterpret_cast<char*>(ram+strings+0x40*i),words[i]);
+             const auto bar=[&](uint32_t b_){
+                 put(b_,cells+0x80);put(cells+0x80,float_bits(255.f));put(cells+0x84,float_bits(195.f));put(b_+0x188,0x0091u|(0x0092u<<16));put(b_+0x18C,0x0093u);put(b_+0x190,0);
+                 for(uint32_t i=0;i<3;++i)put(b_+0x0C+0x4C*i+0x0C,cells+0x10*i);
+                 put(cells,0x60442D00u);put(cells+0x10,0x70C08850u);put(cells+0x20,0x50302010u);put(b_+0x290,1);put(b_+0x294,1);put(b_+0x298,0xCDCDCDCDu);put(b_+0x29C,0xCDCDCDCDu);
+                 put(b_+0x1D8,strings);put(b_+0x268,strings+0x40);put(b_+0x220,strings+0x80);};
+             bar(b);put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!(get(tw+0x10)&4u));put(tw+4,0x002D3290);add_port_menus(a);port_rows_now={{"V-Sync","On",4u|1u}};port_first=0;port_total=1;frame_cb(nullptr);
+             assert(editor_source==tp&&snapshot.view==View::shell_submenu&&snapshot.title_screen&&snapshot.title=="Planets"&&rows_owner==OPENRAC_MENU_PAGES&&snapshot.editor_texts.size()==3&&!(get(tw+0x10)&4u));
+             assert(drew("V-Sync: On"));
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!editor_source&&rows_owner==0&&!snapshot.title_screen&&get(b+0x1D8)==strings);
+             // Native+'s own page there: its hints are Native+'s too.
+             std::memset(ram+strings+0x40,0,0x80);fire(OPENRAC_UI_SHOW);assert(footer_now.size()==1&&footer_now[0]==" ");frame_cb(nullptr);
+             assert(page_visible&&snapshot.view==View::shell_submenu&&snapshot.editor_texts.size()==3&&snapshot.title_screen);
+             {const auto& d=snapshot.editor_texts;assert(std::any_of(d.begin(),d.end(),[](const EditorDraw& e){return e.kind==editor_prompt_exit&&e.text=="Back";}));}
+             overlay_callback(nullptr,&o);fire(OPENRAC_UI_HIDE);remove_port_menus(a);frame_cb(nullptr);
+             // Save, with three hints in a label: drawn when it can be read.
+             const uint32_t pop=gui+0x3CAA8u+8u;constexpr uint32_t slots=0x00700600,label=0x00700700;
+             std::strcpy(reinterpret_cast<char*>(ram+strings),"Save Game");bar(pop);put(pop+0x294,0);ram[strings+0x40]=0;
+             put(slots,0x002DD400);put(slots+4,0x002DDA10);put(slots+0x10,1);put(slots+0x40,0);put(tp+0xEC,slots);put(tp+0xF0,label);
+             put(label,0);put(label+4,0x002CC6B0);put(label+0x10,1);put(label+0x30,4);put(label+0x34,0x5010);
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);frame_cb(nullptr);
+             assert(editor_source==tp&&snapshot.view==View::shell_save&&snapshot.title_screen);
+             const auto hint=[&](int kind,const char* t){const auto& d=snapshot.editor_texts;return std::any_of(d.begin(),d.end(),[&](const EditorDraw& e){return e.kind==kind&&e.text==t;});};
+             assert(hint(editor_prompt_equip,"Select file")&&hint(editor_prompt_circle,"Continue")&&hint(editor_centre,"without saving")&&hint(editor_prompt_exit,"Exit"));
+             const auto closed=snapshot.fills.size();overlay_callback(nullptr,&o);
+             put(label+0x34,0x5011);frame_cb(nullptr);assert(!hint(editor_prompt_exit,"Exit")&&snapshot.fills.size()+1==closed);
+             put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);put(tp+0xF0,0);
+         }
+         // Back in a level: the question about quitting.
+         phase=OPENRAC_PLAY_MENU;level_now=kept_level;o.phase=OPENRAC_OVERLAY_MENU;std::vector<uint8_t> modal_before(ram+modal,ram+modal+0x98),own_before(ram+0x001A8A4C,ram+0x001A8A5C);
+         std::memset(ram+modal,0,0x98);std::memset(ram+0x001A8A4C,0,16);put(modal+0x40,9);put(game_addr,4);frame_cb(nullptr);
+         assert(question.active&&snapshot.view==View::question&&!snapshot.title_screen&&snapshot.title=="Quit Game"&&snapshot.note=="Are you sure you want to quit your current game?"&&(get(modal+0x7C)&0xFFFFu)==3u);
+         assert(question.answers.size()==2);overlay_callback(nullptr,&o);
+         for(const auto& answer:std::vector<QuestionAnswer>(question.answers)){point(answer.x,question_answers_y);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==answer.button);still();assert(press(answer.button)==0);}
+         point(256,200);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);still();press(0);
+         click_guard={};++input_state.tick;assert(press(OPENRAC_PAD_CIRCLE)==OPENRAC_PAD_CIRCLE);
+         // Another text of the game has no title; an odd one stays the game's.
+         put(0x001A8A54,str+0x80*15);frame_cb(nullptr);assert(snapshot.title.empty()&&snapshot.note=="Just words");
+         put(0x001A8A4C,str+0x80*15);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);put(0x001A8A4C,0);
+         put(modal+0x40,10);frame_cb(nullptr);assert(!question.active);put(modal+0x40,9);frame_cb(nullptr);assert(question.active);
+         put(game_addr,3);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);
+         std::memcpy(ram+modal,modal_before.data(),modal_before.size());std::memcpy(ram+0x001A8A4C,own_before.data(),own_before.size());
+         std::memcpy(ram+gui+0x3CAA8u,gui_before.data(),gui_before.size());put(0x001A7BB0,flags_before);put(0x001A7B94,wide_before);put(0x001A7BB8,prog_before);
+         extra_lookup=nullptr;input_state=kept;a.input=kept_input;click_guard={};font_pref=font_before;read_prefs();
+     }
      std::memcpy(ram+rt,table_before.data(),table_before.size());
      std::memset(ram+cp,0,0x130);std::memset(ram+sp,0,0x130);put(state_addr+0x14,mp);
      // Default + Classic leaves both native.
@@ -2347,6 +2452,8 @@ int main(){
  }
  openrac_mod_unload();
  assert(live_images.empty());
+ // An older OpenRAC only knows the pause menu.
+ refuse_title=true;assert(openrac_mod_load(&a,&m)==0&&!title_overlay&&overlay_registered);openrac_mod_unload();refuse_title=false;
  munmap(ram,0x100000000ULL);
  // PAL draws the same pages shorter; the pointer goes back the same way.
  assert(pal_pointer(.5f)==.5f);

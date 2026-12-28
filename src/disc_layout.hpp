@@ -17,8 +17,8 @@ constexpr uint32_t find(const Address* first,const Address* last,uint32_t ntsc){
     return 0;
 }
 template<std::size_t N> constexpr uint32_t find(const Address (&table)[N],uint32_t ntsc){return find(table,table+N,ntsc);}
-// The front end's objects (NTSC gui+0x39140 .. gui+0x3DBB0).
-constexpr uint32_t menu_begin=0x39140,menu_end=0x3DBB0;
+// The front end's objects (NTSC gui+0x39140 .. gui+0x3E858).
+constexpr uint32_t menu_begin=0x39140,menu_end=0x3E858;
 // A text label is 0x48 bytes on NTSC v1.01 and 0x58 on the later discs, with
 // its fields at the same places, so everything after a label sits 0x10 further
 // on for each label before it.
