@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1-dev.3";
+constexpr char version[] = "0.3.1-dev.4";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -936,6 +936,16 @@ OptionsLinks current_options_links() {
     const auto list=menu_object(gui,0x3be08u);
     if(read_word(list+0x2fc)!=1)return {};
     return options_links(read_word(list+0x2f4),read_word(list+0x1cc));
+}
+// Whether `source` is a page that a mod's row of the pause Options opens: the
+// keyboard and mouse's, Native+'s own, or another mod's.
+bool mod_page_shown(uint32_t source){
+    const auto links=current_options_links();
+    if(!links.parent||source==links.camera)return false;
+    const auto list=menu_object(read_word(relocate(0x001a8cfcu)),0x3be08u);
+    const auto table=read_word(list+0x2f4),count=read_word(list+0x1cc);
+    const auto keyboard=option_entry(table,count,0x7e82,3);
+    return source==links.mods||(keyboard&&source==read_word(keyboard+12));
 }
 void sync_suppression() {
     openrac_play_status status{};
@@ -2632,6 +2642,26 @@ void restore_options() {
 }
 // Pad reports are active-low little-endian. The left stick Y is byte 5.
 int native_tab_page(uint32_t source,int level);
+// OpenRAC's pages for mods only take the D-pad, but the movement keys (WASD)
+// are the left stick. The stick becomes D-pad presses there, as elsewhere.
+bool mod_stick_wait=false;
+uint16_t mod_page_stick(uint8_t* report,int size,uint32_t tick,uint16_t held){
+    if(size<6)return held;
+    // A stick already pushed as the page opens moves nothing until it is let
+    // go, and neither does a key pressed to be bound in the keys' pages.
+    if(tick-weapon_stick.tick>2){weapon_stick={};mod_stick_wait=true;}
+    port_menus::Menu menu;
+    if(port_menus::read(api,self,port_menus::pages,menu))
+        for(const auto& row:menu.rows)if((row.label+row.value).find("press a key")!=std::string::npos)mod_stick_wait=true;
+    if(mod_stick_wait){
+        if(std::max(std::abs(int(report[4])-128),std::abs(int(report[5])-128))<42)mod_stick_wait=false;
+        report[4]=report[5]=128;weapon_stick={};weapon_stick.seen=true;weapon_stick.tick=tick;
+        return held;
+    }
+    const auto out=weapon_stick_input(report,size,tick,held,false);
+    weapon_stick.tick=tick;
+    return out;
+}
 void render();
 void publish();
 // The game's own cursor sound: its lists and grids play sound 3 of the global
@@ -2951,6 +2981,13 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         output(weapon_stick_input(report,size,in->tick,held,false));
         return;
     }
+    const bool mod_stick=!valid&&input_ok&&!in->captured&&status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&
+       mod_page_shown(read_word(state+0x14));
+    if(mod_stick&&!page_visible){
+        last_held=raw_held;
+        output(mod_page_stick(report,size,in->tick,held));
+        return;
+    }
     if(!valid){
         last_held=raw_held;
         if(camera_active||sound_active||controls_active||toggles_active){
@@ -2983,9 +3020,20 @@ void options_pad(void*,int port,uint8_t* report,int size) {
             return;
         }
         // Our own SDK page: use its cursor API rather than any guest writes.
+        const auto stick_presses=[&]{
+            if(!mod_stick)return;
+            auto moved=mod_page_stick(report,size,in->tick,raw_held);
+            // A colour slider repeats by itself (custom_colour_input).
+            const int at=api->ui_cursor(self,page,-1);
+            if(weapon_stick.since!=in->tick&&at>=0&&at<int(rows.size())&&rows[at].action==Action::custom_colour)
+                moved=uint16_t(raw_held|(moved&(OPENRAC_PAD_UP|OPENRAC_PAD_DOWN)));
+            raw_held=moved;output(raw_held);
+        };
+        if(!custom_renderer||native_font_test||!overlay_registered||asking)stick_presses();
         if(!page_visible||!custom_renderer||native_font_test||!overlay_registered||asking||!input_ok||in->captured)return;
         if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU)return;
         if(custom_colour_input(*in,report,size,raw_held)){output(raw_held&~(vertical|OPENRAC_PAD_CROSS|OPENRAC_PAD_LEFT|OPENRAC_PAD_RIGHT));return;}
+        stick_presses();
         if(!mouse_seen||mouse_tick!=in->tick){
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=0;
             const bool click=(in->mouse_pressed&OPENRAC_MOUSE_LEFT)!=0;
