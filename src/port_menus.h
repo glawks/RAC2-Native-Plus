@@ -79,20 +79,40 @@ inline void describe(const openrac_api*,openrac_mod*,int,int,Setting&){}
 inline Set set(const openrac_api*,openrac_mod*,int,const std::string&,const std::string&){return Set::refused;}
 #endif
 
-// How many mods share the pause menu's Options rows beside OpenRAC's keyboard
-// and mouse. There is room for one: two or more get one row, "Mods", that
-// opens OpenRAC's list of them. 0 on an OpenRAC without that list.
-inline int pause_items(const openrac_api* api,openrac_mod* self){
+// The pause menu's Options has one row for mods beside OpenRAC's keyboard and
+// mouse. When several mods add one, they share it: "Mods" opens OpenRAC's list
+// of them, or the page of the mod that took the list. All of this answers
+// "not available" on an OpenRAC without the list.
+struct PauseItem { int index=0,mod=0; };
+inline std::vector<PauseItem> pause_items(const openrac_api* api,openrac_mod* self){
+    std::vector<PauseItem> out;
 #ifdef OPENRAC_UI_PAUSE_LIST_ITEMS_MAX
-    if(!api||api->size<offsetof(openrac_api,ui_pause_item_info)+sizeof(void*)||!api->ui_pause_item_info)return 0;
-    int n=0;
-    for(openrac_ui_pause_item_info info{};n<OPENRAC_UI_PAUSE_LIST_ITEMS_MAX;++n){
-        info.size=sizeof info;
+    if(!api||api->size<offsetof(openrac_api,ui_pause_item_info)+sizeof(void*)||!api->ui_pause_item_info)return out;
+    for(int n=0;n<OPENRAC_UI_PAUSE_LIST_ITEMS_MAX;++n){
+        openrac_ui_pause_item_info info{};info.size=sizeof info;
         if(api->ui_pause_item_info(self,n,&info)!=OPENRAC_OK)break;
+        out.push_back({n,info.mod});
     }
-    return n;
 #else
-    (void)api;(void)self;return 0;
+    (void)api;(void)self;
+#endif
+    return out;
+}
+// The "Mods" row opens `page` from now on. Only while the mod loads.
+inline bool take_pause_list(const openrac_api* api,openrac_mod* self,int page){
+#ifdef OPENRAC_UI_PAUSE_LIST_ITEMS_MAX
+    return api&&api->size>=offsetof(openrac_api,ui_pause_item_open)+sizeof(void*)&&api->ui_pause_list_take&&api->ui_pause_item_info&&api->ui_pause_item_open&&
+        api->ui_pause_list_take(self,page)==OPENRAC_OK;
+#else
+    (void)api;(void)self;(void)page;return false;
+#endif
+}
+// Hands the menu to another mod until it closes its own page.
+inline bool open_pause_item(const openrac_api* api,openrac_mod* self,int index){
+#ifdef OPENRAC_UI_PAUSE_LIST_ITEMS_MAX
+    return api->ui_pause_item_open(self,index)==OPENRAC_OK;
+#else
+    (void)api;(void)self;(void)index;return false;
 #endif
 }
 
