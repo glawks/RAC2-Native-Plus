@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1";
+constexpr char version[] = "0.3.2-dev.1";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -2683,6 +2683,57 @@ void play_hover_sound(int level){
     if(!f){if(!reported){reported=true;log(OPENRAC_LOG_WARN,"Native+ hover sound: not found on level "+std::to_string(level));}return;}
     reinterpret_cast<int32_t(*)(int32_t,int32_t,uint32_t)>(f)(3,0,0);
 }
+// The mouse on a page whose rows Native+ draws for OpenRAC. OpenRAC finds rows by
+// the texts the game prints; with none there, a click anywhere pressed Cross on
+// the selected row. Native+'s own page takes a cursor; the others only take the
+// D-pad, so the selection walks to the row and a click confirms it there.
+struct RowWalk{uint32_t source=0,tick=0;int total=0,target=-1,steps=0,wait=0;bool seen=false,confirm=false,click=false;uint16_t pulse=0;std::string label;};
+RowWalk row_walk;
+uint16_t page_rows_mouse(const openrac_input& in,int level,uint32_t source,uint16_t held){
+    port_menus::Menu menu;
+    // No rows: a question, or a page that OpenRAC prints itself (Planets).
+    if(!port_menus::read(api,self,port_menus::pages,menu)||menu.rows.empty()){row_walk={};return held;}
+    // A key being bound may be a mouse button.
+    for(const auto& row:menu.rows)if((row.label+row.value).find("press a key")!=std::string::npos){row_walk={};return held;}
+    auto& w=row_walk;
+    if(w.source!=source||w.total!=menu.total){w={};w.source=source;w.total=menu.total;}
+    if(!w.seen||w.tick!=in.tick){
+        w.seen=true;w.tick=in.tick;w.pulse=0;
+        w.click=(in.mouse_pressed&OPENRAC_MOUSE_LEFT)!=0;
+        const bool move=in.mouse_dx!=0||in.mouse_dy!=0;
+        if(w.click)claim_click(in.tick);
+        else if(held)w.target=-1; // a button or a key takes over
+        int selected=-1;
+        for(size_t i=0;i<menu.rows.size();++i)if(menu.rows[i].selected)selected=menu.first+int(i);
+        // A click under way is not redirected by the pointer moving on.
+        if(w.click||(move&&!(w.target>=0&&w.confirm))){
+            w.target=-1;w.confirm=w.click;
+            // The rows' places are on the picture, as the pointer is.
+            const float x=in.pointer_x*512.f,y=in.pointer_y*448.f;
+            if(in.pointer_inside&&std::isfinite(x)&&std::isfinite(y))for(size_t i=0;i<menu.rows.size();++i){
+                const auto& row=menu.rows[i];
+                if(row.kind==port_menus::text_row||x<row.x||x>=row.x+row.w||y<row.y||y>=row.y+row.h)continue;
+                w.target=menu.first+int(i);w.label=row.label;w.wait=0;w.steps=std::abs(w.target-selected);
+                break;
+            }
+        }
+        if(w.target>=0&&page_visible){
+            if(api->ui_cursor(self,page,w.target)==w.target){
+                if(w.target!=selected)play_hover_sound(level);
+                if(w.confirm)w.pulse=OPENRAC_PAD_CROSS;
+            }
+            w.target=-1;
+        }else if(w.target>=0){
+            const int at=w.target-menu.first;
+            if(selected<0||(at>=0&&at<int(menu.rows.size())&&menu.rows[size_t(at)].label!=w.label))w.target=-1;
+            else if(selected==w.target){if(w.confirm)w.pulse=OPENRAC_PAD_CROSS;w.target=-1;}
+            else if(w.wait>0)--w.wait; // the rows are those of the last frame
+            else if(w.steps--<=0)w.target=-1;
+            else{w.pulse=w.target<selected?OPENRAC_PAD_UP:OPENRAC_PAD_DOWN;w.wait=2;}
+        }
+    }
+    return uint16_t((w.click?held&~OPENRAC_PAD_CROSS:held)|w.pulse);
+}
 // Red, green and blue on the Appearance page: the mouse sets and drags a bar,
 // a held direction keeps stepping. Both save once, on release. True while the
 // mouse owns the page, so its click does not also step the value.
@@ -3005,6 +3056,12 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         output(weapon_stick_input(report,size,in->tick,held,false));
         return;
     }
+    // The mouse on OpenRAC's rows that Native+ draws: Video, the keys, mods' pages.
+    if(!valid&&!asking&&port_rows_taken==port_menus::pages&&input_ok&&!in->captured&&status_now(st)&&menu_shown(st)&&
+       guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&read_word(state+0x14)==editor_source){
+        const auto out=page_rows_mouse(*in,st.level,editor_source,raw_held);
+        if(out!=raw_held){raw_held=held=out;output(out);}
+    }else row_walk={};
     const bool mod_stick=!valid&&input_ok&&!in->captured&&status_now(st)&&guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&
        (st.phase==OPENRAC_PLAY_MENU?mod_page_shown(read_word(state+0x14)):st.phase==OPENRAC_PLAY_FRONT_END&&title_mod_page(read_word(state+0x14)));
     if(mod_stick&&!page_visible){
@@ -3049,13 +3106,15 @@ void options_pad(void*,int port,uint8_t* report,int size) {
             auto moved=mod_page_stick(report,size,in->tick,raw_held);
             // A colour slider repeats by itself (custom_colour_input).
             const int at=api->ui_cursor(self,page,-1);
-            if(weapon_stick.since!=in->tick&&at>=0&&at<int(rows.size())&&rows[at].action==Action::custom_colour)
+            if(st.phase==OPENRAC_PLAY_MENU&&weapon_stick.since!=in->tick&&at>=0&&at<int(rows.size())&&rows[at].action==Action::custom_colour)
                 moved=uint16_t(raw_held|(moved&(OPENRAC_PAD_UP|OPENRAC_PAD_DOWN)));
             raw_held=moved;output(raw_held);
         };
         if(!custom_renderer||native_font_test||!overlay_registered||asking)stick_presses();
         if(!page_visible||!custom_renderer||native_font_test||!overlay_registered||asking||!input_ok||in->captured)return;
-        if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU)return;
+        if(!status_now(st))return;
+        // At the title the rows are OpenRAC's: page_rows_mouse has the mouse.
+        if(st.phase!=OPENRAC_PLAY_MENU){stick_presses();return;}
         if(custom_colour_input(*in,report,size,raw_held)){output(raw_held&~(vertical|OPENRAC_PAD_CROSS|OPENRAC_PAD_LEFT|OPENRAC_PAD_RIGHT));return;}
         stick_presses();
         if(!mouse_seen||mouse_tick!=in->tick){

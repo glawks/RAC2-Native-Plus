@@ -2,6 +2,12 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-28 — 0.3.1-dev.4 WASD moves through Keyboard and Mouse
+
+- glawks: WASD does not move through the Keyboard and Mouse menu. The movement keys are the left stick, and OpenRAC's pages for mods only take the D-pad; the game's own pages take both.
+- Native+ now turns the stick into D-pad presses there (`mod_page_stick`), on its own pages and on other mods' pages opened from the pause menu too. A controller's left stick gains the same. A key held as the page opens, or pressed to bind it, moves nothing until it is let go.
+- Tested: UBSan mock (the four directions, repeat, binding a key, another mod's page, Camera left alone) and Windows cross-build. Never run in the game. glawks to check: WASD in Keyboard and Mouse and in Native+'s Mods pages, and binding W to an action without the cursor moving.
+
 ## 2026-12-28 — 0.3.1-dev.3 Other mods' own menus open from Native+
 
 - glawks: picking Dead Aim in Native+ should open Dead Aim's own menu, not a copy of its settings, and closing it should come back to Native+. OpenRAC added the calls glawks asked for (`ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`, interface 1.43).

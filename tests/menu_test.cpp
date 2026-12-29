@@ -66,7 +66,7 @@ static int fake_service_find(openrac_mod*,const char* name,uint32_t version,open
  out->table=&table;out->version=1;return OPENRAC_OK;}
 // OpenRAC's menu rows and mod settings, as its pull request 1533 offers them.
 static uint32_t rows_owner=0;static int take_calls=0,take_result=0,port_first=0,port_total=0;
-struct FakeRow{std::string label,value;uint32_t flags;};
+struct FakeRow{std::string label,value;uint32_t flags;int kind=1;};
 static std::vector<FakeRow> port_rows_now;static bool port_menu_shown=true;
 struct FakeSetting{std::string key,name,value;uint32_t type,flags;double min,max,step;std::string fallback;std::vector<std::string> choices;};
 static std::vector<FakeSetting> fake_settings;static std::vector<std::string> settings_set;static bool settings_refuse=false;
@@ -76,7 +76,7 @@ static void add_port_menus(openrac_api& a){
  a.menu_view=[](openrac_mod*,int menu,openrac_menu_view* v){assert(v->size==sizeof *v);if(!port_menu_shown||uint32_t(menu)!=rows_owner)return -1;v->rows=int(port_rows_now.size());v->first=port_first;v->total=port_total;v->title=v->question="";return 0;};
  a.menu_row=[](openrac_mod*,int menu,int i,openrac_menu_row* r){assert(r->size==sizeof *r&&uint32_t(menu)==rows_owner);if(i<0||size_t(i)>=port_rows_now.size())return -1;
   const auto& f=port_rows_now[size_t(i)];const float across=std::min(1.f,(4.f/3.f)/aspect);
-  r->kind=1;r->flags=f.flags;r->item=i;r->label=f.label.c_str();r->value=f.value.c_str();r->x=256.f-170.f*across;r->width=340.f*across;r->y=116.3f+24.f*i;r->height=17.2f;return 0;};
+  r->kind=f.kind;r->flags=f.flags;r->item=i;r->label=f.label.c_str();r->value=f.value.c_str();r->x=256.f-170.f*across;r->width=340.f*across;r->y=116.3f+24.f*i;r->height=17.2f;return 0;};
  a.mod_setting=[](int,int n,openrac_mod_setting* s){if(n<0||size_t(n)>=fake_settings.size())return -1;const auto& f=fake_settings[size_t(n)];s->key=f.key.c_str();s->name=f.name.c_str();s->value=s->shown=f.value.c_str();s->is_default=f.value==f.fallback;return 0;};
  a.mod_setting_info=[](openrac_mod*,int,int n,openrac_mod_setting_info* i){assert(i->size==sizeof *i);const auto& f=fake_settings.at(size_t(n));i->type=f.type;i->flags=f.flags;i->choices=uint32_t(f.choices.size());i->minimum=f.min;i->maximum=f.max;i->step=f.step;i->fallback=f.fallback.c_str();i->description=i->section="";return 0;};
  a.mod_setting_choice=[](openrac_mod*,int,int n,int c,const char** v,const char** name){const auto& f=fake_settings.at(size_t(n));if(size_t(c)>=f.choices.size())return -1;*v=*name=f.choices[size_t(c)].c_str();return 0;};
@@ -2161,11 +2161,39 @@ int main(){
              // The movement keys (left stick) step through it, as in a level.
              input_state.tick+=60;stick(128);++input_state.tick;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
              ++input_state.tick;assert(!(press(OPENRAC_PAD_CROSS|OPENRAC_PAD_START)&OPENRAC_PAD_START));press(0);
+             // The mouse there: the selection walks to the row under the pointer
+             // and a click confirms it; a click beside the rows does nothing.
+             const auto row_at=[&](int i){input_state.pointer_x=.5f;input_state.pointer_y=(116.3f+24.f*i+8)/448.f;};
+             const auto choose=[&](int n){for(size_t i=0;i<port_rows_now.size();++i)port_rows_now[i].flags=4u|(int(i)==n?1u:0u);};
+             const auto click=[&](uint16_t sent){input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;const auto got=press(sent);still();return got;};
+             // Plays OpenRAC: a new press moves the selection past text rows.
+             int at=0,confirmed=-1,presses=0;uint16_t before=0;
+             const auto take=[&](uint16_t got){const uint16_t fresh=got&~before;before=got;
+                 if(fresh&(OPENRAC_PAD_UP|OPENRAC_PAD_DOWN)){const int d=fresh&OPENRAC_PAD_UP?-1:1;++presses;do at+=d;while(port_rows_now[size_t(at)].kind==2);choose(at);}
+                 if(fresh&OPENRAC_PAD_CROSS)confirmed=at;return got;};
+             const auto play=[&](int ticks){for(int t=0;t<ticks;++t){++input_state.tick;take(press(0));}};
+             port_rows_now={{"One","On",0},{"Words","",0,2},{"Two","On",0},{"Three","",0},{"Four","",0}};port_total=5;choose(0);click_guard={};
+             row_at(3);assert(!(take(click(OPENRAC_PAD_CROSS))&OPENRAC_PAD_CROSS));play(20);assert(at==3&&confirmed==3&&presses==2);
+             confirmed=-1;row_at(0);assert(!(take(click(OPENRAC_PAD_CROSS))&OPENRAC_PAD_CROSS));play(20);assert(at==0&&confirmed==0);
+             confirmed=-1;assert(take(click(OPENRAC_PAD_CROSS))==OPENRAC_PAD_CROSS);confirmed=-1;play(10);assert(confirmed==-1);
+             row_at(1);assert(click(OPENRAC_PAD_CROSS)==0);play(10);point(20,20);assert(click(OPENRAC_PAD_CROSS)==0);play(10);assert(at==0&&confirmed==-1);
+             row_at(4);input_state.mouse_dy=1;++input_state.tick;take(press(0));still();play(20);assert(at==4&&confirmed==-1);
+             // A button takes over, and a row that never comes is given up.
+             row_at(0);click(0);++input_state.tick;press(OPENRAC_PAD_TRIANGLE);for(int t=0;t<12;++t){++input_state.tick;assert(press(0)==0);}
+             click(0);for(int t=0;t<40;++t){++input_state.tick;press(0);}assert(row_walk.target==-1&&press(0)==0);
+             // A key being bound may be a mouse button.
+             port_rows_now[2].value="press a key";click_guard={};assert(click(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);port_rows_now[2].value="On";press(0);
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!editor_source&&rows_owner==0&&!snapshot.title_screen&&get(b+0x1D8)==strings);
              // Native+'s own page there: its hints are Native+'s too.
              std::memset(ram+strings+0x40,0,0x80);fire(OPENRAC_UI_SHOW);assert(footer_now.size()==1&&footer_now[0]==" ");frame_cb(nullptr);
              assert(page_visible&&snapshot.view==View::shell_submenu&&snapshot.editor_texts.size()==3&&snapshot.title_screen);
              {const auto& d=snapshot.editor_texts;assert(std::any_of(d.begin(),d.end(),[](const EditorDraw& e){return e.kind==editor_prompt_exit&&e.text=="Back";}));}
+             // Its mouse and movement keys: the cursor goes to the row at once.
+             port_rows_now={{"One","",4u|1u},{"Two","",4u},{"Three","",4u}};port_total=3;port_first=0;click_guard={};
+             a.ui_cursor(self,page,0);hover_sounds=0;row_at(2);input_state.mouse_dy=1;++input_state.tick;assert(press(0)==0&&a.ui_cursor(self,page,-1)==2&&hover_sounds==1);still();
+             row_at(1);assert(click(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS&&a.ui_cursor(self,page,-1)==1);assert(press(OPENRAC_PAD_CROSS)==0);press(0);
+             point(20,20);click_guard={};assert(click(OPENRAC_PAD_CROSS)==0&&a.ui_cursor(self,page,-1)==1);
+             click_guard={};input_state.tick+=60;stick(128);++input_state.tick;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
              overlay_callback(nullptr,&o);fire(OPENRAC_UI_HIDE);remove_port_menus(a);frame_cb(nullptr);
              // Save, with three hints in a label: drawn when it can be read.
              const uint32_t pop=gui+0x3CAA8u+8u;constexpr uint32_t slots=0x00700600;
