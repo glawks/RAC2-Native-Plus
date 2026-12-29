@@ -170,6 +170,22 @@ constexpr Entry table[]={
         "Öffnet die Videoeinstellungen von OpenRAC.",
         "Abre los ajustes de vídeo de OpenRAC.",
         "Apre le impostazioni video di OpenRAC."}},
+    {"Show the picture without interlacing.",0,{
+        "Affiche l'image sans entrelacement.",
+        "Bild ohne Zeilensprung anzeigen.",
+        "Muestra la imagen sin entrelazado.",
+        "Mostra l'immagine senza interlacciamento."}},
+    {"Turn the controller's vibration on or off.",0,{
+        "Active ou désactive les vibrations de la manette.",
+        "Vibration des Controllers ein- oder ausschalten.",
+        "Activa o desactiva la vibración del mando.",
+        "Attiva o disattiva la vibrazione del controller."}},
+    {"Continue without saving",0,{"Continuer sans sauvegarder","Weiter ohne Speichern","Continuar sin guardar","Continua senza salvare"}},
+    {"Start on a planet of your choice.",0,{
+        "Commence sur la planète de ton choix.",
+        "Auf einem Planeten deiner Wahl starten.",
+        "Empieza en el planeta que elijas.",
+        "Inizia su un pianeta a tua scelta."}},
     {"Change subtitle settings.",0,{
         "Modifie les réglages des sous-titres.",
         "Untertitel einstellen.",
@@ -190,6 +206,11 @@ constexpr Entry table[]={
         "Aussehen und Einstellungen von Native+ anpassen.",
         "Configura el aspecto y las preferencias de Native+.",
         "Configura l'aspetto e le preferenze di Native+."}},
+    {"Open this mod's menu.",0,{
+        "Ouvre le menu de ce mod.",
+        "Öffnet das Menü dieser Mod.",
+        "Abre el menú de este mod.",
+        "Apre il menu di questa mod."}},
     {"Configure keyboard and mouse.",0,{
         "Configure le clavier et la souris.",
         "Tastatur und Maus einstellen.",

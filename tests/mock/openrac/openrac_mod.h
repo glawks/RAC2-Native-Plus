@@ -1,5 +1,5 @@
 // Test-only subset of SDK 1.42.0 declarations, with the menu rows and mod
-// settings of OpenRAC pull request 1533 at the end. NOT binary ABI-compatible.
+// settings of interface 1.43 at the end. NOT binary ABI-compatible.
 #pragma once
 #include <stdint.h>
 #define OPENRAC_MOD_EXPORT
@@ -29,6 +29,8 @@
 #define OPENRAC_UI_FRAME 1u
 #define OPENRAC_UI_HIDE 6u
 #define OPENRAC_OVERLAY_MENU 2u
+#define OPENRAC_OVERLAY_TITLE 16u
+#define OPENRAC_PAD_START 0x0008u
 #define OPENRAC_OVERLAY_UNDER_HUD 8u
 #define OPENRAC_OVERLAY_LAYER_TOP 0u
 #define OPENRAC_OVERLAY_LAYER_UNDER_HUD 1u
@@ -81,6 +83,8 @@ using openrac_overlay_fn=void(*)(void*,const openrac_overlay*);
 #define OPENRAC_SETTING_LOCKED 8u
 #define OPENRAC_SETTING_LIVE 16u
 #define OPENRAC_SETTING_OTHER_GAME 32u
+#define OPENRAC_UI_PAUSE_LIST_ITEMS_MAX 8
+struct openrac_ui_pause_item_info {uint32_t size;int32_t mod;const char* label;};
 struct openrac_menu_view {uint32_t size;int32_t rows,total,first;const char *title,*question;};
 struct openrac_menu_row {uint32_t size,kind,flags;int32_t item;const char *label,*value;float x,y,width,height;};
 struct openrac_mod_setting_info {uint32_t size,type,flags,choices;double minimum,maximum,step;uint32_t max_length,binds;const char *fallback,*description,*section;};
@@ -102,4 +106,5 @@ int(*play_status)(openrac_play_status*); int(*on_overlay_phases)(openrac_mod*,op
 uint32_t size;
 int(*mod_setting_info)(openrac_mod*,int,int,openrac_mod_setting_info*); int(*mod_setting_choice)(openrac_mod*,int,int,int,const char**,const char**); int(*mod_setting_set)(openrac_mod*,int,const char*,const char*);
 int(*menu_view)(openrac_mod*,int,openrac_menu_view*); int(*menu_row)(openrac_mod*,int,int,openrac_menu_row*); int(*menu_rows_take)(openrac_mod*,uint32_t);
+int(*ui_pause_list_take)(openrac_mod*,int); int(*ui_pause_item_info)(openrac_mod*,int,openrac_ui_pause_item_info*); int(*ui_pause_item_open)(openrac_mod*,int);
 };
