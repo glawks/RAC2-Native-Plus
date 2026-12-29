@@ -2,6 +2,13 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-28 — 0.3.1-dev.3 Other mods' own menus open from Native+
+
+- glawks: picking Dead Aim in Native+ should open Dead Aim's own menu, not a copy of its settings, and closing it should come back to Native+. OpenRAC added the calls glawks asked for (`ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`, interface 1.43).
+- Native+ now takes the mods' list, so the pause menu's Mods row is always Native+'s, whatever the load order. A mod with a menu of its own opens it from the browser; closing it returns to the same page and row (`open_mod_menu`, `handoff`). Mods without one, and the title's browser, show the settings as before. A mod with several menus opens its first.
+- On the stable OpenRAC, or when another mod has the list, all stays as in dev.2.
+- Tested: UBSan mock (both themes, a refused menu, leaving the pause menu from the other mod's page, another mod holding the list), words and layout tests, compile check against SDK 1.42.0 and OpenRAC's develop. Never run in the game. glawks to check on the dev build with Dead Aim: open it from Mods, its tabs and Back, the way back in each theme, and quitting the pause menu from inside it.
+
 ## 2026-12-28 — 0.3.1-dev.2 OpenRAC's menu rows and mod settings switched on
 
 - OpenRAC merged pull request 1533, and it is in their dev build 1.2.1-dev.1046121. The calls Native+ uses are the same as when 0.2.1-dev.1 was written, so src/port_menus.h is now compiled in: Native+ draws the rows of Video and Keyboard and mouse and the "MODS" save label, and the mod browser can change other mods' settings.
