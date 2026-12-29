@@ -48,13 +48,15 @@ jobs:
             os: ubuntu-22.04
           - platform: linux-aarch64
             os: ubuntu-24.04-arm
+          # Both on Intel Macs: GitHub often has no Arm Mac free and drops the job.
+          # An Intel Mac cannot run the Arm tests, so only x86_64 is tested.
           - platform: macos-arm64
-            os: macos-15
+            os: macos-15-intel
             configure: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-          - platform: macos-x86_64
-            os: macos-15
-            configure: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
             skip_tests: true
+          - platform: macos-x86_64
+            os: macos-15-intel
+            configure: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
     defaults:
       run:
         shell: bash
