@@ -2,6 +2,13 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-30 — 0.3.2-dev.2 No flash of the game's menu when a page opens
+
+- glawks: some menus are hidden quicker than others. In the code every page had one tick of the game's own art: the game draws a page the tick it is entered, before `on_frame` runs. The Help and Specials sub-pages, Keyboard and Mouse, Video, Save and Load took longer, because they share one picture set that was redrawn on opening (16 to 19 ms).
+- `hide_first_draw` now hides a page's widgets the tick before it is entered, and behind a question or message, and the page's own code takes over after that. A page that stays native is remembered and only blank for its first tick once per load. The Help Log's text loader is left alone, as it hides itself. The quit question is taken in the pad read, before its first draw.
+- A thread draws the 13 window picture sets once at load, as runs in memory; opening a page only uploads them (`start_window_art`).
+- Tested: UBSan mock (17 page openings tick by tick, memory the same afterwards, the question, the picture sets), words and layout tests, Windows cross-build. Never run in the game. glawks to check: every menu for a flash on opening, going back and after the quit question, and that no page stays blank.
+
 ## 2026-12-29 — 0.3.2-dev.1 Mouse and WASD on the title's Mods pages
 
 - glawks got stuck in the title's Mods page on 0.3.1, and the menus were wrong after leaving it until a restart. Found by reading: with the rows drawn by Native+, OpenRAC's mouse finds none, so a click anywhere pressed Cross on the selected row (in a mod's settings, its first setting). Native+'s own page there also ignored WASD and the left stick.
@@ -28,10 +35,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - Save after New Game: its three hints are not in a text label ("labels none"). Their buttons are known from the page's update function (002DD400), so Native+ writes them itself. The log no longer repeats two lines each frame there.
 - The mock now keeps OpenRAC's own rows out of the hook's original, as the game does; dev.5's did not, which hid the fault.
 - Tested: UBSan mock, words and layout tests, Windows cross-build. Confirmed by glawks's log of dev.5: Video, Planets, Mods, Load, Progressive Scan, Vibration and Subtitles are found and drawn. glawks to check: main menu, Options, Save after New Game, and quitting from the pause menu.
-
-## 2026-12-28 — 0.3.1-dev.5 The title screen's menus and the quit question
-
-- glawks: replace the extra screens too, now that the game supports it. OpenRAC's `OPENRAC_OVERLAY_TITLE` lets Native+ draw there: the title's main menu, Options, Vibration, Subtitles, Progressive Scan, Video, mods' pages, Save and Load use the frames of the pause menu (`sync_title`). On a stable OpenRAC without it, the title stays native.
-- "Are you sure you want to quit your current game?" is a Native+ window (`sync_question`). The game's box is held back by its own timer (g_modal_state +0x7C), which runs out by itself.
-- Mouse and WASD work on the new pages. Still the game's font: the names on Planets and another mod's footer or question, which OpenRAC prints itself. The memory card messages stay native.
-- Tested: UBSan mock (every page, mouse, stick, refusals, an OpenRAC without the title phase), words and layout tests, Windows cross-build. Never run in the game. glawks to check: each title page by keyboard, mouse and controller, Save after New Game with its three hints, starting and loading a game, and quitting from the pause menu.

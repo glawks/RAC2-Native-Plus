@@ -84,6 +84,30 @@ static void add_port_menus(openrac_api& a){
 }
 static void remove_port_menus(openrac_api& a){a.size=0;}
 static bool refuse_title=false; // an OpenRAC without the title screen's phase
+// A page opening as the game does it: the page before left (nothing current),
+// the new one current but not entered, then entered and drawn, each before an
+// on_frame. Its widgets must be hidden for that first draw, Native+'s picture
+// ready in the on_frame after it, and memory as it was on an open page.
+static int pages_opened=0;
+static void opens_hidden(View view){
+ constexpr size_t size=0x02000000;const auto page=get(state_addr+0x14),mode=get(game_addr);
+ assert(snapshot.visible&&snapshot.view==view);
+ std::vector<uint8_t> open(ram,ram+size);
+ put(state_addr+0x18,page);put(state_addr+0x14,0);put(state_addr+4,0);frame_cb(nullptr);assert(!snapshot.visible&&!first_draw.source);
+ put(state_addr+0x18,0);put(state_addr+0x14,page);frame_cb(nullptr);
+ unsigned shown=0,widgets=0;
+ const auto count=[&]{shown=widgets=0;for(unsigned i=0;i<14;++i){const auto w=get(page+0xEC+4*i);if(!w||!get(w+4))continue;++widgets;if(!(get(w+0x10)&4u)&&!level_function(get(w),level_now,"func_002D8338"))++shown;}};
+ count();assert(widgets&&!shown&&first_draw.source==page);
+ put(state_addr+4,1);frame_cb(nullptr);assert(snapshot.visible&&snapshot.view==view&&!first_draw.source);
+ frame_cb(nullptr);put(state_addr+4,[&]{uint32_t v;std::memcpy(&v,&open[state_addr+4],4);return v;}());
+ for(size_t i=0;i<size;i+=4)if(std::memcmp(ram+i,&open[i],4)){std::fprintf(stderr,"view %d left %08zx: %08x, was %08x\n",int(view),i,get(uint32_t(i)),*reinterpret_cast<uint32_t*>(&open[i]));assert(false);}
+ // Behind a message it is hidden too, and stays Native+'s when it comes back.
+ put(game_addr,4);frame_cb(nullptr);count();assert(!shown);put(game_addr,mode);frame_cb(nullptr);assert(snapshot.view==view);
+ // A page that stayed native is left alone the next time.
+ page_looks.themed[page]=false;put(state_addr+4,0);frame_cb(nullptr);assert(!first_draw.source);put(state_addr+4,1);frame_cb(nullptr);assert(page_looks.themed[page]);
+ frame_cb(nullptr);std::memcpy(ram+state_addr,&open[state_addr],0x1c);frame_cb(nullptr);
+ ++pages_opened;
+}
 int main(){
  // The Proto link starts under its row and ends where the next row starts.
  {const auto plain=[](uint32_t c){return c;};
@@ -350,7 +374,7 @@ int main(){
  const uint32_t initial_ids[]={0x2d93,0x2d94,0x2d95,0x2d61,0x2d97,0x2d98,0x7f02,0x7e82,0x7e83,0x2d99,0x2d9b};
  for(unsigned i=0;i<11;++i){put(opt_table+20*i+4,initial_ids[i]);put(opt_table+20*i+8,i==1?4:i==2?5:i==10?12:3);}
  put(opt_table+20*5+4,0x2d98);put(opt_table+20*5+8,3);put(opt_table+20*6+4,0x7f02);put(opt_table+20*6+8,3);put(opt_table+20*7+4,0x7e82);put(opt_table+20*8+4,0x7e83);
- frame_cb(nullptr);assert(options_active&&snapshot.view==View::options&&snapshot.rows.size()==11&&snapshot.cursor==8&&snapshot.rows[8].label=="Mods");
+ frame_cb(nullptr);assert(options_active&&snapshot.view==View::options&&snapshot.rows.size()==11&&snapshot.cursor==8&&snapshot.rows[8].label=="Mods");opens_hidden(View::options);
  assert(get(widget_a+0x10)==5&&get(widget_b+0x10)==6);
  drawn_text.clear();for(float ar:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=ar;o.aspect=ar;overlay_callback(nullptr,&o);}aspect=16.f/9.f;o.aspect=aspect;
  assert(std::find(drawn_text.begin(),drawn_text.end(),"Quit Game")!=drawn_text.end());
@@ -573,7 +597,7 @@ int main(){
  // Camera: only exact argument of the validated table, with known callback pair.
  put(opt_table+20*5+12,cam_page);put(cam_page+0xec,cam_widget);put(cam_widget,0x0033c590);put(cam_widget+4,0x0033c738);put(cam_widget+0x10,1);
  put(gui+0x3D060u+0x2A8u,1);put(0x001A7BA4u,1);put(0x001A7BA8u,0);put(0x001A7BACu,2);
- put(state_addr+0x14,cam_page);frame_cb(nullptr);assert(camera_active&&!options_active&&snapshot.view==View::camera&&snapshot.cursor==1&&get(cam_widget+0x10)==5);
+ put(state_addr+0x14,cam_page);frame_cb(nullptr);assert(camera_active&&!options_active&&snapshot.view==View::camera&&snapshot.cursor==1&&get(cam_widget+0x10)==5);opens_hidden(View::camera);
  assert(snapshot.rows[0].value=="Inverted"&&snapshot.rows[1].value=="Normal"&&snapshot.rows[2].value=="3 / 3");
  drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Change camera rotation speed: ",0)==0;}));
  put(0x001A7BACu,1);frame_cb(nullptr);assert(snapshot.rows[2].value=="2 / 3");
@@ -778,7 +802,7 @@ int main(){
  put(root19+0xec,rw);put(rw,0x344578);put(rw+4,0x3446b0);put(rw+0x10,1);
  put(root_list+0x43c,5);put(root_list+0x440,1);put(root_list+0x444,7);put(root_list+0x448,1);put(root_list+0x44c,1);
  for(unsigned j=0;j<7;++j)put(root_list+0x418+j*4,1);
- put(state_addr+0x14,root19);frame_cb(nullptr);assert(root_active&&snapshot.view==View::pause_root&&snapshot.cursor==5&&snapshot.rows.size()==7&&snapshot.rows[5].label=="Options"&&get(rw+0x10)==5);
+ put(state_addr+0x14,root19);frame_cb(nullptr);assert(root_active&&snapshot.view==View::pause_root&&snapshot.cursor==5&&snapshot.rows.size()==7&&snapshot.rows[5].label=="Options"&&get(rw+0x10)==5);opens_hidden(View::pause_root);
  drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Paused")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
  assert(press(OPENRAC_PAD_DOWN)==OPENRAC_PAD_DOWN&&press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS); // untouched native inputs
  theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(snapshot.proto&&snapshot.cursor==5);
@@ -881,7 +905,7 @@ int main(){
  constexpr uint32_t wl[]={0x210,0x258,0x2a0},strings[]={title_string,wo+0x4a0,wo+0x4b8};
  for(unsigned i=0;i<3;++i){auto pos=0x00511000u+i*16;put(wo+wl[i],pos);put(pos,float_bits(200.f));put(pos+4,float_bits(50.f));put(wo+wl[i]+0x40,strings[i]);put(wo+wl[i]+0x44,1);}
  pause_theme=PauseTheme::original; native_font_test=true; // Native pause presentation with enhanced equipment.
- put(state_addr+0x14,wp);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.view==View::weapons&&snapshot.title=="Weapons"&&snapshot.hint=="Ammo: 185/200"&&snapshot.version=="Lancer");
+ put(state_addr+0x14,wp);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.view==View::weapons&&snapshot.title=="Weapons"&&snapshot.hint=="Ammo: 185/200"&&snapshot.version=="Lancer");opens_hidden(View::weapons);
  assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0);
  // Weapons: use the same D-pad route for both left-stick axes. Preserve
  // unrelated buttons, right stick, duplicate polls and native D-pad input.
@@ -1220,7 +1244,7 @@ int main(){
  constexpr uint32_t fill_offsets[]={0,0x4c,0x98,0xe4},fill_values[]={0x60442D00u,0x60241700u,0x55F0C070u,0x55F0C070u};
  for(unsigned i=0;i<4;++i){put(go+fill_offsets[i]+0xc,chrome+0x200+4*i);put(chrome+0x200+4*i,fill_values[i]);}
  for(unsigned i=0;i<4;++i){put(go+fill_offsets[i],chrome+0x240+8*i);put(chrome+0x240+8*i,float_bits(256.f));put(chrome+0x244+8*i,float_bits(208.f));put(go+fill_offsets[i]+0x40,chrome+0x280+4*i);}
- put(state_addr+0x14,gp);frame_cb(nullptr);assert(gadgets.source==gp&&snapshot.view==View::gadgets&&snapshot.title=="Gadgets"&&snapshot.rows.size()==3);
+ put(state_addr+0x14,gp);frame_cb(nullptr);assert(gadgets.source==gp&&snapshot.view==View::gadgets&&snapshot.title=="Gadgets"&&snapshot.rows.size()==3);opens_hidden(View::gadgets);
  {
      // The game's light rims are hidden, its fills are not; leaving puts the
      // rims back, and without Native+'s own frame they stay.
@@ -1450,7 +1474,7 @@ int main(){
      put(0x001AA450u+1*4,1);
      std::vector<uint8_t> original(ram+ho,ram+ho+help_items_size);
      put(state_addr+0x14,hp);frame_cb(nullptr);
-     assert(editor_source==hp&&snapshot.view==View::help_items&&snapshot.visible);
+     assert(editor_source==hp&&snapshot.view==View::help_items&&snapshot.visible);opens_hidden(View::help_items);
      assert(get(ho+0x1b0+0x40)==0&&get(ho+0x240+0x40)==0&&get(ht+0x18)==float_bits(0.f));
      assert(get(hl+0x10)==(1u|4u));
      assert(snapshot.paragraph.on&&snapshot.paragraph.text==para&&snapshot.description.on&&snapshot.description.id==0x3200);
@@ -1535,7 +1559,7 @@ int main(){
      for(uint32_t i=0;i<3;++i){put(bar+0x0C+0x4C*i+0x0C,cells+4*i);put(cells+4*i,inks[i]);}
      std::vector<uint8_t> frame_before(ram+fo,ram+fo+0x2B0);
      put(state_addr+0x14,lp);frame_cb(nullptr);
-     assert(editor_source==lp&&snapshot.view==View::help_log&&snapshot.visible);
+     assert(editor_source==lp&&snapshot.view==View::help_log&&snapshot.visible);opens_hidden(View::help_log);
      assert(get(fo+0x1a0+0x40)==0&&get(fo+0x1e8+0x40)==0&&get(ll+0x10)==(1u|4u)&&get(li+0x10)==1u);
      assert(get(bar+0x188)==((0xC9u<<16)|0xC8u)&&(get(bar+0x18C)&0xFFFFu)==0&&get(cells+8)==inks[2]&&get(cells)!=inks[0]);
      assert(snapshot.description.on&&snapshot.description.text=="You can view your missions.");
@@ -1578,7 +1602,7 @@ int main(){
      std::strcpy(reinterpret_cast<char*>(ram+0x00630900),"Moves");
      extra_lookup=[](int32_t id)->int32_t{return id==0x2D62?0x00630900:0;};
      put(state_addr+0x14,mp);frame_cb(nullptr);
-     assert(editor_source==mp&&snapshot.view==View::help_moves);
+     assert(editor_source==mp&&snapshot.view==View::help_moves);opens_hidden(View::help_moves);
      assert(get(fo+0x1a0+0x40)==ft+0x100); // the Help Log frame is not touched
      assert(lookup_cb(0x2D62)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x3111)==int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Moves";}));}
@@ -1611,7 +1635,7 @@ int main(){
      for(uint32_t i=0;i<4;++i){put(rt+0x1C+8*i,ids[i]);put(rt+0x1C+8*i+4,rs+0x40*i);put(rs+0x40*i+12,float_bits(1.f));}
      put(state_addr+0x18,0);put(state_addr+0x14,cp);frame_cb(nullptr);
      assert(get(rs+0x40+12)==float_bits(0.f)&&get(rs+12)==float_bits(1.f)&&get(rs+0x80+12)==float_bits(1.f));
-     assert(editor_source==cp&&snapshot.view==View::help_controller&&!snapshot.help_list.on);
+     assert(editor_source==cp&&snapshot.view==View::help_controller&&!snapshot.help_list.on);opens_hidden(View::help_controller);
      assert(lookup_cb(0x2D61)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x2D62)!=int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Controller";}));}
      assert(get(cw+0x10)==1u&&get(cv+0x10)==9u);
@@ -1624,7 +1648,7 @@ int main(){
      put(0x001AA450u+1*4,1);
      put(state_addr+0x14,sp);frame_cb(nullptr);
      assert(get(rs+0x40+12)==float_bits(1.f)&&get(rs+0x80+12)==float_bits(0.f)&&get(rs+0xC0+12)==float_bits(0.f));
-     assert(editor_source==sp&&snapshot.view==View::help_ship&&snapshot.description.on&&get(sl+0x10)==(1u|4u));
+     assert(editor_source==sp&&snapshot.view==View::help_ship&&snapshot.description.on&&get(sl+0x10)==(1u|4u));opens_hidden(View::help_ship);
      assert(lookup_cb(0x3213)==int32_t(fake_blank)&&lookup_cb(0x3212)==int32_t(fake_blank)&&lookup_cb(0x2D55)==int32_t(fake_blank)&&lookup_cb(0x2D61)!=int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Ship Help";}));
       assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Rotate";}));}
@@ -1660,7 +1684,7 @@ int main(){
          for(uint32_t i=0;i<14;++i)std::strcpy(reinterpret_cast<char*>(ram+0x00631000+0x40*i),words[i].second);
          extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<14;++i)if(words[i].first==id)return int32_t(0x00631000+0x40*i);return 0;};
          put(state_addr+0x14,pp);frame_cb(nullptr);
-         assert(editor_source==pp&&snapshot.view==View::help_monsterpedia&&snapshot.description.on&&get(pl+0x10)==(1u|4u)&&get(pv+0x10)==9u);
+         assert(editor_source==pp&&snapshot.view==View::help_monsterpedia&&snapshot.description.on&&get(pl+0x10)==(1u|4u)&&get(pv+0x10)==9u);opens_hidden(View::help_monsterpedia);
          assert(get(rs+0x100+12)==float_bits(0.f)&&get(rs+0x140+12)==float_bits(0.f)&&get(rs+0x40+12)==float_bits(1.f));
          assert(ram[0x001AB9C0]==0&&ram[0x001AB9C8]==0&&ram[0x001AB9D8]==0&&ram[0x001AB9C1]=='s');
          for(const int32_t id:{0x31C6,0x31F3,0x2F61,0x2F42,0x3300,0x3301,0x3302})assert(lookup_cb(id)==int32_t(fake_blank));
@@ -1708,7 +1732,7 @@ int main(){
          ram[0x001A7A60+5]=1;ram[0x001A7A60+6]=1;ram[0x001A7A40]=1;put(0x001AB9EC,0);
          put(xp+0xec,xw);put(xw,at("func_002CF5B0"));put(xw+4,at("func_002CF7F0"));put(xw+0x10,1);
          put(state_addr+0x18,0);put(state_addr+0x14,xp);frame_cb(nullptr);
-         assert(editor_source==xp&&snapshot.view==View::special_cheats);
+         assert(editor_source==xp&&snapshot.view==View::special_cheats);opens_hidden(View::special_cheats);
          assert(get(rs+12)==float_bits(0.f)&&get(rs+0x40+12)==float_bits(0.f)&&get(rs+0x200+12)==float_bits(0.f));
          assert(has("Cheats")&&has("Big Head",1)&&has("on",1)&&has("????",2)&&has("25 Skill Points",2)&&has("Beat the game",2)&&!has("Mirror"));
          {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.kind==editor_prompt_equip&&d.text=="Toggle";}));
@@ -2030,7 +2054,7 @@ int main(){
              put(save_page+0xFC,place);put(place,0);put(place+4,at("func_002C9B88"));
              put(pop+0x290,0);put(kind_at,1);
              frame_cb(nullptr);
-             assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==1&&snapshot.title=="Save Game");
+             assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==1&&snapshot.title=="Save Game");opens_hidden(View::shell_save);
              assert(snapshot.fills.size()==4&&snapshot.description.on&&snapshot.description.text=="A save game already exists.\x01\x01""Do you wish to overwrite this?");
              assert(hint(editor_prompt_circle,"Yes")&&hint(editor_prompt_exit,"No")&&!hint(editor_prompt_equip,"Select file")&&hint(editor_centre,"Save Game"));
              {   // Yes and No under the mouse, where Native+ draws them.
@@ -2095,7 +2119,7 @@ int main(){
          const auto main_menu=[&](uint32_t n){put(list+0xB0,n);put(list+0x50,0);for(uint32_t i=0;i<16;++i)put(list+0x5C+4*i,1);put(menu+0xD8,rows_at);};
          table({0x5001,0x5002,0x5003,0x7E80});main_menu(4);
          o.phase=OPENRAC_OVERLAY_TITLE;frame_cb(nullptr);
-         assert(title_overlay&&snapshot.view==View::title_menu&&snapshot.title_screen&&snapshot.rows.size()==4&&snapshot.rows[0].label=="New Game"&&snapshot.rows[3].label=="Mods"&&(get(tw+0x10)&4u));
+         assert(title_overlay&&snapshot.view==View::title_menu&&snapshot.title_screen&&snapshot.rows.size()==4&&snapshot.rows[0].label=="New Game"&&snapshot.rows[3].label=="Mods"&&(get(tw+0x10)&4u));opens_hidden(View::title_menu);
          default_banner_draws=0;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls>4&&default_banner_draws==0);
          // Each phase only shows its own menus.
          o.phase=OPENRAC_OVERLAY_MENU;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls==0);o.phase=OPENRAC_OVERLAY_TITLE;
@@ -2127,7 +2151,8 @@ int main(){
          assert(snapshot.rows.size()==9&&title_top(9)>40&&title_top(9)+title_step(9)*8+title_height(9)<400);overlay_callback(nullptr,&o);
          // The table and the list disagree, or a message is open: the game's own.
          put(list+0xB0,8);frame_cb(nullptr);assert(!(get(tw+0x10)&4u)&&snapshot.view!=View::title_menu);put(list+0xB0,9);frame_cb(nullptr);assert(get(tw+0x10)&4u);
-         put(game_addr,4);frame_cb(nullptr);assert(!(get(tw+0x10)&4u)&&!snapshot.title_screen);put(game_addr,2);
+         put(game_addr,4);frame_cb(nullptr);assert((get(tw+0x10)&4u)&&!snapshot.title_screen); // hidden for the tick it comes back
+         put(game_addr,2);frame_cb(nullptr);assert(snapshot.view==View::title_menu);
          // Default + Classic keeps them native.
          {const auto w=weapon_theme_pref;weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!themed_pages()&&!(get(tw+0x10)&4u));weapon_theme_pref=w;settings_cb(nullptr);}
          // Options.
@@ -2210,7 +2235,9 @@ int main(){
          }
          // Back in a level: the question about quitting.
          phase=OPENRAC_PLAY_MENU;level_now=kept_level;o.phase=OPENRAC_OVERLAY_MENU;std::vector<uint8_t> modal_before(ram+modal,ram+modal+0x98),own_before(ram+0x001A8A4C,ram+0x001A8A5C);
-         std::memset(ram+modal,0,0x98);std::memset(ram+0x001A8A4C,0,16);put(modal+0x40,9);put(game_addr,4);frame_cb(nullptr);
+         std::memset(ram+modal,0,0x98);std::memset(ram+0x001A8A4C,0,16);put(modal+0x40,9);put(game_addr,4);
+         // The read of the pad before its first draw already holds the box back.
+         assert(!question.active);press(0);assert(question.active&&(get(modal+0x7C)&0xFFFFu)==3u);frame_cb(nullptr);
          assert(question.active&&snapshot.view==View::question&&!snapshot.title_screen&&snapshot.title=="Quit Game"&&snapshot.note=="Are you sure you want to quit your current game?"&&(get(modal+0x7C)&0xFFFFu)==3u);
          assert(question.answers.size()==2);overlay_callback(nullptr,&o);
          for(const auto& answer:std::vector<QuestionAnswer>(question.answers)){point(answer.x,question_answers_y);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==answer.button);still();assert(press(answer.button)==0);}
@@ -2328,9 +2355,9 @@ int main(){
  }
  put(qo+0x810,0);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  put(qo+0x810,gui+0x36f10);overhaul_items=true;frame_cb(nullptr);
- put(state_addr+0x14,ip);frame_cb(nullptr);assert(snapshot.view==View::items);
+ put(state_addr+0x14,ip);frame_cb(nullptr);assert(snapshot.view==View::items);opens_hidden(View::items);
  weapon_stick_test(); // dev.105: Items stick = D-pad
- put(state_addr+0x14,qp);frame_cb(nullptr);assert(snapshot.view==View::quick_select);
+ put(state_addr+0x14,qp);frame_cb(nullptr);assert(snapshot.view==View::quick_select);opens_hidden(View::quick_select);
  put(state_addr+0x18,wr);const int last_draw=image_calls;overlay_callback(nullptr,&o);assert(image_calls==last_draw);
  put(state_addr+0x18,0);overhaul_quick_select=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  const auto quick_art=quick_select_shell::artwork();
@@ -2387,7 +2414,7 @@ int main(){
      assert(std::find(keys.begin(),keys.end(),PageIcon{0xEA9Du,3u,0})!=keys.end());
      for(unsigned i=0;i<7;++i){const int slot=weapon_icon_slots+int(i);const auto k=tab_icon(0,0xEA9Du,i);hd_weapon_images[slot]=next_image++;hd_weapon_ids[slot]=k.icon;hd_icon_frames[slot]=k.frame;hd_weapon_items[slot]=0;}
      frame_cb(nullptr);
-     assert(tab_active&&snapshot.view==View::options&&snapshot.title=="Help"&&snapshot.rows.size()==7&&snapshot.cursor==2);
+     assert(tab_active&&snapshot.view==View::options&&snapshot.title=="Help"&&snapshot.rows.size()==7&&snapshot.cursor==2);opens_hidden(View::options);
      assert(snapshot.rows[0].label=="Monsterpedia"&&snapshot.rows[2].full_label=="Review Controller."&&snapshot.icon_draws.size()==7);
      assert(snapshot.icon_draws[6].icon==60055u&&snapshot.icon_draws[2].tint==guest_to_overlay(0x70FFFEEDu));
      assert(get(help_w+0x10)==5&&get(label_w+0x10)==6);
@@ -2524,6 +2551,11 @@ int main(){
  openrac_mod_unload();
  assert(live_images.empty());
  // An older OpenRAC only knows the pause menu.
+ assert(pages_opened==17);
+ // The window pictures made ahead are the ones the page would draw itself.
+ {start_window_art();window_thread.thread.join();assert(window_art->sets.size()==std::size(window_sets));
+  for(const auto& set:window_art->sets){WindowLayers own;assert(draw_window(set.first,own));for(size_t i=0;i<4;++i){size_t n=0;assert(own[i].size()==(*set.second)[i].size());for(size_t k=0;k<own[i].size();++k){assert(own[i][k].count==(*set.second)[i][k].count&&own[i][k].pixel==(*set.second)[i][k].pixel);n+=own[i][k].count;}assert(n==size_t(gadget_shell::w)*gadget_shell::h);}}
+  stop_window_art();}
  refuse_title=true;assert(openrac_mod_load(&a,&m)==0&&!title_overlay&&overlay_registered);openrac_mod_unload();refuse_title=false;
  munmap(ram,0x100000000ULL);
  // PAL draws the same pages shorter; the pointer goes back the same way.
