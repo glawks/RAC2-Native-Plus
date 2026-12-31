@@ -47,13 +47,13 @@ static uint32_t later_mod_rgb=0;static int stack_depth=0,colours_asked=0;
 static void all_item_colors(int32_t item,uint32_t a,uint32_t b,uint32_t c){++colours_asked;item_colors_cb(item,a,b,c);if(later_mod_rgb)put(c,(get(c)&0xff000000u)|later_mod_rgb);}
 static uint32_t drawn_shadow=0;
 static std::array<uint32_t,4> drawn_gadget_colors{};
-static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
+static constexpr uint32_t fake_blank=0xE0100040, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
 static int32_t(*extra_lookup)(int32_t)=nullptr;static bool extra_lookup2=false;
 static int32_t fake_lookup(int32_t text_id){if(extra_lookup){if(extra_lookup2&&text_id==0x31FE){std::memcpy(ram+0x00630800,"Specials Menu",14);return 0x00630800;}if(const auto r=extra_lookup(text_id))return r;}if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;case 0x3200:return 0x00611000;default:return 0;}}
 
 // Every mod's hook, as api->function gives it: a mod loaded after Native+ renames one text.
 static int32_t later_mod_text=0;
-static int32_t all_texts(int32_t id){const auto text=lookup_cb(id);return later_mod_text&&id==later_mod_text?0x00610F80:text;}
+static int32_t all_texts(int32_t id){const auto text=lookup_cb(id);return later_mod_text&&id==later_mod_text?0xE0110F80:text;}
 static std::string title_now;
 static std::vector<std::string> labels, footer_now;
 static openrac_ui_fn callback;
@@ -190,7 +190,7 @@ int main(){
  // Reproduce the live log: OpenRAC stores the cloned page in port static memory.
  constexpr uint32_t static_page=0xE02E3FF0u;
  assert(page_range(static_page,0x130)&&!guest_range(static_page,0x130));
- assert(!page_range(0xE01FFFFCu,4)&&!page_range(0xE05FFFFCu,8)&&!page_range(0xE0600000u,4));
+ assert(!page_range(0xE01FFFFCu,4)&&text_range(0xE01FFFFCu,4)&&text_range(0xE0100000u,4)&&!text_range(0xE00FFFFCu,4)&&!page_range(0xE05FFFFCu,8)&&!page_range(0xE0600000u,4));
  put(static_page+0xec,widget_a);put(static_page+0xf0,widget_b);
  put(state_addr+0x14,static_page);transparency_pref=true;
  fire(OPENRAC_UI_SHOW);assert(native_hidden&&get(widget_a+0x10)==5&&get(widget_b+0x10)==6);
@@ -1104,7 +1104,7 @@ int main(){
    const auto kept=std::string(reinterpret_cast<char*>(ram+0x00610000));
    // As in a level: Native+'s own original has the game's name, and only the entry has Endgame's.
    const auto at_before=a.function_at;static decltype(a.function_at) others;others=at_before;with_entry.function_at=[](uint32_t addr)->void*{assert(addr!=0x00288FB8u);return others(addr);};
-   const auto name=[&](const char* text){std::strcpy(reinterpret_cast<char*>(ram+0x00610F80),text);later_mod_text=0x3100;frame_cb(nullptr);assert(reinterpret_cast<char*>(ram+0x00610000)==kept);return hd_weapon_outlines[0];};
+   const auto name=[&](const char* text){std::strcpy(reinterpret_cast<char*>(ram+0xE0110F80),text);later_mod_text=0x3100;frame_cb(nullptr);assert(reinterpret_cast<char*>(ram+0x00610000)==kept);return hd_weapon_outlines[0];};
    const auto quads=[&]{const int before=image_calls;overlay_callback(nullptr,&o);return image_calls-before;};
    assert(!name("Platinum Hyper Heavy Lancer")&&!drew);const int plain=quads(); // without Endgame a name is only a name
    endgame_loaded=true;

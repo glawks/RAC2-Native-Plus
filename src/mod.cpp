@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.2-dev.8";
+constexpr char version[] = "0.3.2-dev.9";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -734,6 +734,13 @@ bool page_range(uint32_t address, size_t bytes) {
         address>=statics_begin && address<statics_end && (address&3u)==0 &&
         bytes<=statics_end-address);
 }
+// Texts a mod makes with guest_text (Endgame's weapon names) lie in the port's
+// string literals, between its stack and those statics. For reading text only.
+bool text_range(uint32_t address, size_t bytes) {
+    return page_range(address,bytes) || (api && api->memory &&
+        address>=0xE0100000u && address<statics_begin && (address&3u)==0 &&
+        bytes<=statics_begin-address);
+}
 uint32_t read_word(uint32_t address) {
     uint32_t word=0; if(page_range(address,4)) std::memcpy(&word,api->memory+guest_address(address),4); return word;
 }
@@ -1110,7 +1117,7 @@ void odd_byte(unsigned char c){
 bool weapon_text(uint32_t a,size_t cap,std::string& out){
     out.clear();if(!a)return false;
     a=guest_address(a);
-    for(size_t i=0;i<cap;++i){if(!page_range((a+uint32_t(i))&~3u,4))return false;unsigned char c=api->memory[a+i];if(!c)return true;if(!game_letter(c)){odd_byte(c);return false;}out+=char(c);}
+    for(size_t i=0;i<cap;++i){if(!text_range((a+uint32_t(i))&~3u,4))return false;unsigned char c=api->memory[a+i];if(!c)return true;if(!game_letter(c)){odd_byte(c);return false;}out+=char(c);}
     return false;
 }
 // A label of the Weapons page is hidden by its own visibility float: the game
@@ -1780,14 +1787,15 @@ void refresh_icon_outlines(){
     for(int item:preload_items){
         const unsigned rec=api->memory[map+unsigned(item)];if(rec>=128)continue;
         const auto record=table+rec*0xE0u,text=read_word(record+8);if(!text)continue;
-        const auto name=plain_text(raw_game_text(uint32_t(ask(int32_t(text))),96));
+        const auto at=uint32_t(ask(int32_t(text)));const auto name=plain_text(raw_game_text(at,96));
+        sample+=" "+std::to_string(item)+"="+(name.empty()?"unreadable at "+std::to_string(at):name);
         if(const auto colour=endgame_border(name)){
             icon_outlines.push_back({unsigned(api->memory[record+0x3c])|(unsigned(api->memory[record+0x3d])<<8),colour});
-            sample+=(sample.empty()?" ":", ")+name;
+            sample+=" [border]";
         }
     }
     asking_names=false;
-    sample="Native+ tier borders: "+std::to_string(icon_outlines.size())+sample;
+    sample="Native+ tier borders: "+std::to_string(icon_outlines.size())+"; names"+sample;
     if(sample!=tier_border_sample){tier_border_sample=sample;log(OPENRAC_LOG_INFO,sample);}
 }
 uint32_t icon_outline(unsigned icon){
@@ -2143,7 +2151,7 @@ std::string raw_game_text(uint32_t a,size_t cap){
     std::string out;if(!a)return out;
     a=guest_address(a);
     for(size_t i=0;i<cap;++i){
-        if(!page_range((a+uint32_t(i))&~3u,4))return {};
+        if(!text_range((a+uint32_t(i))&~3u,4))return {};
         const unsigned char c=api->memory[a+i];if(!c)return out;out+=char(c);
     }
     return out;
