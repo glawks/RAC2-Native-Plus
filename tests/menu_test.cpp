@@ -41,6 +41,10 @@ static ItemColors item_colors_cb=nullptr;
 static uint32_t fake_icon_color=0x80F0F0B0u, fake_xp1=0x55F0C070u, fake_xp2=0x55F0C070u;
 static int(*framework_swaps)()=nullptr; // Custom Weapon Framework's hook, inside ours: gives the cell drawn another item
 static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){if(framework_swaps)framework_swaps();put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
+// Item_Colors as the game calls it: a mod loaded after Native+ (NG++, Platinum
+// Weapons) runs its hook round Native+'s and changes the icon's RGB alone.
+static uint32_t later_mod_rgb=0;static int stack_depth=0,colours_asked=0;
+static void all_item_colors(int32_t item,uint32_t a,uint32_t b,uint32_t c){++colours_asked;item_colors_cb(item,a,b,c);if(later_mod_rgb)put(c,(get(c)&0xff000000u)|later_mod_rgb);}
 static uint32_t drawn_shadow=0;
 static std::array<uint32_t,4> drawn_gadget_colors{};
 static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
@@ -1015,8 +1019,7 @@ int main(){
  constexpr uint32_t col_a=0xE00FF000,col_b=col_a+4,col_c=col_a+8;
  item_colors_cb(1,col_a,col_b,col_c);
  assert(get(col_a)==theme_guest_blue(fake_xp1,0xBA98F2u)&&get(col_a)!=fake_xp1);
- assert(get(col_c)==theme_guest_blue(fake_icon_color,0xD9C6FFu)&&get(col_c)!=fake_icon_color);
- assert((get(col_c)&0xff000000u)==(fake_icon_color&0xff000000u));
+ assert(get(col_c)==fake_icon_color); // icons keep the colour the game or another mod gave them
  fake_xp1=0x6049C1FF;fake_xp2=0x60001EFF;fake_icon_color=0x8080C0FF;
  item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_b)==fake_xp2&&get(col_c)==fake_icon_color);
  fake_xp1=fake_xp2=0x55F0C070;fake_icon_color=0x80F0F0B0;
@@ -1061,6 +1064,27 @@ int main(){
  reset_hd_grid();
  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);assert((get(col_c)&0xff000000u)==0&&get(col_a)==fake_xp1&&get(col_b)==fake_xp2);}
  assert(hd_weapon_seen.load()==0xFFFFFFu&&next_image==warm_uploads);
+ // Upscaled icons are drawn in the game's colour under every theme, and in
+ // another mod's, whichever of the two was loaded first.
+ {const int theme_before=weapon_theme_pref;const uint32_t icon_before=fake_icon_color;
+  const auto show=[&]{for(int i=0;i<24;++i){pos_icon(i);all_item_colors(preload_items[i],col_a,col_b,col_c);assert(!(get(col_c)>>24));}};
+  const auto all=[&](uint32_t colour){return std::all_of(hd_weapon_tints.begin(),hd_weapon_tints.begin()+24,[&](uint32_t t){return t==guest_to_overlay(colour);});};
+  for(int theme=0;theme<theme_count;++theme){weapon_theme_pref=theme;
+   for(uint32_t colour:{0x80F0F0B0u,0x8080C0FFu,0x80FFD4C0u}){fake_icon_color=colour;frame_cb(nullptr);show();assert(all(colour));}} // blue, gold, a platinum mod loaded before Native+
+  fake_icon_color=0x80F0F0B0u;later_mod_rgb=0x00FFD4C0u;
+  a.stack_push=[](uint32_t size,uint32_t* saved)->uint32_t{assert(size>=12);++stack_depth;*saved=0xE00FE000u;return 0xE00FD000u;};
+  a.stack_pop=[](uint32_t saved){assert(saved==0xE00FE000u);--stack_depth;};
+  const auto function_before=a.function;const auto* api_before=api;
+  a.function=[](const char* name)->void*{return !std::strcmp(name,"Item_Colors")?reinterpret_cast<void*>(&all_item_colors):nullptr;};
+  static openrac_api with_entry;with_entry=a;api=&with_entry; // asked once per interface
+  show();frame_cb(nullptr);assert(all(0x80FFD4C0u)&&!stack_depth);
+  show();assert(all(0x80FFD4C0u)); // not the game's colour in between
+  later_mod_rgb=0x000000FFu;frame_cb(nullptr);assert(all(0x800000FFu)); // a tier's cycling colour
+  later_mod_rgb=0;fake_icon_color=0x8080C0FFu;frame_cb(nullptr);assert(all(0x8080C0FFu)&&hd_weapon_seen.load()==0xFFFFFFu);
+  const int asked=colours_asked;frame_cb(nullptr);assert(colours_asked==asked+24);
+  a.function=function_before;a.stack_push=nullptr;a.stack_pop=nullptr;api=api_before;
+  weapon_theme_pref=theme_before;fake_icon_color=icon_before;frame_cb(nullptr);
+  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);}}
  for(int i=0;i<24;++i)assert(hd_weapon_images[i]>0&&hd_weapon_items[i]==preload_items[i]&&hd_weapon_ids[i]==runtime_fixture::hud_id(i+1));
  // A different item sharing a name must stay native and must not evict the cache.
  ram[0x00139568+63]=63;put(0x00239BA0+63*0xE0+8,0x3100);put(0x00239BA0+63*0xE0+0x3c,60025);

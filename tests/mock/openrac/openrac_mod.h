@@ -97,7 +97,7 @@ int(*hud_hide)(openrac_mod*,int); int(*overlay_image_create)(openrac_mod*,const 
 const openrac_input*(*input)();
 int(*on_pad)(openrac_mod*,void(*)(void*,int,uint8_t*,int),void*);
 int(*button_label)(openrac_mod*,uint32_t,char*,uint32_t);
-int(*hook)(openrac_mod*,const char*,const char*,void*,void**); uint32_t(*guest_text)(openrac_mod*,const char*);
+int(*hook)(openrac_mod*,const char*,const char*,void*,void**); uint32_t(*guest_text)(openrac_mod*,const char*); uint32_t(*stack_push)(uint32_t,uint32_t*); void(*stack_pop)(uint32_t);
 int(*on_settings)(openrac_mod*,void(*)(void*),void*);
 const char*(*data_dir)(openrac_mod*);
 int(*game_data_dir)(openrac_mod*,const char*,char*,uint32_t);
