@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.2-dev.4";
+constexpr char version[] = "0.3.2-dev.5";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -561,7 +561,7 @@ struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; bool over_rims=false; };
-struct Snapshot { bool title_screen=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+struct Snapshot { bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
 // The words of the disc's language; null for English, where every text is
 // drawn as it is written here. Made on the game's thread (sync_words); a
 // Snapshot takes it along to the drawing.
@@ -2609,10 +2609,14 @@ struct TitleList{uint32_t source=0,cursor=0,copy=0;int count=0;View view=View::l
 TitleList title_list;
 // One of the game's questions ("Are you sure you want to quit your current
 // game?") that Native+ draws: where its answers are, for the mouse.
-struct QuestionAnswer{float x=0,half=0;uint16_t button=0;};
+struct QuestionAnswer{float x=0,half=0,y=0,tall=16;uint16_t button=0;};
 struct Question{bool active=false;uint32_t loads=0;std::vector<QuestionAnswer> answers;};
 Question question;
 constexpr float question_answers_y=256;
+// A long one (Challenge Mode after the last boss) gets a wide window with one
+// answer to a row. The rows stand still; the window grows upwards with its text.
+constexpr float question_left=76,question_right=436,question_bottom=352,question_row=26,question_step=31;
+constexpr float question_row_y(size_t i,size_t count){return question_bottom-27-question_step*float(count-1-i);}
 void restore_options() {
     title_list={};
     if(question.active){question={};std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::question)snapshot={};}
@@ -2878,7 +2882,7 @@ void options_pad(void*,int port,uint8_t* report,int size) {
             mouse_seen=true;mouse_tick=in->tick;mouse_pulse=0;mouse_page_source=0;
             claim_click(in->tick,buttons);
             const float x=pointer_base_x(*in),y=(pal_height(View::question,default_pages(),false)?pal_pointer(in->pointer_y):in->pointer_y)*448.f;
-            for(const auto& a:question.answers)if(std::abs(x-a.x)<a.half&&std::abs(y-question_answers_y)<16.f)mouse_pulse=a.button;
+            for(const auto& a:question.answers)if(std::abs(x-a.x)<a.half&&std::abs(y-a.y)<a.tall)mouse_pulse=a.button;
         }
         output(uint16_t((held&~buttons)|mouse_pulse));
         return;
@@ -5063,7 +5067,7 @@ bool sync_question(const openrac_play_status& st){
     if(!original_text_lookup||!guest_range(modal,0x98)||read_word(modal+0x40)!=9u||read_word(modal+0x58)>1u)return false;
     const auto text=[&](uint32_t pointer,int32_t id){
         const auto at=relocate(pointer),given=guest_range(at,4)?read_word(at):0;
-        return given?raw_game_text(given,512):id?raw_game_text(uint32_t(original_text_lookup(disc_text(id))),512):std::string();
+        return given?raw_game_text(given,1024):id?raw_game_text(uint32_t(original_text_lookup(disc_text(id))),1024):std::string();
     };
     const auto own=relocate(0x001A8A54u);
     const bool quit=guest_range(own,4)&&!read_word(own);
@@ -5083,15 +5087,18 @@ bool sync_question(const openrac_play_status& st){
     question={true,st.loads,{}};
     Snapshot next=menu_snapshot();next.typeface=overlay_typeface;next.visible=next.transparent=true;next.view=View::question;
     if(quit)next.title=say("Quit Game");
+    next.long_question=message.size()>80||std::any_of(choices.begin(),choices.end(),[](const PromptChoice& c){return c.word.size()>12;});
     next.note=std::move(message);
     const float step=choices.size()>2?84.f:124.f;
     for(size_t i=0;i<choices.size();++i){
-        const auto& c=choices[i];const float x=256.f+(float(i)-float(choices.size()-1)*.5f)*step;
-        next.editor_texts.push_back({x,question_answers_y,18.f,step-8.f,c.kind,c.word});
-        question.answers.push_back({x,step*.5f,uint16_t(c.kind==editor_prompt_equip?OPENRAC_PAD_CROSS:c.kind==editor_prompt_circle?OPENRAC_PAD_CIRCLE:OPENRAC_PAD_TRIANGLE)});
+        const auto& c=choices[i];const bool tall=next.long_question;
+        const float x=tall?256.f:256.f+(float(i)-float(choices.size()-1)*.5f)*step,y=tall?question_row_y(i,choices.size()):question_answers_y;
+        const float room=tall?question_right-question_left-36.f:step;
+        next.editor_texts.push_back({x,y,18.f,room-(tall?30.f:8.f),c.kind,c.word});
+        question.answers.push_back({x,room*.5f,y,tall?question_row*.5f:16.f,uint16_t(c.kind==editor_prompt_equip?OPENRAC_PAD_CROSS:c.kind==editor_prompt_circle?OPENRAC_PAD_CIRCLE:OPENRAC_PAD_TRIANGLE)});
     }
     write_half(modal+0x7Cu,3);
-    question_log("Native+ answers="+std::to_string(choices.size())+(quit?" quit":""));
+    question_log("Native+ answers="+std::to_string(choices.size())+(quit?" quit":"")+(next.long_question?" long":""));
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
 // ---- The title screen's menus ----
@@ -6740,6 +6747,21 @@ void draw(void*,const openrac_overlay* o) {
             const bool chosen=i==s.cursor;const float y=top+step*i;
             p.default_row(px(title_left),y,pw(title_width),h,chosen);
             p.equipment_label(256,y+h*.5f,std::min(20.f,h*.6f),s.rows[i].kind==OPENRAC_UI_TEXT?dim:chosen?white:pale,s.rows[i].label,pw(title_width-34));
+        }
+        return;
+    }
+    if(s.view==View::question&&s.long_question&&!s.editor_texts.empty()){
+        const float l=px(question_left),r=px(question_right),room=r-l-pw(44),half=question_row*.5f;
+        const float low=s.editor_texts.front().y-half-13,most=160.f-question_step*float(std::max<size_t>(s.editor_texts.size(),2)-2);
+        float size=18.f;auto lines=p.wrap_game_text(s.note,size,room);
+        while(lines.size()*size*1.2f>most&&size>10.f){size-=.5f;lines=p.wrap_game_text(s.note,size,room);}
+        const float pitch=size*1.2f,top=low-pitch*float(lines.size()),t=top-17;
+        if(!s.title.empty())p.default_banner(px(151.4f),t-49,px(360.6f),t-4,s.title);
+        p.default_panel(l,t,r-l,question_bottom-t);
+        for(size_t i=0;i<lines.size();++i)p.equipment_center(256,top+(float(i)+.5f)*pitch,size,white,lines[i]);
+        for(const auto& a:s.editor_texts){
+            p.default_row(px(question_left+18),a.y-half,pw(question_right-question_left-36),question_row,false);
+            p.gadget_prompt(px(a.x),a.y,pw(a.maxw),white,a.kind==editor_prompt_exit,a.text,a.kind==editor_prompt_circle);
         }
         return;
     }

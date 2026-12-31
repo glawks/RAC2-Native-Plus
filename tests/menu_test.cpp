@@ -2271,6 +2271,20 @@ int main(){
          // Another text of the game has no title; an odd one stays the game's.
          put(0x001A8A54,str+0x80*13);frame_cb(nullptr);assert(snapshot.title.empty()&&snapshot.note=="Just words");
          put(0x001A8A4C,str+0x80*13);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);put(0x001A8A4C,0);
+         // Challenge Mode's question: a wide window, one answer to a row (0.3.2-dev.5).
+         {
+             constexpr uint32_t body_at=0x00702000,first_at=0x00702400,second_at=0x00702480;
+             std::strcpy(reinterpret_cast<char*>(ram+body_at),"Congratulations! You have the choice to go back in time before you defeated Qwark or play a new game in Challenge mode. Challenge mode is a good way to earn tons of bolts by playing a tougher version of the game. You get to keep all your weapons and you can upgrade them further by purchasing Mega upgrades at the vendor. Check out the Specials Menu for new features!");
+             std::strcpy(reinterpret_cast<char*>(ram+first_at),"\x11 Challenge Mode");std::strcpy(reinterpret_cast<char*>(ram+second_at),"\x10 Timewarp to before you defeated Qwark.");
+             put(0x001A8A54,body_at);put(0x001A8A4C,first_at);put(0x001A8A50,second_at);frame_cb(nullptr);
+             assert(question.active&&snapshot.long_question&&snapshot.title.empty()&&question.answers.size()==2);
+             assert(question.answers[0].x==question.answers[1].x&&question.answers[1].y-question.answers[0].y>=question.answers[0].tall+question.answers[1].tall);
+             assert(question.answers[0].button==OPENRAC_PAD_CIRCLE&&question.answers[1].button==OPENRAC_PAD_CROSS);
+             const float kept_aspect=o.aspect;for(const float shape:{4.f/3.f,16.f/9.f,21.f/9.f}){o.aspect=shape;overlay_callback(nullptr,&o);}
+             o.aspect=kept_aspect;overlay_callback(nullptr,&o);
+             for(const auto& answer:std::vector<QuestionAnswer>(question.answers)){point(answer.x,answer.y);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==answer.button);still();press(0);}
+             click_guard={};put(0x001A8A54,0);put(0x001A8A4C,0);put(0x001A8A50,0);frame_cb(nullptr);assert(question.active&&!snapshot.long_question);
+         }
          put(modal+0x40,10);frame_cb(nullptr);assert(!question.active);put(modal+0x40,9);frame_cb(nullptr);assert(question.active);
          put(game_addr,3);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);
          std::memcpy(ram+modal,modal_before.data(),modal_before.size());std::memcpy(ram+0x001A8A4C,own_before.data(),own_before.size());
