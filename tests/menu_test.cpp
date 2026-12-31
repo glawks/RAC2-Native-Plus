@@ -41,12 +41,19 @@ static ItemColors item_colors_cb=nullptr;
 static uint32_t fake_icon_color=0x80F0F0B0u, fake_xp1=0x55F0C070u, fake_xp2=0x55F0C070u;
 static int(*framework_swaps)()=nullptr; // Custom Weapon Framework's hook, inside ours: gives the cell drawn another item
 static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){if(framework_swaps)framework_swaps();put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
+// Item_Colors as the game calls it: a mod loaded after Native+ (NG++, Platinum
+// Weapons) runs its hook round Native+'s and changes the icon's RGB alone.
+static uint32_t later_mod_rgb=0;static int stack_depth=0,colours_asked=0;
+static void all_item_colors(int32_t item,uint32_t a,uint32_t b,uint32_t c){++colours_asked;item_colors_cb(item,a,b,c);if(later_mod_rgb)put(c,(get(c)&0xff000000u)|later_mod_rgb);}
 static uint32_t drawn_shadow=0;
 static std::array<uint32_t,4> drawn_gadget_colors{};
-static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
+static constexpr uint32_t fake_blank=0xE0100040, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
 static int32_t(*extra_lookup)(int32_t)=nullptr;static bool extra_lookup2=false;
 static int32_t fake_lookup(int32_t text_id){if(extra_lookup){if(extra_lookup2&&text_id==0x31FE){std::memcpy(ram+0x00630800,"Specials Menu",14);return 0x00630800;}if(const auto r=extra_lookup(text_id))return r;}if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;case 0x3200:return 0x00611000;default:return 0;}}
 
+// Every mod's hook, as api->function gives it: a mod loaded after Native+ renames one text.
+static int32_t later_mod_text=0;
+static int32_t all_texts(int32_t id){const auto text=lookup_cb(id);return later_mod_text&&id==later_mod_text?0xE0110F80:text;}
 static std::string title_now;
 static std::vector<std::string> labels, footer_now;
 static openrac_ui_fn callback;
@@ -66,7 +73,7 @@ static int fake_service_find(openrac_mod*,const char* name,uint32_t version,open
  out->table=&table;out->version=1;return OPENRAC_OK;}
 // OpenRAC's menu rows and mod settings, as its pull request 1533 offers them.
 static uint32_t rows_owner=0;static int take_calls=0,take_result=0,port_first=0,port_total=0;
-struct FakeRow{std::string label,value;uint32_t flags;};
+struct FakeRow{std::string label,value;uint32_t flags;int kind=1;};
 static std::vector<FakeRow> port_rows_now;static bool port_menu_shown=true;
 struct FakeSetting{std::string key,name,value;uint32_t type,flags;double min,max,step;std::string fallback;std::vector<std::string> choices;};
 static std::vector<FakeSetting> fake_settings;static std::vector<std::string> settings_set;static bool settings_refuse=false;
@@ -76,7 +83,7 @@ static void add_port_menus(openrac_api& a){
  a.menu_view=[](openrac_mod*,int menu,openrac_menu_view* v){assert(v->size==sizeof *v);if(!port_menu_shown||uint32_t(menu)!=rows_owner)return -1;v->rows=int(port_rows_now.size());v->first=port_first;v->total=port_total;v->title=v->question="";return 0;};
  a.menu_row=[](openrac_mod*,int menu,int i,openrac_menu_row* r){assert(r->size==sizeof *r&&uint32_t(menu)==rows_owner);if(i<0||size_t(i)>=port_rows_now.size())return -1;
   const auto& f=port_rows_now[size_t(i)];const float across=std::min(1.f,(4.f/3.f)/aspect);
-  r->kind=1;r->flags=f.flags;r->item=i;r->label=f.label.c_str();r->value=f.value.c_str();r->x=256.f-170.f*across;r->width=340.f*across;r->y=116.3f+24.f*i;r->height=17.2f;return 0;};
+  r->kind=f.kind;r->flags=f.flags;r->item=i;r->label=f.label.c_str();r->value=f.value.c_str();r->x=256.f-170.f*across;r->width=340.f*across;r->y=116.3f+24.f*i;r->height=17.2f;return 0;};
  a.mod_setting=[](int,int n,openrac_mod_setting* s){if(n<0||size_t(n)>=fake_settings.size())return -1;const auto& f=fake_settings[size_t(n)];s->key=f.key.c_str();s->name=f.name.c_str();s->value=s->shown=f.value.c_str();s->is_default=f.value==f.fallback;return 0;};
  a.mod_setting_info=[](openrac_mod*,int,int n,openrac_mod_setting_info* i){assert(i->size==sizeof *i);const auto& f=fake_settings.at(size_t(n));i->type=f.type;i->flags=f.flags;i->choices=uint32_t(f.choices.size());i->minimum=f.min;i->maximum=f.max;i->step=f.step;i->fallback=f.fallback.c_str();i->description=i->section="";return 0;};
  a.mod_setting_choice=[](openrac_mod*,int,int n,int c,const char** v,const char** name){const auto& f=fake_settings.at(size_t(n));if(size_t(c)>=f.choices.size())return -1;*v=*name=f.choices[size_t(c)].c_str();return 0;};
@@ -84,6 +91,30 @@ static void add_port_menus(openrac_api& a){
 }
 static void remove_port_menus(openrac_api& a){a.size=0;}
 static bool refuse_title=false; // an OpenRAC without the title screen's phase
+// A page opening as the game does it: the page before left (nothing current),
+// the new one current but not entered, then entered and drawn, each before an
+// on_frame. Its widgets must be hidden for that first draw, Native+'s picture
+// ready in the on_frame after it, and memory as it was on an open page.
+static int pages_opened=0;
+static void opens_hidden(View view){
+ constexpr size_t size=0x02000000;const auto page=get(state_addr+0x14),mode=get(game_addr);
+ assert(snapshot.visible&&snapshot.view==view);
+ std::vector<uint8_t> open(ram,ram+size);
+ put(state_addr+0x18,page);put(state_addr+0x14,0);put(state_addr+4,0);frame_cb(nullptr);assert(!snapshot.visible&&!first_draw.source);
+ put(state_addr+0x18,0);put(state_addr+0x14,page);frame_cb(nullptr);
+ unsigned shown=0,widgets=0;
+ const auto count=[&]{shown=widgets=0;for(unsigned i=0;i<14;++i){const auto w=get(page+0xEC+4*i);if(!w||!get(w+4))continue;++widgets;if(!(get(w+0x10)&4u)&&!level_function(get(w),level_now,"func_002D8338"))++shown;}};
+ count();assert(widgets&&!shown&&first_draw.source==page);
+ put(state_addr+4,1);frame_cb(nullptr);assert(snapshot.visible&&snapshot.view==view&&!first_draw.source);
+ frame_cb(nullptr);put(state_addr+4,[&]{uint32_t v;std::memcpy(&v,&open[state_addr+4],4);return v;}());
+ for(size_t i=0;i<size;i+=4)if(std::memcmp(ram+i,&open[i],4)){std::fprintf(stderr,"view %d left %08zx: %08x, was %08x\n",int(view),i,get(uint32_t(i)),*reinterpret_cast<uint32_t*>(&open[i]));assert(false);}
+ // Behind a message it is hidden too, and stays Native+'s when it comes back.
+ put(game_addr,4);frame_cb(nullptr);count();assert(!shown);put(game_addr,mode);frame_cb(nullptr);assert(snapshot.view==view);
+ // A page that stayed native is left alone the next time.
+ page_looks.themed[page]=false;put(state_addr+4,0);frame_cb(nullptr);assert(!first_draw.source);put(state_addr+4,1);frame_cb(nullptr);assert(page_looks.themed[page]);
+ frame_cb(nullptr);std::memcpy(ram+state_addr,&open[state_addr],0x1c);frame_cb(nullptr);
+ ++pages_opened;
+}
 int main(){
  // The Proto link starts under its row and ends where the next row starts.
  {const auto plain=[](uint32_t c){return c;};
@@ -159,7 +190,7 @@ int main(){
  // Reproduce the live log: OpenRAC stores the cloned page in port static memory.
  constexpr uint32_t static_page=0xE02E3FF0u;
  assert(page_range(static_page,0x130)&&!guest_range(static_page,0x130));
- assert(!page_range(0xE01FFFFCu,4)&&!page_range(0xE05FFFFCu,8)&&!page_range(0xE0600000u,4));
+ assert(!page_range(0xE01FFFFCu,4)&&text_range(0xE01FFFFCu,4)&&text_range(0xE0100000u,4)&&!text_range(0xE00FFFFCu,4)&&!page_range(0xE05FFFFCu,8)&&!page_range(0xE0600000u,4));
  put(static_page+0xec,widget_a);put(static_page+0xf0,widget_b);
  put(state_addr+0x14,static_page);transparency_pref=true;
  fire(OPENRAC_UI_SHOW);assert(native_hidden&&get(widget_a+0x10)==5&&get(widget_b+0x10)==6);
@@ -350,7 +381,7 @@ int main(){
  const uint32_t initial_ids[]={0x2d93,0x2d94,0x2d95,0x2d61,0x2d97,0x2d98,0x7f02,0x7e82,0x7e83,0x2d99,0x2d9b};
  for(unsigned i=0;i<11;++i){put(opt_table+20*i+4,initial_ids[i]);put(opt_table+20*i+8,i==1?4:i==2?5:i==10?12:3);}
  put(opt_table+20*5+4,0x2d98);put(opt_table+20*5+8,3);put(opt_table+20*6+4,0x7f02);put(opt_table+20*6+8,3);put(opt_table+20*7+4,0x7e82);put(opt_table+20*8+4,0x7e83);
- frame_cb(nullptr);assert(options_active&&snapshot.view==View::options&&snapshot.rows.size()==11&&snapshot.cursor==8&&snapshot.rows[8].label=="Mods");
+ frame_cb(nullptr);assert(options_active&&snapshot.view==View::options&&snapshot.rows.size()==11&&snapshot.cursor==8&&snapshot.rows[8].label=="Mods");opens_hidden(View::options);
  assert(get(widget_a+0x10)==5&&get(widget_b+0x10)==6);
  drawn_text.clear();for(float ar:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=ar;o.aspect=ar;overlay_callback(nullptr,&o);}aspect=16.f/9.f;o.aspect=aspect;
  assert(std::find(drawn_text.begin(),drawn_text.end(),"Quit Game")!=drawn_text.end());
@@ -573,7 +604,7 @@ int main(){
  // Camera: only exact argument of the validated table, with known callback pair.
  put(opt_table+20*5+12,cam_page);put(cam_page+0xec,cam_widget);put(cam_widget,0x0033c590);put(cam_widget+4,0x0033c738);put(cam_widget+0x10,1);
  put(gui+0x3D060u+0x2A8u,1);put(0x001A7BA4u,1);put(0x001A7BA8u,0);put(0x001A7BACu,2);
- put(state_addr+0x14,cam_page);frame_cb(nullptr);assert(camera_active&&!options_active&&snapshot.view==View::camera&&snapshot.cursor==1&&get(cam_widget+0x10)==5);
+ put(state_addr+0x14,cam_page);frame_cb(nullptr);assert(camera_active&&!options_active&&snapshot.view==View::camera&&snapshot.cursor==1&&get(cam_widget+0x10)==5);opens_hidden(View::camera);
  assert(snapshot.rows[0].value=="Inverted"&&snapshot.rows[1].value=="Normal"&&snapshot.rows[2].value=="3 / 3");
  drawn_text.clear();overlay_callback(nullptr,&o);assert(std::any_of(drawn_text.begin(),drawn_text.end(),[](const std::string& t){return t.rfind("Change camera rotation speed: ",0)==0;}));
  put(0x001A7BACu,1);frame_cb(nullptr);assert(snapshot.rows[2].value=="2 / 3");
@@ -778,7 +809,7 @@ int main(){
  put(root19+0xec,rw);put(rw,0x344578);put(rw+4,0x3446b0);put(rw+0x10,1);
  put(root_list+0x43c,5);put(root_list+0x440,1);put(root_list+0x444,7);put(root_list+0x448,1);put(root_list+0x44c,1);
  for(unsigned j=0;j<7;++j)put(root_list+0x418+j*4,1);
- put(state_addr+0x14,root19);frame_cb(nullptr);assert(root_active&&snapshot.view==View::pause_root&&snapshot.cursor==5&&snapshot.rows.size()==7&&snapshot.rows[5].label=="Options"&&get(rw+0x10)==5);
+ put(state_addr+0x14,root19);frame_cb(nullptr);assert(root_active&&snapshot.view==View::pause_root&&snapshot.cursor==5&&snapshot.rows.size()==7&&snapshot.rows[5].label=="Options"&&get(rw+0x10)==5);opens_hidden(View::pause_root);
  drawn_text.clear();overlay_callback(nullptr,&o);assert(std::find(drawn_text.begin(),drawn_text.end(),"Paused")!=drawn_text.end()&&std::find(drawn_text.begin(),drawn_text.end(),"Quick Select")!=drawn_text.end());
  assert(press(OPENRAC_PAD_DOWN)==OPENRAC_PAD_DOWN&&press(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS); // untouched native inputs
  theme_pref="beta";settings_cb(nullptr);frame_cb(nullptr);assert(snapshot.proto&&snapshot.cursor==5);
@@ -881,8 +912,17 @@ int main(){
  constexpr uint32_t wl[]={0x210,0x258,0x2a0},strings[]={title_string,wo+0x4a0,wo+0x4b8};
  for(unsigned i=0;i<3;++i){auto pos=0x00511000u+i*16;put(wo+wl[i],pos);put(pos,float_bits(200.f));put(pos+4,float_bits(50.f));put(wo+wl[i]+0x40,strings[i]);put(wo+wl[i]+0x44,1);}
  pause_theme=PauseTheme::original; native_font_test=true; // Native pause presentation with enhanced equipment.
- put(state_addr+0x14,wp);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.view==View::weapons&&snapshot.title=="Weapons"&&snapshot.hint=="Ammo: 185/200"&&snapshot.version=="Lancer");
- assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0);
+ put(state_addr+0x14,wp);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.view==View::weapons&&snapshot.title=="Weapons"&&snapshot.hint=="Ammo: 185/200"&&snapshot.version=="Lancer");opens_hidden(View::weapons);
+ assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0); // no visibility float: the text pointers
+ // With one, as in the game, the pointers stay for Endgame and the float comes back on leaving.
+ {for(unsigned i=0;i<3;++i){const auto gate=0x00511100u+i*16;put(wo+wl[i]+0x10,gate);put(gate,float_bits(1.f));}
+  const auto hidden=[&]{for(unsigned i=0;i<3;++i)if(get(0x00511100u+i*16)||get(wo+wl[i]+0x40)!=strings[i])return false;return true;};
+  const auto shown=[&]{for(unsigned i=0;i<3;++i)if(get(0x00511100u+i*16)!=float_bits(1.f)||get(wo+wl[i]+0x40)!=strings[i])return false;return true;};
+  for(unsigned i=0;i<3;++i)put(wo+wl[i]+0x40,strings[i]);
+  for(int visit=0;visit<3;++visit){frame_cb(nullptr);frame_cb(nullptr);assert(hidden()&&snapshot.version=="Lancer"&&snapshot.hint=="Ammo: 185/200");
+   put(state_addr+0x18,wr);frame_cb(nullptr);assert(!weapons.source&&shown());put(state_addr+0x18,0);}
+  put(wo+wl[2]+0x24,1);frame_cb(nullptr);assert(get(0x00511120u)==float_bits(1.f)&&!get(wo+wl[2]+0x40)); // shared float: as before
+  put(state_addr+0x18,wr);frame_cb(nullptr);assert(shown());put(state_addr+0x18,0);put(wo+wl[2]+0x24,0);frame_cb(nullptr);assert(hidden());}
  // Weapons: use the same D-pad route for both left-stick axes. Preserve
  // unrelated buttons, right stick, duplicate polls and native D-pad input.
  auto weapon_report=[&](uint8_t x,uint8_t y,uint16_t held=0,bool neutralized=true){
@@ -918,6 +958,11 @@ int main(){
  frame_cb(nullptr); // text capture must survive a tick between native and overlay drawing
  drawn_rects=0;drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_rects==0);assert(std::find(drawn_text.begin(),drawn_text.end(),"Lancer")!=drawn_text.end());
  assert(std::find(drawn_text.begin(),drawn_text.end(),"[Bksp] Exit")!=drawn_text.end()&&weapon_exit_replaced);
+ // The name stays centred while it fits, then moves, then shrinks; never under Exit or the slanted edge.
+ {const Paint p{&o};const auto at=[&](const char* text){drawn_text.clear();capture_ink=false;p.weapon_name(296,395.f,184,366,0xffffffff,text);assert(drawn_text.back()==text);return p.width(text,20.f);};
+  check_prompt_bounds=true;prompt_left=184;prompt_right=366;
+  for(const char* text:{"Lancer","Plasma Coil","Platinum Hyper Heavy Lancer","Platinum Experimental Heavy Bouncer","Platinum Experimental Ultra Mega Rocket Launcher"})at(text);
+  check_prompt_bounds=false;}
  assert(std::string(reinterpret_cast<char*>(ram+fake_exit))=="\x12 Exit");
  // Opt-in shell: four independent native sprite resources, original cell/cursor/preview untouched.
  constexpr uint32_t sprite_data=0x00518000;
@@ -991,8 +1036,7 @@ int main(){
  constexpr uint32_t col_a=0xE00FF000,col_b=col_a+4,col_c=col_a+8;
  item_colors_cb(1,col_a,col_b,col_c);
  assert(get(col_a)==theme_guest_blue(fake_xp1,0xBA98F2u)&&get(col_a)!=fake_xp1);
- assert(get(col_c)==theme_guest_blue(fake_icon_color,0xD9C6FFu)&&get(col_c)!=fake_icon_color);
- assert((get(col_c)&0xff000000u)==(fake_icon_color&0xff000000u));
+ assert(get(col_c)==fake_icon_color); // icons keep the colour the game or another mod gave them
  fake_xp1=0x6049C1FF;fake_xp2=0x60001EFF;fake_icon_color=0x8080C0FF;
  item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_b)==fake_xp2&&get(col_c)==fake_icon_color);
  fake_xp1=fake_xp2=0x55F0C070;fake_icon_color=0x80F0F0B0;
@@ -1037,6 +1081,43 @@ int main(){
  reset_hd_grid();
  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);assert((get(col_c)&0xff000000u)==0&&get(col_a)==fake_xp1&&get(col_b)==fake_xp2);}
  assert(hd_weapon_seen.load()==0xFFFFFFu&&next_image==warm_uploads);
+ // Upscaled icons are drawn in the game's colour under every theme, and in
+ // another mod's, whichever of the two was loaded first.
+ {const int theme_before=weapon_theme_pref;const uint32_t icon_before=fake_icon_color;
+  const auto show=[&]{for(int i=0;i<24;++i){pos_icon(i);all_item_colors(preload_items[i],col_a,col_b,col_c);assert(!(get(col_c)>>24));}};
+  const auto all=[&](uint32_t colour){return std::all_of(hd_weapon_tints.begin(),hd_weapon_tints.begin()+24,[&](uint32_t t){return t==guest_to_overlay(colour);});};
+  for(int theme=0;theme<theme_count;++theme){weapon_theme_pref=theme;
+   for(uint32_t colour:{0x80F0F0B0u,0x8080C0FFu,0x80FFD4C0u}){fake_icon_color=colour;frame_cb(nullptr);show();assert(all(colour));}} // blue, gold, a platinum mod loaded before Native+
+  fake_icon_color=0x80F0F0B0u;later_mod_rgb=0x00FFD4C0u;
+  a.stack_push=[](uint32_t size,uint32_t* saved)->uint32_t{assert(size>=12);++stack_depth;*saved=0xE00FE000u;return 0xE00FD000u;};
+  a.stack_pop=[](uint32_t saved){assert(saved==0xE00FE000u);--stack_depth;};
+  const auto function_before=a.function;const auto* api_before=api;
+  a.function=[](const char* name)->void*{return !std::strcmp(name,"Item_Colors")?reinterpret_cast<void*>(&all_item_colors):!std::strcmp(name,"Text_ById")?reinterpret_cast<void*>(&all_texts):nullptr;};
+  static openrac_api with_entry;with_entry=a;api=&with_entry; // asked once per interface
+  show();frame_cb(nullptr);assert(all(0x80FFD4C0u)&&!stack_depth);
+  show();assert(all(0x80FFD4C0u)); // not the game's colour in between
+  later_mod_rgb=0x000000FFu;frame_cb(nullptr);assert(all(0x800000FFu)); // a tier's cycling colour
+  // Slim's Endgame: a border in the tier's colour, known by the weapon's name.
+  // It would draw one itself while the page's icon widget holds an icon.
+  {const uint32_t pair=0x00516500;put(wo+0x3AC,pair);put(pair,float_bits(60025.f));static bool drew;drew=false;
+   framework_swaps=[]()->int{drew|=get(0x00516500)!=0;return 0;};
+   const auto kept=std::string(reinterpret_cast<char*>(ram+0x00610000));
+   // As in a level: Native+'s own original has the game's name, and only the entry has Endgame's.
+   const auto at_before=a.function_at;static decltype(a.function_at) others;others=at_before;with_entry.function_at=[](uint32_t addr)->void*{assert(addr!=0x00288FB8u);return others(addr);};
+   const auto name=[&](const char* text){std::strcpy(reinterpret_cast<char*>(ram+0xE0110F80),text);later_mod_text=0x3100;frame_cb(nullptr);assert(reinterpret_cast<char*>(ram+0x00610000)==kept);return hd_weapon_outlines[0];};
+   const auto quads=[&]{const int before=image_calls;overlay_callback(nullptr,&o);return image_calls-before;};
+   assert(!name("Platinum Hyper Heavy Lancer")&&!drew);const int plain=quads(); // without Endgame a name is only a name
+   endgame_loaded=true;
+   assert(name("Platinum Hyper Heavy Lancer")==0xFF9600FFu&&name("Gold Seraph Heavy Lancer")==0xC9768BFFu&&name("Quantum Zodiac")==0x6E038FFFu&&name("Platinum Experimental Heavy Lancer")==0x094122FFu);
+   assert(quads()==plain+12&&!hd_weapon_outlines[1]&&get(pair)==float_bits(60025.f));
+   show();assert(!drew); // nor in the game's own drawing, under Native+'s icon
+   assert(!name("Carbonox II Heavy Lancer")&&!name("Platinum Ultra Heavy Lancer")&&quads()==plain&&!drew);
+   assert(name("Platinum Hyper Heavy Lancer"));endgame_loaded=false;assert(!name(kept.c_str()));later_mod_text=0;with_entry.function_at=at_before;framework_swaps=nullptr;put(wo+0x3AC,0);frame_cb(nullptr);}
+  later_mod_rgb=0;fake_icon_color=0x8080C0FFu;frame_cb(nullptr);assert(all(0x8080C0FFu)&&hd_weapon_seen.load()==0xFFFFFFu);
+  const int asked=colours_asked;frame_cb(nullptr);assert(colours_asked==asked+24);
+  a.function=function_before;a.stack_push=nullptr;a.stack_pop=nullptr;api=api_before;
+  weapon_theme_pref=theme_before;fake_icon_color=icon_before;frame_cb(nullptr);
+  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);}}
  for(int i=0;i<24;++i)assert(hd_weapon_images[i]>0&&hd_weapon_items[i]==preload_items[i]&&hd_weapon_ids[i]==runtime_fixture::hud_id(i+1));
  // A different item sharing a name must stay native and must not evict the cache.
  ram[0x00139568+63]=63;put(0x00239BA0+63*0xE0+8,0x3100);put(0x00239BA0+63*0xE0+0x3c,60025);
@@ -1190,7 +1271,7 @@ int main(){
  input_state.pointer_inside=1;input_state.pointer_x=.097f+2*.105f;input_state.pointer_y=.18f+3*.113f;input_state.mouse_dy=1;++input_state.tick;press(0);assert(get(wo+0x4fc)==2&&get(wo+0x500)==3);
  input_state.mouse_dy=0;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);
  input_state.pointer_x=.99f;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(wo+0x4fc)==2);input_state.mouse_pressed=0;
- put(state_addr+0x18,wr);assert(lookup_cb(0x2d4f)==int32_t(fake_exit));frame_cb(nullptr);assert(!weapons.source&&!snapshot.visible);for(unsigned i=0;i<3;++i)assert(get(wo+wl[i]+0x40)==strings[i]);
+ put(state_addr+0x18,wr);assert(lookup_cb(0x2d4f)==int32_t(fake_exit));frame_cb(nullptr);assert(!weapons.source&&!snapshot.visible);for(unsigned i=0;i<3;++i)assert(get(wo+wl[i]+0x40)==strings[i]&&get(0x00511100u+i*16)==float_bits(1.f));
  put(state_addr+0x18,0);put(state_addr+0x14,wp);put(wo+0x500,6);frame_cb(nullptr);assert(!weapons.source&&get(wo+0x250)==title_string);
  put(wo+0x500,2);put(wp+0xe0,0);frame_cb(nullptr);assert(!weapons.source);put(wp+0xe0,wr);
  frame_cb(nullptr);assert(weapons.source==wp);std::memcpy(ram+wo+0x4b8,"",1);frame_cb(nullptr);assert(snapshot.version.empty());
@@ -1220,7 +1301,7 @@ int main(){
  constexpr uint32_t fill_offsets[]={0,0x4c,0x98,0xe4},fill_values[]={0x60442D00u,0x60241700u,0x55F0C070u,0x55F0C070u};
  for(unsigned i=0;i<4;++i){put(go+fill_offsets[i]+0xc,chrome+0x200+4*i);put(chrome+0x200+4*i,fill_values[i]);}
  for(unsigned i=0;i<4;++i){put(go+fill_offsets[i],chrome+0x240+8*i);put(chrome+0x240+8*i,float_bits(256.f));put(chrome+0x244+8*i,float_bits(208.f));put(go+fill_offsets[i]+0x40,chrome+0x280+4*i);}
- put(state_addr+0x14,gp);frame_cb(nullptr);assert(gadgets.source==gp&&snapshot.view==View::gadgets&&snapshot.title=="Gadgets"&&snapshot.rows.size()==3);
+ put(state_addr+0x14,gp);frame_cb(nullptr);assert(gadgets.source==gp&&snapshot.view==View::gadgets&&snapshot.title=="Gadgets"&&snapshot.rows.size()==3);opens_hidden(View::gadgets);
  {
      // The game's light rims are hidden, its fills are not; leaving puts the
      // rims back, and without Native+'s own frame they stay.
@@ -1450,7 +1531,7 @@ int main(){
      put(0x001AA450u+1*4,1);
      std::vector<uint8_t> original(ram+ho,ram+ho+help_items_size);
      put(state_addr+0x14,hp);frame_cb(nullptr);
-     assert(editor_source==hp&&snapshot.view==View::help_items&&snapshot.visible);
+     assert(editor_source==hp&&snapshot.view==View::help_items&&snapshot.visible);opens_hidden(View::help_items);
      assert(get(ho+0x1b0+0x40)==0&&get(ho+0x240+0x40)==0&&get(ht+0x18)==float_bits(0.f));
      assert(get(hl+0x10)==(1u|4u));
      assert(snapshot.paragraph.on&&snapshot.paragraph.text==para&&snapshot.description.on&&snapshot.description.id==0x3200);
@@ -1535,7 +1616,7 @@ int main(){
      for(uint32_t i=0;i<3;++i){put(bar+0x0C+0x4C*i+0x0C,cells+4*i);put(cells+4*i,inks[i]);}
      std::vector<uint8_t> frame_before(ram+fo,ram+fo+0x2B0);
      put(state_addr+0x14,lp);frame_cb(nullptr);
-     assert(editor_source==lp&&snapshot.view==View::help_log&&snapshot.visible);
+     assert(editor_source==lp&&snapshot.view==View::help_log&&snapshot.visible);opens_hidden(View::help_log);
      assert(get(fo+0x1a0+0x40)==0&&get(fo+0x1e8+0x40)==0&&get(ll+0x10)==(1u|4u)&&get(li+0x10)==1u);
      assert(get(bar+0x188)==((0xC9u<<16)|0xC8u)&&(get(bar+0x18C)&0xFFFFu)==0&&get(cells+8)==inks[2]&&get(cells)!=inks[0]);
      assert(snapshot.description.on&&snapshot.description.text=="You can view your missions.");
@@ -1578,7 +1659,7 @@ int main(){
      std::strcpy(reinterpret_cast<char*>(ram+0x00630900),"Moves");
      extra_lookup=[](int32_t id)->int32_t{return id==0x2D62?0x00630900:0;};
      put(state_addr+0x14,mp);frame_cb(nullptr);
-     assert(editor_source==mp&&snapshot.view==View::help_moves);
+     assert(editor_source==mp&&snapshot.view==View::help_moves);opens_hidden(View::help_moves);
      assert(get(fo+0x1a0+0x40)==ft+0x100); // the Help Log frame is not touched
      assert(lookup_cb(0x2D62)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x3111)==int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Moves";}));}
@@ -1611,7 +1692,7 @@ int main(){
      for(uint32_t i=0;i<4;++i){put(rt+0x1C+8*i,ids[i]);put(rt+0x1C+8*i+4,rs+0x40*i);put(rs+0x40*i+12,float_bits(1.f));}
      put(state_addr+0x18,0);put(state_addr+0x14,cp);frame_cb(nullptr);
      assert(get(rs+0x40+12)==float_bits(0.f)&&get(rs+12)==float_bits(1.f)&&get(rs+0x80+12)==float_bits(1.f));
-     assert(editor_source==cp&&snapshot.view==View::help_controller&&!snapshot.help_list.on);
+     assert(editor_source==cp&&snapshot.view==View::help_controller&&!snapshot.help_list.on);opens_hidden(View::help_controller);
      assert(lookup_cb(0x2D61)==int32_t(fake_blank)&&lookup_cb(0x2d4f)==int32_t(fake_blank)&&lookup_cb(0x2D62)!=int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Controller";}));}
      assert(get(cw+0x10)==1u&&get(cv+0x10)==9u);
@@ -1624,7 +1705,7 @@ int main(){
      put(0x001AA450u+1*4,1);
      put(state_addr+0x14,sp);frame_cb(nullptr);
      assert(get(rs+0x40+12)==float_bits(1.f)&&get(rs+0x80+12)==float_bits(0.f)&&get(rs+0xC0+12)==float_bits(0.f));
-     assert(editor_source==sp&&snapshot.view==View::help_ship&&snapshot.description.on&&get(sl+0x10)==(1u|4u));
+     assert(editor_source==sp&&snapshot.view==View::help_ship&&snapshot.description.on&&get(sl+0x10)==(1u|4u));opens_hidden(View::help_ship);
      assert(lookup_cb(0x3213)==int32_t(fake_blank)&&lookup_cb(0x3212)==int32_t(fake_blank)&&lookup_cb(0x2D55)==int32_t(fake_blank)&&lookup_cb(0x2D61)!=int32_t(fake_blank));
      {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Ship Help";}));
       assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.text=="Rotate";}));}
@@ -1660,7 +1741,7 @@ int main(){
          for(uint32_t i=0;i<14;++i)std::strcpy(reinterpret_cast<char*>(ram+0x00631000+0x40*i),words[i].second);
          extra_lookup=[](int32_t id)->int32_t{for(uint32_t i=0;i<14;++i)if(words[i].first==id)return int32_t(0x00631000+0x40*i);return 0;};
          put(state_addr+0x14,pp);frame_cb(nullptr);
-         assert(editor_source==pp&&snapshot.view==View::help_monsterpedia&&snapshot.description.on&&get(pl+0x10)==(1u|4u)&&get(pv+0x10)==9u);
+         assert(editor_source==pp&&snapshot.view==View::help_monsterpedia&&snapshot.description.on&&get(pl+0x10)==(1u|4u)&&get(pv+0x10)==9u);opens_hidden(View::help_monsterpedia);
          assert(get(rs+0x100+12)==float_bits(0.f)&&get(rs+0x140+12)==float_bits(0.f)&&get(rs+0x40+12)==float_bits(1.f));
          assert(ram[0x001AB9C0]==0&&ram[0x001AB9C8]==0&&ram[0x001AB9D8]==0&&ram[0x001AB9C1]=='s');
          for(const int32_t id:{0x31C6,0x31F3,0x2F61,0x2F42,0x3300,0x3301,0x3302})assert(lookup_cb(id)==int32_t(fake_blank));
@@ -1708,7 +1789,7 @@ int main(){
          ram[0x001A7A60+5]=1;ram[0x001A7A60+6]=1;ram[0x001A7A40]=1;put(0x001AB9EC,0);
          put(xp+0xec,xw);put(xw,at("func_002CF5B0"));put(xw+4,at("func_002CF7F0"));put(xw+0x10,1);
          put(state_addr+0x18,0);put(state_addr+0x14,xp);frame_cb(nullptr);
-         assert(editor_source==xp&&snapshot.view==View::special_cheats);
+         assert(editor_source==xp&&snapshot.view==View::special_cheats);opens_hidden(View::special_cheats);
          assert(get(rs+12)==float_bits(0.f)&&get(rs+0x40+12)==float_bits(0.f)&&get(rs+0x200+12)==float_bits(0.f));
          assert(has("Cheats")&&has("Big Head",1)&&has("on",1)&&has("????",2)&&has("25 Skill Points",2)&&has("Beat the game",2)&&!has("Mirror"));
          {const auto& t=snapshot.editor_texts;assert(std::any_of(t.begin(),t.end(),[](const EditorDraw& d){return d.kind==editor_prompt_equip&&d.text=="Toggle";}));
@@ -2030,7 +2111,7 @@ int main(){
              put(save_page+0xFC,place);put(place,0);put(place+4,at("func_002C9B88"));
              put(pop+0x290,0);put(kind_at,1);
              frame_cb(nullptr);
-             assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==1&&snapshot.title=="Save Game");
+             assert(editor_source==save_page&&snapshot.view==View::shell_save&&snapshot.save_slot==1&&snapshot.title=="Save Game");opens_hidden(View::shell_save);
              assert(snapshot.fills.size()==4&&snapshot.description.on&&snapshot.description.text=="A save game already exists.\x01\x01""Do you wish to overwrite this?");
              assert(hint(editor_prompt_circle,"Yes")&&hint(editor_prompt_exit,"No")&&!hint(editor_prompt_equip,"Select file")&&hint(editor_centre,"Save Game"));
              {   // Yes and No under the mouse, where Native+ draws them.
@@ -2088,14 +2169,14 @@ int main(){
          const auto drew=[&](const std::string& t){drawn_text.clear();overlay_callback(nullptr,&o);return std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end();};
          const auto point=[&](float x,float y){input_state.pointer_x=(x-64.f)/384.f;input_state.pointer_y=y/448.f;};
          const auto still=[&]{input_state.mouse_pressed=0;input_state.mouse_dx=input_state.mouse_dy=0;input_state.wheel_y=0;++input_state.tick;};
-         phase=OPENRAC_PLAY_FRONT_END;level_now=-1;put(game_addr,2);put(state_addr+0x18,0);put(state_addr+0x14,tp);
+         phase=OPENRAC_PLAY_FRONT_END;level_now=-1;put(game_addr,3);put(state_addr+0x18,0);put(state_addr+0x14,tp);
          put(tp+0xEC,tw);put(tw,0x002D55E0);put(tw+4,0x002D5718);put(tw+0x10,1);
          const auto table=[&](std::initializer_list<uint32_t> ids){uint32_t at_=rows_at;for(const auto id:ids){put(at_,float_bits(1.f));put(at_+4,id);at_+=20;}put(at_+4,0);};
          const uint32_t menu=gui+0x3E430u,list=menu+0x10u;
          const auto main_menu=[&](uint32_t n){put(list+0xB0,n);put(list+0x50,0);for(uint32_t i=0;i<16;++i)put(list+0x5C+4*i,1);put(menu+0xD8,rows_at);};
          table({0x5001,0x5002,0x5003,0x7E80});main_menu(4);
          o.phase=OPENRAC_OVERLAY_TITLE;frame_cb(nullptr);
-         assert(title_overlay&&snapshot.view==View::title_menu&&snapshot.title_screen&&snapshot.rows.size()==4&&snapshot.rows[0].label=="New Game"&&snapshot.rows[3].label=="Mods"&&(get(tw+0x10)&4u));
+         assert(title_overlay&&snapshot.view==View::title_menu&&snapshot.title_screen&&snapshot.rows.size()==4&&snapshot.rows[0].label=="New Game"&&snapshot.rows[3].label=="Mods"&&(get(tw+0x10)&4u));opens_hidden(View::title_menu);
          default_banner_draws=0;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls>4&&default_banner_draws==0);
          // Each phase only shows its own menus.
          o.phase=OPENRAC_OVERLAY_MENU;image_calls=0;overlay_callback(nullptr,&o);assert(image_calls==0);o.phase=OPENRAC_OVERLAY_TITLE;
@@ -2127,7 +2208,18 @@ int main(){
          assert(snapshot.rows.size()==9&&title_top(9)>40&&title_top(9)+title_step(9)*8+title_height(9)<400);overlay_callback(nullptr,&o);
          // The table and the list disagree, or a message is open: the game's own.
          put(list+0xB0,8);frame_cb(nullptr);assert(!(get(tw+0x10)&4u)&&snapshot.view!=View::title_menu);put(list+0xB0,9);frame_cb(nullptr);assert(get(tw+0x10)&4u);
-         put(game_addr,4);frame_cb(nullptr);assert(!(get(tw+0x10)&4u)&&!snapshot.title_screen);put(game_addr,2);
+         put(game_addr,4);frame_cb(nullptr);assert((get(tw+0x10)&4u)&&!snapshot.title_screen); // hidden for the tick it comes back
+         put(game_addr,3);frame_cb(nullptr);assert(snapshot.view==View::title_menu);
+         // The title times out to "Press START" (play, then its movie) with the
+         // menu still set as open: nothing of Native+ stays, and Start works.
+         for(const uint32_t mode:{0u,1u}){
+             constexpr uint16_t both=OPENRAC_PAD_CROSS|OPENRAC_PAD_START;
+             put(game_addr,mode);frame_cb(nullptr);assert(!title_shown&&!snapshot.title_screen&&!snapshot.visible&&!(get(tw+0x10)&4u)&&get(state_addr+0x14)==tp);
+             image_calls=0;overlay_callback(nullptr,&o);assert(image_calls==0);
+             ++input_state.tick;press(0);++input_state.tick;assert(press(both)==both);press(0);
+             put(state_addr+0x18,wr);++input_state.tick;assert(press(both)==both);press(0);put(state_addr+0x18,0);
+             put(game_addr,3);frame_cb(nullptr);assert(snapshot.view==View::title_menu);
+         }
          // Default + Classic keeps them native.
          {const auto w=weapon_theme_pref;weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!themed_pages()&&!(get(tw+0x10)&4u));weapon_theme_pref=w;settings_cb(nullptr);}
          // Options.
@@ -2161,11 +2253,54 @@ int main(){
              // The movement keys (left stick) step through it, as in a level.
              input_state.tick+=60;stick(128);++input_state.tick;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
              ++input_state.tick;assert(!(press(OPENRAC_PAD_CROSS|OPENRAC_PAD_START)&OPENRAC_PAD_START));press(0);
+             // Timed out to "Press START" from here: OpenRAC keeps the pad while
+             // the page is the current one, so its parent takes its place, also
+             // when Triangle has asked for that already.
+             for(const uint32_t next_page:{0u,uint32_t(tp+0x3000)}){
+                 constexpr uint32_t parent=tp+0x3000;put(tp+0xE0,parent);
+                 put(game_addr,0);put(state_addr+0x18,next_page);frame_cb(nullptr);
+                 assert(!editor_source&&!snapshot.visible&&rows_owner==0&&get(state_addr+0x14)==parent&&get(state_addr+0x18)==next_page&&get(b+0x1D8)==strings&&get(b+0x268)==strings+0x40);
+                 put(game_addr,1);frame_cb(nullptr);assert(get(state_addr+0x14)==parent&&!snapshot.visible);
+                 ++input_state.tick;press(0);++input_state.tick;assert(press(OPENRAC_PAD_CROSS|OPENRAC_PAD_START)==(OPENRAC_PAD_CROSS|OPENRAC_PAD_START));press(0);
+                 put(game_addr,3);put(state_addr+0x14,tp);put(state_addr+0x18,0);frame_cb(nullptr);assert(editor_source==tp&&snapshot.editor_texts.size()==3&&get(state_addr+0x14)==tp);
+             }
+             // The mouse there: the selection walks to the row under the pointer
+             // and a click confirms it; a click beside the rows does nothing.
+             const auto row_at=[&](int i){input_state.pointer_x=.5f;input_state.pointer_y=(116.3f+24.f*i+8)/448.f;};
+             const auto choose=[&](int n){for(size_t i=0;i<port_rows_now.size();++i)port_rows_now[i].flags=4u|(int(i)==n?1u:0u);};
+             const auto click=[&](uint16_t sent){input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;const auto got=press(sent);still();return got;};
+             // Plays OpenRAC: a new press moves the selection past text rows.
+             int at=0,confirmed=-1,presses=0;uint16_t before=0;
+             const auto take=[&](uint16_t got){const uint16_t fresh=got&~before;before=got;
+                 if(fresh&(OPENRAC_PAD_UP|OPENRAC_PAD_DOWN)){const int d=fresh&OPENRAC_PAD_UP?-1:1;++presses;do at+=d;while(port_rows_now[size_t(at)].kind==2);choose(at);}
+                 if(fresh&OPENRAC_PAD_CROSS)confirmed=at;return got;};
+             const auto play=[&](int ticks){for(int t=0;t<ticks;++t){++input_state.tick;take(press(0));}};
+             port_rows_now={{"One","On",0},{"Words","",0,2},{"Two","On",0},{"Three","",0},{"Four","",0}};port_total=5;choose(0);click_guard={};
+             row_at(3);assert(!(take(click(OPENRAC_PAD_CROSS))&OPENRAC_PAD_CROSS));play(20);assert(at==3&&confirmed==3&&presses==2);
+             confirmed=-1;row_at(0);assert(!(take(click(OPENRAC_PAD_CROSS))&OPENRAC_PAD_CROSS));play(20);assert(at==0&&confirmed==0);
+             confirmed=-1;assert(take(click(OPENRAC_PAD_CROSS))==OPENRAC_PAD_CROSS);confirmed=-1;play(10);assert(confirmed==-1);
+             row_at(1);assert(click(OPENRAC_PAD_CROSS)==0);play(10);point(20,20);assert(click(OPENRAC_PAD_CROSS)==0);play(10);assert(at==0&&confirmed==-1);
+             row_at(4);input_state.mouse_dy=1;++input_state.tick;take(press(0));still();play(20);assert(at==4&&confirmed==-1);
+             // A button takes over, and a row that never comes is given up.
+             row_at(0);click(0);++input_state.tick;press(OPENRAC_PAD_TRIANGLE);for(int t=0;t<12;++t){++input_state.tick;assert(press(0)==0);}
+             click(0);for(int t=0;t<40;++t){++input_state.tick;press(0);}assert(row_walk.target==-1&&press(0)==0);
+             // A key being bound may be a mouse button.
+             port_rows_now[2].value="press a key";click_guard={};assert(click(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS);port_rows_now[2].value="On";press(0);
              put(state_addr+0x18,wr);frame_cb(nullptr);put(state_addr+0x18,0);assert(!editor_source&&rows_owner==0&&!snapshot.title_screen&&get(b+0x1D8)==strings);
              // Native+'s own page there: its hints are Native+'s too.
              std::memset(ram+strings+0x40,0,0x80);fire(OPENRAC_UI_SHOW);assert(footer_now.size()==1&&footer_now[0]==" ");frame_cb(nullptr);
              assert(page_visible&&snapshot.view==View::shell_submenu&&snapshot.editor_texts.size()==3&&snapshot.title_screen);
              {const auto& d=snapshot.editor_texts;assert(std::any_of(d.begin(),d.end(),[](const EditorDraw& e){return e.kind==editor_prompt_exit&&e.text=="Back";}));}
+             // After a level OpenRAC leaves the game's own hints there: not both.
+             std::strcpy(reinterpret_cast<char*>(ram+strings+0x40),"\x10 Toggle");std::strcpy(reinterpret_cast<char*>(ram+strings+0x80),"\x12 Exit");frame_cb(nullptr);
+             {const auto& d=snapshot.editor_texts;assert(d.size()==3&&get(b+0x268)!=strings+0x40&&std::none_of(d.begin(),d.end(),[](const EditorDraw& e){return e.text=="Toggle"||e.text=="Exit";}));}
+             asking=true;frame_cb(nullptr);{const auto& d=snapshot.editor_texts;assert(d.size()==3&&d[1].text=="Yes"&&d[2].text=="No");}asking=false;frame_cb(nullptr);
+             // Its mouse and movement keys: the cursor goes to the row at once.
+             port_rows_now={{"One","",4u|1u},{"Two","",4u},{"Three","",4u}};port_total=3;port_first=0;click_guard={};
+             a.ui_cursor(self,page,0);hover_sounds=0;row_at(2);input_state.mouse_dy=1;++input_state.tick;assert(press(0)==0&&a.ui_cursor(self,page,-1)==2&&hover_sounds==1);still();
+             row_at(1);assert(click(OPENRAC_PAD_CROSS)==OPENRAC_PAD_CROSS&&a.ui_cursor(self,page,-1)==1);assert(press(OPENRAC_PAD_CROSS)==0);press(0);
+             point(20,20);click_guard={};assert(click(OPENRAC_PAD_CROSS)==0&&a.ui_cursor(self,page,-1)==1);
+             click_guard={};input_state.tick+=60;stick(128);++input_state.tick;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
              overlay_callback(nullptr,&o);fire(OPENRAC_UI_HIDE);remove_port_menus(a);frame_cb(nullptr);
              // Save, with three hints in a label: drawn when it can be read.
              const uint32_t pop=gui+0x3CAA8u+8u;constexpr uint32_t slots=0x00700600;
@@ -2182,7 +2317,9 @@ int main(){
          }
          // Back in a level: the question about quitting.
          phase=OPENRAC_PLAY_MENU;level_now=kept_level;o.phase=OPENRAC_OVERLAY_MENU;std::vector<uint8_t> modal_before(ram+modal,ram+modal+0x98),own_before(ram+0x001A8A4C,ram+0x001A8A5C);
-         std::memset(ram+modal,0,0x98);std::memset(ram+0x001A8A4C,0,16);put(modal+0x40,9);put(game_addr,4);frame_cb(nullptr);
+         std::memset(ram+modal,0,0x98);std::memset(ram+0x001A8A4C,0,16);put(modal+0x40,9);put(game_addr,4);
+         // The read of the pad before its first draw already holds the box back.
+         assert(!question.active);press(0);assert(question.active&&(get(modal+0x7C)&0xFFFFu)==3u);frame_cb(nullptr);
          assert(question.active&&snapshot.view==View::question&&!snapshot.title_screen&&snapshot.title=="Quit Game"&&snapshot.note=="Are you sure you want to quit your current game?"&&(get(modal+0x7C)&0xFFFFu)==3u);
          assert(question.answers.size()==2);overlay_callback(nullptr,&o);
          for(const auto& answer:std::vector<QuestionAnswer>(question.answers)){point(answer.x,question_answers_y);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==answer.button);still();assert(press(answer.button)==0);}
@@ -2191,6 +2328,20 @@ int main(){
          // Another text of the game has no title; an odd one stays the game's.
          put(0x001A8A54,str+0x80*13);frame_cb(nullptr);assert(snapshot.title.empty()&&snapshot.note=="Just words");
          put(0x001A8A4C,str+0x80*13);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);put(0x001A8A4C,0);
+         // Challenge Mode's question: a wide window, one answer to a row (0.3.2-dev.7).
+         {
+             constexpr uint32_t body_at=0x00702000,first_at=0x00702400,second_at=0x00702480;
+             std::strcpy(reinterpret_cast<char*>(ram+body_at),"Congratulations! You have the choice to go back in time before you defeated Qwark or play a new game in Challenge mode. Challenge mode is a good way to earn tons of bolts by playing a tougher version of the game. You get to keep all your weapons and you can upgrade them further by purchasing Mega upgrades at the vendor. Check out the Specials Menu for new features!");
+             std::strcpy(reinterpret_cast<char*>(ram+first_at),"\x11 Challenge Mode");std::strcpy(reinterpret_cast<char*>(ram+second_at),"\x10 Timewarp to before you defeated Qwark.");
+             put(0x001A8A54,body_at);put(0x001A8A4C,first_at);put(0x001A8A50,second_at);frame_cb(nullptr);
+             assert(question.active&&snapshot.long_question&&snapshot.title.empty()&&question.answers.size()==2);
+             assert(question.answers[0].x==question.answers[1].x&&question.answers[1].y-question.answers[0].y>=question.answers[0].tall+question.answers[1].tall);
+             assert(question.answers[0].button==OPENRAC_PAD_CIRCLE&&question.answers[1].button==OPENRAC_PAD_CROSS);
+             const float kept_aspect=o.aspect;for(const float shape:{4.f/3.f,16.f/9.f,21.f/9.f}){o.aspect=shape;overlay_callback(nullptr,&o);}
+             o.aspect=kept_aspect;overlay_callback(nullptr,&o);
+             for(const auto& answer:std::vector<QuestionAnswer>(question.answers)){point(answer.x,answer.y);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==answer.button);still();press(0);}
+             click_guard={};put(0x001A8A54,0);put(0x001A8A4C,0);put(0x001A8A50,0);frame_cb(nullptr);assert(question.active&&!snapshot.long_question);
+         }
          put(modal+0x40,10);frame_cb(nullptr);assert(!question.active);put(modal+0x40,9);frame_cb(nullptr);assert(question.active);
          put(game_addr,3);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);
          std::memcpy(ram+modal,modal_before.data(),modal_before.size());std::memcpy(ram+0x001A8A4C,own_before.data(),own_before.size());
@@ -2274,6 +2425,13 @@ int main(){
          for(uint32_t i=0;i<7;++i){const auto& d=*std::find_if(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[&](const IconDraw& x){return x.icon==0xEA40+i;});
              const float gx=64.f+(wx[i]+16.f)*.75f,gy=(wy[i]+16.f)*448.f/416.f;
              assert(std::abs(d.x-gx)<1.2f&&std::abs(d.y-gy)<1.2f&&std::abs(d.hw-11.25f)<.01f&&d.tint==guest_to_overlay(0x60F0F0B0u));}
+         // Slim's Endgame's border, on the wheel and on the grid beside it.
+         {const int item=preload_items[0];const uint8_t rec=ram[0x00139568+item];const uint32_t at=0x00239BA0+uint32_t(rec)*0xE0,icon=get(at+0x3c),text=get(at+8);
+          ram[0x00139568+item]=rec;put(at+8,0x31F0);put(at+0x3c,0xEA42);extra_lookup=[](int32_t id)->int32_t{return id==0x31F0?0x00630F00:0;};
+          std::strcpy(reinterpret_cast<char*>(ram+0x00630F00),"Platinum Hyper Heavy Lancer");endgame_loaded=true;frame_cb(nullptr);
+          for(const auto& d:snapshot.icon_draws)assert(d.outline==(d.icon==0xEA42?0xFF9600FFu:0u));
+          assert(draws()==7);endgame_loaded=false;extra_lookup=nullptr;put(at+8,text);put(at+0x3c,icon);frame_cb(nullptr);
+          for(const auto& d:snapshot.icon_draws)assert(!d.outline);}
          // The game rewrites the RGB each tick and keeps the alpha.
          put(colour(2),0x00112233u);frame_cb(nullptr);assert(get(colour(2))==0x00112233u);
          assert(std::any_of(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[](const IconDraw& d){return d.icon==0xEA42&&d.tint==guest_to_overlay(0x60112233u);}));
@@ -2300,9 +2458,9 @@ int main(){
  }
  put(qo+0x810,0);frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  put(qo+0x810,gui+0x36f10);overhaul_items=true;frame_cb(nullptr);
- put(state_addr+0x14,ip);frame_cb(nullptr);assert(snapshot.view==View::items);
+ put(state_addr+0x14,ip);frame_cb(nullptr);assert(snapshot.view==View::items);opens_hidden(View::items);
  weapon_stick_test(); // dev.105: Items stick = D-pad
- put(state_addr+0x14,qp);frame_cb(nullptr);assert(snapshot.view==View::quick_select);
+ put(state_addr+0x14,qp);frame_cb(nullptr);assert(snapshot.view==View::quick_select);opens_hidden(View::quick_select);
  put(state_addr+0x18,wr);const int last_draw=image_calls;overlay_callback(nullptr,&o);assert(image_calls==last_draw);
  put(state_addr+0x18,0);overhaul_quick_select=false;frame_cb(nullptr);assert(!editor_source&&!snapshot.visible);
  const auto quick_art=quick_select_shell::artwork();
@@ -2359,7 +2517,7 @@ int main(){
      assert(std::find(keys.begin(),keys.end(),PageIcon{0xEA9Du,3u,0})!=keys.end());
      for(unsigned i=0;i<7;++i){const int slot=weapon_icon_slots+int(i);const auto k=tab_icon(0,0xEA9Du,i);hd_weapon_images[slot]=next_image++;hd_weapon_ids[slot]=k.icon;hd_icon_frames[slot]=k.frame;hd_weapon_items[slot]=0;}
      frame_cb(nullptr);
-     assert(tab_active&&snapshot.view==View::options&&snapshot.title=="Help"&&snapshot.rows.size()==7&&snapshot.cursor==2);
+     assert(tab_active&&snapshot.view==View::options&&snapshot.title=="Help"&&snapshot.rows.size()==7&&snapshot.cursor==2);opens_hidden(View::options);
      assert(snapshot.rows[0].label=="Monsterpedia"&&snapshot.rows[2].full_label=="Review Controller."&&snapshot.icon_draws.size()==7);
      assert(snapshot.icon_draws[6].icon==60055u&&snapshot.icon_draws[2].tint==guest_to_overlay(0x70FFFEEDu));
      assert(get(help_w+0x10)==5&&get(label_w+0x10)==6);
@@ -2496,6 +2654,11 @@ int main(){
  openrac_mod_unload();
  assert(live_images.empty());
  // An older OpenRAC only knows the pause menu.
+ assert(pages_opened==17);
+ // The window pictures made ahead are the ones the page would draw itself.
+ {start_window_art();window_thread.thread.join();assert(window_art->sets.size()==std::size(window_sets));
+  for(const auto& set:window_art->sets){WindowLayers own;assert(draw_window(set.first,own));for(size_t i=0;i<4;++i){size_t n=0;assert(own[i].size()==(*set.second)[i].size());for(size_t k=0;k<own[i].size();++k){assert(own[i][k].count==(*set.second)[i][k].count&&own[i][k].pixel==(*set.second)[i][k].pixel);n+=own[i][k].count;}assert(n==size_t(gadget_shell::w)*gadget_shell::h);}}
+  stop_window_art();}
  refuse_title=true;assert(openrac_mod_load(&a,&m)==0&&!title_overlay&&overlay_registered);openrac_mod_unload();refuse_title=false;
  munmap(ram,0x100000000ULL);
  // PAL draws the same pages shorter; the pointer goes back the same way.

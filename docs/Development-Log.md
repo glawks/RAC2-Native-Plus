@@ -2,35 +2,36 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
-## 2026-12-29 — 0.3.1 Third public release
+## 2026-12-31 — 0.3.2 Fourth public release
 
-- glawks asked for the release ("works great"). The code is 0.3.1-dev.7's; only the version, the README (what needs OpenRAC's dev build) and docs/releases/v0.3.1.md are new.
-- The stable OpenRAC is still 1.2.0, interface 1.42. Checked in the source, not in the game: every 1.43 call goes through the size checks of src/port_menus.h, and the title phase falls back to the pause menu's alone.
-- Confirmed in game by glawks on v1.01 with the dev build: Video, Keyboard and Mouse, Dead Aim's menu, the title screen. Not yet: v2.00 and PAL, the stable OpenRAC, Linux and macOS.
-- Tested: UBSan mock, words and layout tests; the workflow builds the five platforms. GitHub had no Arm Mac free, so both Mac builds now run on Intel Macs, where the Arm build's tests cannot run.
+- glawks asked for the release. The code is 0.3.2-dev.9's; only the version, the README's "Works with" and docs/releases/v0.3.2.md are new. The stable OpenRAC is still 1.2.0.
+- Confirmed in game by glawks on v1.01 with the dev build: no flash when a page opens, WASD, the title's time-out and hints, the frames, the Challenge Mode question, Endgame's border on Weapons, NG++'s colours, Quick Select.
+- Not confirmed: mouse clicks on the title's Mods pages and on the Challenge Mode answers, v2.00 and PAL, the stable OpenRAC, Linux and macOS.
+- Tested: UBSan mock, words and layout tests; the workflow builds the five platforms.
 
-## 2026-12-28 — 0.3.1-dev.7 Enter and clicks open the title's menus
+## 2026-12-31 — 0.3.2-dev.9 Endgame's names can be read
 
-- glawks on dev.6: on the title's main menu, Enter and a click went back to "Press START"; the controller worked. OpenRAC's keyboard and mouse presses Start with Cross at the title when the game prints fewer than three texts (`confirm_presses_start`), and Native+ blanks them. Start closes the menu.
-- `title_start_press` leaves out a Start that comes with Cross on the title's themed pages and while the next one comes in, until it is let go. A controller's Start alone, and "Press START" itself, are as before.
-- Tested: UBSan mock (Enter, a click, a page change, Start alone, "Press START"), words and layout tests, Windows cross-build. glawks to check: each title page by Enter and by click, and "Press START" with both.
+- glawks on dev.8: still no border; the log said "tier borders: 0". A mod's own texts (`guest_text`) lie in the port's string literals (0xE0100000 to 0xE01FFFFF). Native+ only read text from the game's memory and the port's statics, so Endgame's "Platinum Hyper Heavy Lancer" came back empty. `text_range` allows reading text there, for every page.
+- The mock kept such texts in the game's memory, which hid this in dev.6 and dev.8. They now lie where OpenRAC puts them: with dev.8's reading the border test fails, with this one it passes.
+- glawks's Endgame is the release v1.1.0-EARLY, which calls itself 1.0.20; its code was read for this. The log line "tier borders" now lists the name Native+ gets for each weapon, or the address it could not read.
+- Tested: UBSan mock, words and layout tests, Windows cross-build. dev.8's steady name is confirmed by glawks's log. The border has never been seen in the game. glawks to check: Hyper on Weapons and Quick Select.
 
-## 2026-12-28 — 0.3.1-dev.6 The title's main menu, Options and Save hints
+## 2026-12-31 — 0.3.2-dev.8 The Hyper border, and a weapon name that stays in place
 
-- glawks's log of dev.5: the main menu and Options stayed native because of one row each (Mods 0x7E80, Planets 0x7F01). OpenRAC answers for its own rows above the text hook, so the hook's original does not know them. `shown_game_text` asks the game's lookup itself (00288FB8 by address), which also gives "Video" instead of the disc's "16:9".
-- Save after New Game: its three hints are not in a text label ("labels none"). Their buttons are known from the page's update function (002DD400), so Native+ writes them itself. The log no longer repeats two lines each frame there.
-- The mock now keeps OpenRAC's own rows out of the hook's original, as the game does; dev.5's did not, which hid the fault.
-- Tested: UBSan mock, words and layout tests, Windows cross-build. Confirmed by glawks's log of dev.5: Video, Planets, Mods, Load, Progressive Scan, Vibration and Subtitles are found and drawn. glawks to check: main menu, Options, Save after New Game, and quitting from the pause menu.
+- glawks on dev.7 with Endgame 1.0.20: no orange border on Hyper. dev.6 asked for the weapons' names by the text lookup's address, but inside a level other code is there, so it got the game's names without Endgame's tier. It now asks `api->function("Text_ById")`, which runs every mod's hook. The log says "Native+ tier borders: N" with the names.
+- The weapon name moved left and shrank each time the page was opened: Native+ hid the labels by clearing their text pointers, by which Endgame knows the page, so Endgame forgot that it had moved the name. The labels are now hidden by their own visibility float (`hide_label`).
+- A long name ran into "[Bksp] Exit". `weapon_name` keeps it centred while it fits, then moves it left, and shrinks it only when it is wider than the space.
+- Tested: UBSan mock (names only the outer hook knows, three visits, five name lengths), words and layout tests, Windows cross-build. Never run in the game. glawks to check: Hyper on Weapons and Quick Select, opening Weapons several times, a long name.
 
-## 2026-12-28 — 0.3.1-dev.5 The title screen's menus and the quit question
+## 2026-12-31 — 0.3.2-dev.7 A readable Challenge Mode question
 
-- glawks: replace the extra screens too, now that the game supports it. OpenRAC's `OPENRAC_OVERLAY_TITLE` lets Native+ draw there: the title's main menu, Options, Vibration, Subtitles, Progressive Scan, Video, mods' pages, Save and Load use the frames of the pause menu (`sync_title`). On a stable OpenRAC without it, the title stays native.
-- "Are you sure you want to quit your current game?" is a Native+ window (`sync_question`). The game's box is held back by its own timer (g_modal_state +0x7C), which runs out by itself.
-- Mouse and WASD work on the new pages. Still the game's font: the names on Planets and another mod's footer or question, which OpenRAC prints itself. The memory card messages stay native.
-- Tested: UBSan mock (every page, mouse, stick, refusals, an OpenRAC without the title phase), words and layout tests, Windows cross-build. Never run in the game. glawks to check: each title page by keyboard, mouse and controller, Save after New Game with its three hints, starting and loading a game, and quitting from the pause menu.
+- glawks: the question after the last boss was "so hard to see". It shared the quit question's small window: the text went down to size 10 and the second answer's key shrank to a dot.
+- A question with a long text or a long answer now has a wide window, text up to size 18 and one answer under the other, as in the game's own layout. The rows can be clicked. Short questions (quit) are unchanged.
+- Tested: UBSan mock (the full text at 4:3, 16:9 and 21:9, a click on each answer), renders with the real fonts, words and layout tests, Windows cross-build. Never run in the game. glawks to check: the question after Qwark by keyboard, mouse and controller, and the quit question.
 
-## 2026-12-28 — 0.3.1-dev.4 WASD moves through Keyboard and Mouse
+## 2026-12-31 — 0.3.2-dev.6 The tier borders of Slim's Endgame
 
-- glawks: WASD does not move through the Keyboard and Mouse menu. The movement keys are the left stick, and OpenRAC's pages for mods only take the D-pad; the game's own pages take both.
-- Native+ now turns the stick into D-pad presses there (`mod_page_stick`), on its own pages and on other mods' pages opened from the pause menu too. A controller's left stick gains the same. A key held as the page opens, or pressed to bind it, moves nothing until it is let go.
-- Tested: UBSan mock (the four directions, repeat, binding a key, another mod's page, Camera left alone) and Windows cross-build. Never run in the game. glawks to check: WASD in Keyboard and Mouse and in Native+'s Mods pages, and binding W to an action without the cursor moving.
+- glawks on dev.5: Endgame's Platinum colour is right in the Weapons menu, Hyper is not. Endgame (1.0.25, `outlines.h`) keeps the icon's colour and draws a 1.5 pixel border round it in the tier's colour for Hyper, Seraph, Quantum and Experimental, with the game's own sprites. Native+ hides the native icon, and the border went with it.
+- `draw_icon` draws that border from the upscaled icon's shape, on Weapons, the Quick Select grid and the wheel. Endgame gives no other mod the tier, so it is read from the weapon's name ("Platinum Hyper Tetrabomb Gun"), only with Endgame loaded. Its four colours are copied from its source and must follow if Slim changes them.
+- dev.5's question for the colours could make Endgame draw outside the game's own drawing; `NoWeaponsIcon` prevents that.
+- Tested: UBSan mock (the four tiers, later tiers, no Endgame, both load orders, the wheel and grid), words and layout tests, Windows cross-build. Never run in the game. glawks to check: a Hyper weapon on Weapons and Quick Select, and a Carbonox one, which has a solid colour and no border.
