@@ -16,7 +16,7 @@ An [OpenRAC](https://openrac.dev) mod that redraws the pause menus of Ratchet & 
 
 The game still handles selection, saving and sounds. If Native+ does not recognise a page, the game's own page stays.
 
-If icons or backgrounds in the menus flicker, set OpenRAC's anti-aliasing to 2 samples or more, with enhanced graphics off.
+On the stable OpenRAC 1.2.0, icons and backgrounds in the menus can flicker. OpenRAC fixed this in its dev build `1.2.1-dev.1046121`. If you stay on 1.2.0, set anti-aliasing to 2 samples or more, with enhanced graphics off.
 
 ## Install
 
