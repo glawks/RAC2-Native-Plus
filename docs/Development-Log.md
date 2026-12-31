@@ -2,6 +2,19 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-31 — 0.3.2-dev.4 The title's time-out and doubled hints
+
+- glawks: the title timed out with a mod menu open; the menu stayed over "Press START", and after closing it the keyboard's Start did nothing. Without a button for 1800 ticks the game leaves its menu mode, but its menu system keeps the page. Native+ now draws at the title only in the menu mode (3). After closing it, `title_start_press` still took the Start out of Enter and clicks (a controller's Start worked, as glawks found); it now needs a menu mode too. Before closing it, OpenRAC keeps the whole pad for the page, so `leave_timed_out_page` puts the page back to its parent.
+- glawks: "Select" over "Toggle" and "Back" over "Exit" in Mods. After a level, OpenRAC leaves the 16:9 page's own hints in the prompt bar (`hints_cleared` in its options.c is not reset), and Native+ drew both. Its own page there now only draws its own. Other mods' pages can still say "Toggle" and "Exit" then.
+- The mock used mode 2 for the title, which hid the first fault. Causes read from the game's and OpenRAC's code and glawks's log.
+- Tested: UBSan mock (time-out from the main menu and a mod page, Start, reopening, the stale hints), words and layout tests, Windows cross-build. Never run in the game. glawks to check: leave Mods open until it times out, then Start; and Mods after quitting from a level.
+
+## 2026-12-31 — 0.3.2-dev.3 Frames close on the game's fill
+
+- glawks's capture of Dead Aim's settings on the title screen: the prompt box's fill stopped 25 pixels (of 1440) above its frame and a strip under the title had none. The game's fill ends where its own wide rim begins, which Native+ does not draw. The same picture is used for Video, Keyboard and Mouse and mods' pages, in a level too.
+- The banner and the prompt box in `save_shell::submenu` are now that much shorter, so their inner lines sit on the fill's end; the thin gap under the title's inner line is drawn by Native+.
+- Tested: the new frame laid over the capture's measured fill edges, UBSan mock, words and layout tests, Windows cross-build. Never run in the game. glawks to check: those pages at the title and in a level.
+
 ## 2026-12-30 — 0.3.2-dev.2 No flash of the game's menu when a page opens
 
 - glawks: some menus are hidden quicker than others. In the code every page had one tick of the game's own art: the game draws a page the tick it is entered, before `on_frame` runs. The Help and Specials sub-pages, Keyboard and Mouse, Video, Save and Load took longer, because they share one picture set that was redrawn on opening (16 to 19 ms).
@@ -22,16 +35,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - The stable OpenRAC is still 1.2.0, interface 1.42. Checked in the source, not in the game: every 1.43 call goes through the size checks of src/port_menus.h, and the title phase falls back to the pause menu's alone.
 - Confirmed in game by glawks on v1.01 with the dev build: Video, Keyboard and Mouse, Dead Aim's menu, the title screen. Not yet: v2.00 and PAL, the stable OpenRAC, Linux and macOS.
 - Tested: UBSan mock, words and layout tests; the workflow builds the five platforms. GitHub had no Arm Mac free, so both Mac builds now run on Intel Macs, where the Arm build's tests cannot run.
-
-## 2026-12-28 — 0.3.1-dev.7 Enter and clicks open the title's menus
-
-- glawks on dev.6: on the title's main menu, Enter and a click went back to "Press START"; the controller worked. OpenRAC's keyboard and mouse presses Start with Cross at the title when the game prints fewer than three texts (`confirm_presses_start`), and Native+ blanks them. Start closes the menu.
-- `title_start_press` leaves out a Start that comes with Cross on the title's themed pages and while the next one comes in, until it is let go. A controller's Start alone, and "Press START" itself, are as before.
-- Tested: UBSan mock (Enter, a click, a page change, Start alone, "Press START"), words and layout tests, Windows cross-build. glawks to check: each title page by Enter and by click, and "Press START" with both.
-
-## 2026-12-28 — 0.3.1-dev.6 The title's main menu, Options and Save hints
-
-- glawks's log of dev.5: the main menu and Options stayed native because of one row each (Mods 0x7E80, Planets 0x7F01). OpenRAC answers for its own rows above the text hook, so the hook's original does not know them. `shown_game_text` asks the game's lookup itself (00288FB8 by address), which also gives "Video" instead of the disc's "16:9".
-- Save after New Game: its three hints are not in a text label ("labels none"). Their buttons are known from the page's update function (002DD400), so Native+ writes them itself. The log no longer repeats two lines each frame there.
-- The mock now keeps OpenRAC's own rows out of the hook's original, as the game does; dev.5's did not, which hid the fault.
-- Tested: UBSan mock, words and layout tests, Windows cross-build. Confirmed by glawks's log of dev.5: Video, Planets, Mods, Load, Progressive Scan, Vibration and Subtitles are found and drawn. glawks to check: main menu, Options, Save after New Game, and quitting from the pause menu.

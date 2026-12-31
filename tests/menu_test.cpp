@@ -2112,7 +2112,7 @@ int main(){
          const auto drew=[&](const std::string& t){drawn_text.clear();overlay_callback(nullptr,&o);return std::find(drawn_text.begin(),drawn_text.end(),t)!=drawn_text.end();};
          const auto point=[&](float x,float y){input_state.pointer_x=(x-64.f)/384.f;input_state.pointer_y=y/448.f;};
          const auto still=[&]{input_state.mouse_pressed=0;input_state.mouse_dx=input_state.mouse_dy=0;input_state.wheel_y=0;++input_state.tick;};
-         phase=OPENRAC_PLAY_FRONT_END;level_now=-1;put(game_addr,2);put(state_addr+0x18,0);put(state_addr+0x14,tp);
+         phase=OPENRAC_PLAY_FRONT_END;level_now=-1;put(game_addr,3);put(state_addr+0x18,0);put(state_addr+0x14,tp);
          put(tp+0xEC,tw);put(tw,0x002D55E0);put(tw+4,0x002D5718);put(tw+0x10,1);
          const auto table=[&](std::initializer_list<uint32_t> ids){uint32_t at_=rows_at;for(const auto id:ids){put(at_,float_bits(1.f));put(at_+4,id);at_+=20;}put(at_+4,0);};
          const uint32_t menu=gui+0x3E430u,list=menu+0x10u;
@@ -2152,7 +2152,17 @@ int main(){
          // The table and the list disagree, or a message is open: the game's own.
          put(list+0xB0,8);frame_cb(nullptr);assert(!(get(tw+0x10)&4u)&&snapshot.view!=View::title_menu);put(list+0xB0,9);frame_cb(nullptr);assert(get(tw+0x10)&4u);
          put(game_addr,4);frame_cb(nullptr);assert((get(tw+0x10)&4u)&&!snapshot.title_screen); // hidden for the tick it comes back
-         put(game_addr,2);frame_cb(nullptr);assert(snapshot.view==View::title_menu);
+         put(game_addr,3);frame_cb(nullptr);assert(snapshot.view==View::title_menu);
+         // The title times out to "Press START" (play, then its movie) with the
+         // menu still set as open: nothing of Native+ stays, and Start works.
+         for(const uint32_t mode:{0u,1u}){
+             constexpr uint16_t both=OPENRAC_PAD_CROSS|OPENRAC_PAD_START;
+             put(game_addr,mode);frame_cb(nullptr);assert(!title_shown&&!snapshot.title_screen&&!snapshot.visible&&!(get(tw+0x10)&4u)&&get(state_addr+0x14)==tp);
+             image_calls=0;overlay_callback(nullptr,&o);assert(image_calls==0);
+             ++input_state.tick;press(0);++input_state.tick;assert(press(both)==both);press(0);
+             put(state_addr+0x18,wr);++input_state.tick;assert(press(both)==both);press(0);put(state_addr+0x18,0);
+             put(game_addr,3);frame_cb(nullptr);assert(snapshot.view==View::title_menu);
+         }
          // Default + Classic keeps them native.
          {const auto w=weapon_theme_pref;weapon_theme_pref=0;settings_cb(nullptr);frame_cb(nullptr);assert(!themed_pages()&&!(get(tw+0x10)&4u));weapon_theme_pref=w;settings_cb(nullptr);}
          // Options.
@@ -2186,6 +2196,17 @@ int main(){
              // The movement keys (left stick) step through it, as in a level.
              input_state.tick+=60;stick(128);++input_state.tick;assert(stick(255)&OPENRAC_PAD_DOWN);++input_state.tick;stick(128);
              ++input_state.tick;assert(!(press(OPENRAC_PAD_CROSS|OPENRAC_PAD_START)&OPENRAC_PAD_START));press(0);
+             // Timed out to "Press START" from here: OpenRAC keeps the pad while
+             // the page is the current one, so its parent takes its place, also
+             // when Triangle has asked for that already.
+             for(const uint32_t next_page:{0u,uint32_t(tp+0x3000)}){
+                 constexpr uint32_t parent=tp+0x3000;put(tp+0xE0,parent);
+                 put(game_addr,0);put(state_addr+0x18,next_page);frame_cb(nullptr);
+                 assert(!editor_source&&!snapshot.visible&&rows_owner==0&&get(state_addr+0x14)==parent&&get(state_addr+0x18)==next_page&&get(b+0x1D8)==strings&&get(b+0x268)==strings+0x40);
+                 put(game_addr,1);frame_cb(nullptr);assert(get(state_addr+0x14)==parent&&!snapshot.visible);
+                 ++input_state.tick;press(0);++input_state.tick;assert(press(OPENRAC_PAD_CROSS|OPENRAC_PAD_START)==(OPENRAC_PAD_CROSS|OPENRAC_PAD_START));press(0);
+                 put(game_addr,3);put(state_addr+0x14,tp);put(state_addr+0x18,0);frame_cb(nullptr);assert(editor_source==tp&&snapshot.editor_texts.size()==3&&get(state_addr+0x14)==tp);
+             }
              // The mouse there: the selection walks to the row under the pointer
              // and a click confirms it; a click beside the rows does nothing.
              const auto row_at=[&](int i){input_state.pointer_x=.5f;input_state.pointer_y=(116.3f+24.f*i+8)/448.f;};
@@ -2213,6 +2234,10 @@ int main(){
              std::memset(ram+strings+0x40,0,0x80);fire(OPENRAC_UI_SHOW);assert(footer_now.size()==1&&footer_now[0]==" ");frame_cb(nullptr);
              assert(page_visible&&snapshot.view==View::shell_submenu&&snapshot.editor_texts.size()==3&&snapshot.title_screen);
              {const auto& d=snapshot.editor_texts;assert(std::any_of(d.begin(),d.end(),[](const EditorDraw& e){return e.kind==editor_prompt_exit&&e.text=="Back";}));}
+             // After a level OpenRAC leaves the game's own hints there: not both.
+             std::strcpy(reinterpret_cast<char*>(ram+strings+0x40),"\x10 Toggle");std::strcpy(reinterpret_cast<char*>(ram+strings+0x80),"\x12 Exit");frame_cb(nullptr);
+             {const auto& d=snapshot.editor_texts;assert(d.size()==3&&get(b+0x268)!=strings+0x40&&std::none_of(d.begin(),d.end(),[](const EditorDraw& e){return e.text=="Toggle"||e.text=="Exit";}));}
+             asking=true;frame_cb(nullptr);{const auto& d=snapshot.editor_texts;assert(d.size()==3&&d[1].text=="Yes"&&d[2].text=="No");}asking=false;frame_cb(nullptr);
              // Its mouse and movement keys: the cursor goes to the row at once.
              port_rows_now={{"One","",4u|1u},{"Two","",4u},{"Three","",4u}};port_total=3;port_first=0;click_guard={};
              a.ui_cursor(self,page,0);hover_sounds=0;row_at(2);input_state.mouse_dy=1;++input_state.tick;assert(press(0)==0&&a.ui_cursor(self,page,-1)==2&&hover_sounds==1);still();
