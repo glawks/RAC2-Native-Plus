@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.2-dev.3";
+constexpr char version[] = "0.3.2-dev.4";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1318,11 +1318,11 @@ bool prompt_ok(uint32_t addr,const char* word){
     std::string read;
     return disc_words?prompt_word(addr,read):prompt_matches(addr,word);
 }
-constexpr uint32_t message_mode=4; // the game's questions and messages
+constexpr uint32_t menu_mode=3,message_mode=4; // the game's menus; its questions and messages
 bool equipment_page_current(uint32_t source){
     if(!source||!api->relocate_data||!custom_renderer||!transparency_test||(page_visible&&!title_page))return false;
     const auto state=relocate(0x001F2840u),game=relocate(0x001A8BB0u);
-    return guest_range(state,0x1c)&&guest_range(game,4)&&(title_page?read_word(game)!=message_mode:read_word(game)==3)&&read_word(state+4)&&read_word(state+0x14)==source&&!read_word(state+0x18);
+    return guest_range(state,0x1c)&&guest_range(game,4)&&read_word(game)==menu_mode&&read_word(state+4)&&read_word(state+0x14)==source&&!read_word(state+0x18);
 }
 // Item_Colors writes to three caller-owned u32 values. In the native grid
 // these are guest stack locals (SDK 1.42 guest.h: E0000000..E00FFFFF).
@@ -2647,7 +2647,7 @@ bool title_themed();
 // The title screen's page for Video, Planets and every mod's page.
 bool title_mod_page(uint32_t source){
     const auto game=relocate(0x001A8BB0u);
-    return page_range(source,0x130)&&guest_range(game,4)&&read_word(game)!=message_mode&&title_widget(source,0x002D3290u);
+    return page_range(source,0x130)&&guest_range(game,4)&&read_word(game)==menu_mode&&title_widget(source,0x002D3290u);
 }
 // Pad reports are active-low little-endian. The left stick Y is byte 5.
 int native_tab_page(uint32_t source,int level);
@@ -2831,9 +2831,9 @@ uint16_t title_start_press(uint16_t held){
     openrac_play_status st{};
     if(!start||!title_overlay||!status_now(st)||st.phase!=OPENRAC_PLAY_FRONT_END){title_start_held=false;return held;}
     if(!title_start_held&&(held&OPENRAC_PAD_CROSS)){
-        const auto state=relocate(0x001F2840u);
-        // A page on its way in has no texts yet either.
-        title_start_held=title_shown||(title_themed()&&guest_range(state,0x1c)&&read_word(state+4)&&read_word(state+0x18));
+        const auto state=relocate(0x001F2840u),game=relocate(0x001A8BB0u);
+        // A page on its way in has no texts yet either. "Press START" needs it.
+        title_start_held=guest_range(game,4)&&(read_word(game)==menu_mode||read_word(game)==message_mode)&&(title_shown||(title_themed()&&guest_range(state,0x1c)&&read_word(state+4)&&read_word(state+0x18)));
     }
     return title_start_held?uint16_t(held&~OPENRAC_PAD_START):held;
 }
@@ -4972,11 +4972,14 @@ bool sync_shell_page(const openrac_play_status& st,View view,uint32_t source,uin
         menu_window_log("native: "+why+widgets);restore_options();shell_refused_source=source;return false;
     }
     // Native+'s own page on the title screen: its hints, as OpenRAC would print
-    // the footer that show() leaves out.
-    if(next.title_screen&&page_visible&&!asking){
+    // the footer that show() leaves out. The bar's own are dropped: after a
+    // level OpenRAC leaves the 16:9 page's "Toggle" and "Exit" in it.
+    if(next.title_screen&&page_visible){
+        auto& texts=next.editor_texts;
+        texts.erase(std::remove_if(texts.begin(),texts.end(),[](const EditorDraw& t){return t.kind==editor_prompt_equip||t.kind==editor_prompt_exit;}),texts.end());
         const bool change=::view==View::preferences||::view==View::appearance||first_setting_row();
-        next.editor_texts.push_back({256.f,341.8f,18.f,140.f,editor_prompt_equip,say(change?"Change":"Select")});
-        next.editor_texts.push_back({256.f,369.4f,18.f,140.f,editor_prompt_exit,say("Back")});
+        texts.push_back({256.f,341.8f,18.f,140.f,editor_prompt_equip,say(asking?"Yes":change?"Change":"Select")});
+        texts.push_back({256.f,369.4f,18.f,140.f,editor_prompt_exit,say(asking?"No":"Back")});
     }
     if(view==View::shell_save){
         next.save_slot=int(read_word(list+0x40));
@@ -5171,9 +5174,24 @@ bool title_toggle_page(const openrac_play_status& st,uint32_t source,uint32_t wi
     title_log("Native+ setting "+next.title);
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
+// The title gives its menus up after 1800 ticks without a button and goes back
+// to "Press START", but the menu system keeps the page it was on. OpenRAC then
+// takes a mod's page for shown and keeps the whole pad, Start with it. The page
+// is put back to its parent there; the game chooses it anew when it opens.
+void leave_timed_out_page(){
+    const auto state=relocate(0x001F2840u),game=relocate(0x001A8BB0u);
+    if(!guest_range(state,0x1c)||!guest_range(game,4)||read_word(game)>1u)return;
+    const auto source=read_word(state+0x14);
+    if(!page_range(source,0x130)||!title_widget(source,0x002D3290u))return;
+    const auto parent=read_word(source+0xE0u);
+    if(parent==source||!page_range(parent,0x130))return;
+    write_word(state+0x14,parent);
+    if(read_word(state+0x18))write_word(state+0x18,parent);
+    log(OPENRAC_LOG_INFO,"Native+ title menu: page left open at \"Press START\" closed");
+}
 bool sync_title(const openrac_play_status& st){
     const auto state=relocate(0x001F2840u),game=relocate(0x001A8BB0u),gui_addr=relocate(0x001A8CFCu);
-    if(!guest_range(state,0x1c)||!guest_range(game,4)||!guest_range(gui_addr,4)||!read_word(state+4)||read_word(state+0x18)||read_word(game)==message_mode)return false;
+    if(!guest_range(state,0x1c)||!guest_range(game,4)||!guest_range(gui_addr,4)||!read_word(state+4)||read_word(state+0x18)||read_word(game)!=menu_mode)return false;
     if(pal_disc&&api->memory[pal_language]>words::italian)return false;
     const auto source=read_word(state+0x14),gui=read_word(gui_addr);
     if(!page_range(source,0x130)||!guest_range(gui,0x3EF00u))return false;
@@ -5260,7 +5278,7 @@ void sync_options() {
     auto& looks=page_looks;
     if(looks.loads!=st.loads||looks.level!=st.level){looks={};looks.loads=st.loads;looks.level=st.level;}
     const bool question=mode==message_mode,opening=!read_word(state+4);
-    if(!title_page&&!question&&mode!=3u)return;
+    if(!question&&mode!=menu_mode)return;
     if(question||opening){
         if(opening==question)return; // a message before the page has opened
         if(page_to_theme(st,source,read_word(state+8)))hide_first_draw(st,source);
@@ -5282,6 +5300,7 @@ void sync_pages() {
         if(guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18))probe_menu(st,read_word(state+0x14),0);
     }
     title_page=have&&st.phase==OPENRAC_PLAY_FRONT_END;title_shown=false;
+    if(title_page&&api->relocate_data&&api->memory)leave_timed_out_page();
     if(title_page&&title_themed()&&api->relocate_data&&api->memory){
         config_pending=expanded_parent=false;handoff={};
         title_sync=true;title_shown=sync_title(st);title_sync=false;
