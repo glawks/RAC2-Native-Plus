@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2026-12-31 — 0.3.3-dev.1 Monsterpedia's arrows without squares
+
+- glawks: a blank square by prev/next on Monsterpedia cut out part of the screen. The window had two square openings for the game's own arrows; the level showed through them and they cut into the name bar's border.
+- The openings are gone. Native+ draws the two arrows in the theme's colour at the same places; when they show, pulse and turn white (held) follows the game's own code (`monsterpedia_page_draw` in rac2-decomp).
+- Tested: UBSan mock (both arrows, last and unmet monster, held left and right), words and layout tests, a render, Windows cross-build. Never run in the game. glawks to check: Monsterpedia's arrows, also at the first and last monster. Waits in dev for a later release, as glawks asked.
+
 ## 2026-12-31 — 0.3.2 Fourth public release
 
 - glawks asked for the release. The code is 0.3.2-dev.9's; only the version, the README's "Works with" and docs/releases/v0.3.2.md are new. The stable OpenRAC is still 1.2.0.
@@ -28,10 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks: the question after the last boss was "so hard to see". It shared the quit question's small window: the text went down to size 10 and the second answer's key shrank to a dot.
 - A question with a long text or a long answer now has a wide window, text up to size 18 and one answer under the other, as in the game's own layout. The rows can be clicked. Short questions (quit) are unchanged.
 - Tested: UBSan mock (the full text at 4:3, 16:9 and 21:9, a click on each answer), renders with the real fonts, words and layout tests, Windows cross-build. Never run in the game. glawks to check: the question after Qwark by keyboard, mouse and controller, and the quit question.
-
-## 2026-12-31 — 0.3.2-dev.6 The tier borders of Slim's Endgame
-
-- glawks on dev.5: Endgame's Platinum colour is right in the Weapons menu, Hyper is not. Endgame (1.0.25, `outlines.h`) keeps the icon's colour and draws a 1.5 pixel border round it in the tier's colour for Hyper, Seraph, Quantum and Experimental, with the game's own sprites. Native+ hides the native icon, and the border went with it.
-- `draw_icon` draws that border from the upscaled icon's shape, on Weapons, the Quick Select grid and the wheel. Endgame gives no other mod the tier, so it is read from the weapon's name ("Platinum Hyper Tetrabomb Gun"), only with Endgame loaded. Its four colours are copied from its source and must follow if Slim changes them.
-- dev.5's question for the colours could make Endgame draw outside the game's own drawing; `NoWeaponsIcon` prevents that.
-- Tested: UBSan mock (the four tiers, later tiers, no Endgame, both load orders, the wheel and grid), words and layout tests, Windows cross-build. Never run in the game. glawks to check: a Hyper weapon on Weapons and Quick Select, and a Carbonox one, which has a solid colour and no border.

@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.2";
+constexpr char version[] = "0.3.3-dev.1";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -562,7 +562,7 @@ struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; bool over_rims=false; };
-struct Snapshot { bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+struct Snapshot { bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
 // The words of the disc's language; null for English, where every text is
 // drawn as it is written here. Made on the game's thread (sync_words); a
 // Snapshot takes it along to the drawing.
@@ -4406,6 +4406,10 @@ bool sync_equipment_editor(uint32_t source,uint32_t gui){
                     else if(detail_id==0xFFFF?!help_sprintf(plain_fmt,0,"",detail):!text_of(detail_id,detail))why="Monsterpedia detail "+std::to_string(cursor);
                     else if(!help_sprintf(count_fmt,int(met&0xFFFFu),killed,count))why="Monsterpedia count format "+count_fmt;
                     else{
+                        // The arrows go with their words; 2 while held (left 0x8000, right 0x2000).
+                        const auto pad=data(0x00138180u),held=guest_range(pad,0x1C4)?read_word(pad+0x1C0):0u;
+                        if(cursor>=2)next.page_arrows[0]=held&0x8000u?2:1;
+                        if(cursor<read_word(next_at))next.page_arrows[1]=held&0x2000u?2:1;
                         if(cursor<read_word(next_at))next.editor_texts.push_back({X(432),Y(276),16,30,3,nextw});
                         if(cursor>=2)next.editor_texts.push_back({X(55),Y(276),16,70,3,prev});
                         next.editor_texts.push_back({256.f,Y(276),16,170,editor_centre,name});
@@ -6762,11 +6766,22 @@ void draw(void*,const openrac_overlay* o) {
                 if(i<count&&!(i==0&&s.view==View::shell_save))o->image_quad(o->context,images[i],xy,uv,colors[i]);
             }
             close_windows(true);
-            // The scroll box's arrows: the game's two, pulsing as they do and
-            // bright while the direction is held.
-            if(s.scroll_held>=0&&arrow_image>0){
+            // The game's arrows, pulsing as they do and bright while the
+            // direction is held: the scroll box's, and Monsterpedia's prev/next.
+            const auto arrow_pulse=[]{
                 const float t=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                const auto pulse=uint32_t(150.f+60.f*std::sin(std::fmod(t,.84f)*7.48f));
+                return uint32_t(150.f+60.f*std::sin(std::fmod(t,.84f)*7.48f));
+            };
+            if(arrow_image>0)for(int side=0;side<2;++side)if(s.page_arrows[side]){
+                const float x=64.f+(side?help_shell::next_arrow_left:help_shell::prev_arrow_left)*.5f;
+                const float l=nx(x),r=nx(x+help_shell::arrow_length*.5f),t=help_shell::arrow_top/1.5f,b=help_shell::arrow_bottom/1.5f;
+                const float q[]={l,t,r,t,l,b,r,b};
+                // The image points up: turned to the left, or to the right.
+                constexpr float turned[2][8]={{0,0,0,1,1,0,1,1},{0,1,0,0,1,1,1,0}};
+                o->image_quad(o->context,arrow_image,q,turned[side],s.page_arrows[side]==2?0xF3F3F4FFu:(colors[1]&~255u)|arrow_pulse());
+            }
+            if(s.scroll_held>=0&&arrow_image>0){
+                const auto pulse=arrow_pulse();
                 const float l=nx(64.f+(specials_shell::scroll_left+4.5f)*.5f),r=nx(64.f+(specials_shell::scroll_right-4.5f)*.5f);
                 const float top=(specials_shell::scroll_top+5.f)/1.5f,bottom=(specials_shell::scroll_bottom-5.f)/1.5f,high=11.f;
                 const auto ink=[&](int held){return s.scroll_held&held?0xF3F3F4FFu:(colors[1]&~255u)|pulse;};
