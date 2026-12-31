@@ -41,12 +41,19 @@ static ItemColors item_colors_cb=nullptr;
 static uint32_t fake_icon_color=0x80F0F0B0u, fake_xp1=0x55F0C070u, fake_xp2=0x55F0C070u;
 static int(*framework_swaps)()=nullptr; // Custom Weapon Framework's hook, inside ours: gives the cell drawn another item
 static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){if(framework_swaps)framework_swaps();put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
+// Item_Colors as the game calls it: a mod loaded after Native+ (NG++, Platinum
+// Weapons) runs its hook round Native+'s and changes the icon's RGB alone.
+static uint32_t later_mod_rgb=0;static int stack_depth=0,colours_asked=0;
+static void all_item_colors(int32_t item,uint32_t a,uint32_t b,uint32_t c){++colours_asked;item_colors_cb(item,a,b,c);if(later_mod_rgb)put(c,(get(c)&0xff000000u)|later_mod_rgb);}
 static uint32_t drawn_shadow=0;
 static std::array<uint32_t,4> drawn_gadget_colors{};
-static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
+static constexpr uint32_t fake_blank=0xE0100040, fake_exit=0x00515200, fake_equip=0x00515100, fake_swing=0x00515000, fake_boot=0x00516100;
 static int32_t(*extra_lookup)(int32_t)=nullptr;static bool extra_lookup2=false;
 static int32_t fake_lookup(int32_t text_id){if(extra_lookup){if(extra_lookup2&&text_id==0x31FE){std::memcpy(ram+0x00630800,"Specials Menu",14);return 0x00630800;}if(const auto r=extra_lookup(text_id))return r;}if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;case 0x3200:return 0x00611000;default:return 0;}}
 
+// Every mod's hook, as api->function gives it: a mod loaded after Native+ renames one text.
+static int32_t later_mod_text=0;
+static int32_t all_texts(int32_t id){const auto text=lookup_cb(id);return later_mod_text&&id==later_mod_text?0xE0110F80:text;}
 static std::string title_now;
 static std::vector<std::string> labels, footer_now;
 static openrac_ui_fn callback;
@@ -183,7 +190,7 @@ int main(){
  // Reproduce the live log: OpenRAC stores the cloned page in port static memory.
  constexpr uint32_t static_page=0xE02E3FF0u;
  assert(page_range(static_page,0x130)&&!guest_range(static_page,0x130));
- assert(!page_range(0xE01FFFFCu,4)&&!page_range(0xE05FFFFCu,8)&&!page_range(0xE0600000u,4));
+ assert(!page_range(0xE01FFFFCu,4)&&text_range(0xE01FFFFCu,4)&&text_range(0xE0100000u,4)&&!text_range(0xE00FFFFCu,4)&&!page_range(0xE05FFFFCu,8)&&!page_range(0xE0600000u,4));
  put(static_page+0xec,widget_a);put(static_page+0xf0,widget_b);
  put(state_addr+0x14,static_page);transparency_pref=true;
  fire(OPENRAC_UI_SHOW);assert(native_hidden&&get(widget_a+0x10)==5&&get(widget_b+0x10)==6);
@@ -906,7 +913,16 @@ int main(){
  for(unsigned i=0;i<3;++i){auto pos=0x00511000u+i*16;put(wo+wl[i],pos);put(pos,float_bits(200.f));put(pos+4,float_bits(50.f));put(wo+wl[i]+0x40,strings[i]);put(wo+wl[i]+0x44,1);}
  pause_theme=PauseTheme::original; native_font_test=true; // Native pause presentation with enhanced equipment.
  put(state_addr+0x14,wp);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.view==View::weapons&&snapshot.title=="Weapons"&&snapshot.hint=="Ammo: 185/200"&&snapshot.version=="Lancer");opens_hidden(View::weapons);
- assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0);
+ assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0); // no visibility float: the text pointers
+ // With one, as in the game, the pointers stay for Endgame and the float comes back on leaving.
+ {for(unsigned i=0;i<3;++i){const auto gate=0x00511100u+i*16;put(wo+wl[i]+0x10,gate);put(gate,float_bits(1.f));}
+  const auto hidden=[&]{for(unsigned i=0;i<3;++i)if(get(0x00511100u+i*16)||get(wo+wl[i]+0x40)!=strings[i])return false;return true;};
+  const auto shown=[&]{for(unsigned i=0;i<3;++i)if(get(0x00511100u+i*16)!=float_bits(1.f)||get(wo+wl[i]+0x40)!=strings[i])return false;return true;};
+  for(unsigned i=0;i<3;++i)put(wo+wl[i]+0x40,strings[i]);
+  for(int visit=0;visit<3;++visit){frame_cb(nullptr);frame_cb(nullptr);assert(hidden()&&snapshot.version=="Lancer"&&snapshot.hint=="Ammo: 185/200");
+   put(state_addr+0x18,wr);frame_cb(nullptr);assert(!weapons.source&&shown());put(state_addr+0x18,0);}
+  put(wo+wl[2]+0x24,1);frame_cb(nullptr);assert(get(0x00511120u)==float_bits(1.f)&&!get(wo+wl[2]+0x40)); // shared float: as before
+  put(state_addr+0x18,wr);frame_cb(nullptr);assert(shown());put(state_addr+0x18,0);put(wo+wl[2]+0x24,0);frame_cb(nullptr);assert(hidden());}
  // Weapons: use the same D-pad route for both left-stick axes. Preserve
  // unrelated buttons, right stick, duplicate polls and native D-pad input.
  auto weapon_report=[&](uint8_t x,uint8_t y,uint16_t held=0,bool neutralized=true){
@@ -942,6 +958,11 @@ int main(){
  frame_cb(nullptr); // text capture must survive a tick between native and overlay drawing
  drawn_rects=0;drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_rects==0);assert(std::find(drawn_text.begin(),drawn_text.end(),"Lancer")!=drawn_text.end());
  assert(std::find(drawn_text.begin(),drawn_text.end(),"[Bksp] Exit")!=drawn_text.end()&&weapon_exit_replaced);
+ // The name stays centred while it fits, then moves, then shrinks; never under Exit or the slanted edge.
+ {const Paint p{&o};const auto at=[&](const char* text){drawn_text.clear();capture_ink=false;p.weapon_name(296,395.f,184,366,0xffffffff,text);assert(drawn_text.back()==text);return p.width(text,20.f);};
+  check_prompt_bounds=true;prompt_left=184;prompt_right=366;
+  for(const char* text:{"Lancer","Plasma Coil","Platinum Hyper Heavy Lancer","Platinum Experimental Heavy Bouncer","Platinum Experimental Ultra Mega Rocket Launcher"})at(text);
+  check_prompt_bounds=false;}
  assert(std::string(reinterpret_cast<char*>(ram+fake_exit))=="\x12 Exit");
  // Opt-in shell: four independent native sprite resources, original cell/cursor/preview untouched.
  constexpr uint32_t sprite_data=0x00518000;
@@ -1015,8 +1036,7 @@ int main(){
  constexpr uint32_t col_a=0xE00FF000,col_b=col_a+4,col_c=col_a+8;
  item_colors_cb(1,col_a,col_b,col_c);
  assert(get(col_a)==theme_guest_blue(fake_xp1,0xBA98F2u)&&get(col_a)!=fake_xp1);
- assert(get(col_c)==theme_guest_blue(fake_icon_color,0xD9C6FFu)&&get(col_c)!=fake_icon_color);
- assert((get(col_c)&0xff000000u)==(fake_icon_color&0xff000000u));
+ assert(get(col_c)==fake_icon_color); // icons keep the colour the game or another mod gave them
  fake_xp1=0x6049C1FF;fake_xp2=0x60001EFF;fake_icon_color=0x8080C0FF;
  item_colors_cb(1,col_a,col_b,col_c);assert(get(col_a)==fake_xp1&&get(col_b)==fake_xp2&&get(col_c)==fake_icon_color);
  fake_xp1=fake_xp2=0x55F0C070;fake_icon_color=0x80F0F0B0;
@@ -1061,6 +1081,43 @@ int main(){
  reset_hd_grid();
  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);assert((get(col_c)&0xff000000u)==0&&get(col_a)==fake_xp1&&get(col_b)==fake_xp2);}
  assert(hd_weapon_seen.load()==0xFFFFFFu&&next_image==warm_uploads);
+ // Upscaled icons are drawn in the game's colour under every theme, and in
+ // another mod's, whichever of the two was loaded first.
+ {const int theme_before=weapon_theme_pref;const uint32_t icon_before=fake_icon_color;
+  const auto show=[&]{for(int i=0;i<24;++i){pos_icon(i);all_item_colors(preload_items[i],col_a,col_b,col_c);assert(!(get(col_c)>>24));}};
+  const auto all=[&](uint32_t colour){return std::all_of(hd_weapon_tints.begin(),hd_weapon_tints.begin()+24,[&](uint32_t t){return t==guest_to_overlay(colour);});};
+  for(int theme=0;theme<theme_count;++theme){weapon_theme_pref=theme;
+   for(uint32_t colour:{0x80F0F0B0u,0x8080C0FFu,0x80FFD4C0u}){fake_icon_color=colour;frame_cb(nullptr);show();assert(all(colour));}} // blue, gold, a platinum mod loaded before Native+
+  fake_icon_color=0x80F0F0B0u;later_mod_rgb=0x00FFD4C0u;
+  a.stack_push=[](uint32_t size,uint32_t* saved)->uint32_t{assert(size>=12);++stack_depth;*saved=0xE00FE000u;return 0xE00FD000u;};
+  a.stack_pop=[](uint32_t saved){assert(saved==0xE00FE000u);--stack_depth;};
+  const auto function_before=a.function;const auto* api_before=api;
+  a.function=[](const char* name)->void*{return !std::strcmp(name,"Item_Colors")?reinterpret_cast<void*>(&all_item_colors):!std::strcmp(name,"Text_ById")?reinterpret_cast<void*>(&all_texts):nullptr;};
+  static openrac_api with_entry;with_entry=a;api=&with_entry; // asked once per interface
+  show();frame_cb(nullptr);assert(all(0x80FFD4C0u)&&!stack_depth);
+  show();assert(all(0x80FFD4C0u)); // not the game's colour in between
+  later_mod_rgb=0x000000FFu;frame_cb(nullptr);assert(all(0x800000FFu)); // a tier's cycling colour
+  // Slim's Endgame: a border in the tier's colour, known by the weapon's name.
+  // It would draw one itself while the page's icon widget holds an icon.
+  {const uint32_t pair=0x00516500;put(wo+0x3AC,pair);put(pair,float_bits(60025.f));static bool drew;drew=false;
+   framework_swaps=[]()->int{drew|=get(0x00516500)!=0;return 0;};
+   const auto kept=std::string(reinterpret_cast<char*>(ram+0x00610000));
+   // As in a level: Native+'s own original has the game's name, and only the entry has Endgame's.
+   const auto at_before=a.function_at;static decltype(a.function_at) others;others=at_before;with_entry.function_at=[](uint32_t addr)->void*{assert(addr!=0x00288FB8u);return others(addr);};
+   const auto name=[&](const char* text){std::strcpy(reinterpret_cast<char*>(ram+0xE0110F80),text);later_mod_text=0x3100;frame_cb(nullptr);assert(reinterpret_cast<char*>(ram+0x00610000)==kept);return hd_weapon_outlines[0];};
+   const auto quads=[&]{const int before=image_calls;overlay_callback(nullptr,&o);return image_calls-before;};
+   assert(!name("Platinum Hyper Heavy Lancer")&&!drew);const int plain=quads(); // without Endgame a name is only a name
+   endgame_loaded=true;
+   assert(name("Platinum Hyper Heavy Lancer")==0xFF9600FFu&&name("Gold Seraph Heavy Lancer")==0xC9768BFFu&&name("Quantum Zodiac")==0x6E038FFFu&&name("Platinum Experimental Heavy Lancer")==0x094122FFu);
+   assert(quads()==plain+12&&!hd_weapon_outlines[1]&&get(pair)==float_bits(60025.f));
+   show();assert(!drew); // nor in the game's own drawing, under Native+'s icon
+   assert(!name("Carbonox II Heavy Lancer")&&!name("Platinum Ultra Heavy Lancer")&&quads()==plain&&!drew);
+   assert(name("Platinum Hyper Heavy Lancer"));endgame_loaded=false;assert(!name(kept.c_str()));later_mod_text=0;with_entry.function_at=at_before;framework_swaps=nullptr;put(wo+0x3AC,0);frame_cb(nullptr);}
+  later_mod_rgb=0;fake_icon_color=0x8080C0FFu;frame_cb(nullptr);assert(all(0x8080C0FFu)&&hd_weapon_seen.load()==0xFFFFFFu);
+  const int asked=colours_asked;frame_cb(nullptr);assert(colours_asked==asked+24);
+  a.function=function_before;a.stack_push=nullptr;a.stack_pop=nullptr;api=api_before;
+  weapon_theme_pref=theme_before;fake_icon_color=icon_before;frame_cb(nullptr);
+  for(int i=0;i<24;++i){pos_icon(i);item_colors_cb(preload_items[i],col_a,col_b,col_c);}}
  for(int i=0;i<24;++i)assert(hd_weapon_images[i]>0&&hd_weapon_items[i]==preload_items[i]&&hd_weapon_ids[i]==runtime_fixture::hud_id(i+1));
  // A different item sharing a name must stay native and must not evict the cache.
  ram[0x00139568+63]=63;put(0x00239BA0+63*0xE0+8,0x3100);put(0x00239BA0+63*0xE0+0x3c,60025);
@@ -1214,7 +1271,7 @@ int main(){
  input_state.pointer_inside=1;input_state.pointer_x=.097f+2*.105f;input_state.pointer_y=.18f+3*.113f;input_state.mouse_dy=1;++input_state.tick;press(0);assert(get(wo+0x4fc)==2&&get(wo+0x500)==3);
  input_state.mouse_dy=0;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);
  input_state.pointer_x=.99f;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(wo+0x4fc)==2);input_state.mouse_pressed=0;
- put(state_addr+0x18,wr);assert(lookup_cb(0x2d4f)==int32_t(fake_exit));frame_cb(nullptr);assert(!weapons.source&&!snapshot.visible);for(unsigned i=0;i<3;++i)assert(get(wo+wl[i]+0x40)==strings[i]);
+ put(state_addr+0x18,wr);assert(lookup_cb(0x2d4f)==int32_t(fake_exit));frame_cb(nullptr);assert(!weapons.source&&!snapshot.visible);for(unsigned i=0;i<3;++i)assert(get(wo+wl[i]+0x40)==strings[i]&&get(0x00511100u+i*16)==float_bits(1.f));
  put(state_addr+0x18,0);put(state_addr+0x14,wp);put(wo+0x500,6);frame_cb(nullptr);assert(!weapons.source&&get(wo+0x250)==title_string);
  put(wo+0x500,2);put(wp+0xe0,0);frame_cb(nullptr);assert(!weapons.source);put(wp+0xe0,wr);
  frame_cb(nullptr);assert(weapons.source==wp);std::memcpy(ram+wo+0x4b8,"",1);frame_cb(nullptr);assert(snapshot.version.empty());
@@ -2271,6 +2328,20 @@ int main(){
          // Another text of the game has no title; an odd one stays the game's.
          put(0x001A8A54,str+0x80*13);frame_cb(nullptr);assert(snapshot.title.empty()&&snapshot.note=="Just words");
          put(0x001A8A4C,str+0x80*13);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);put(0x001A8A4C,0);
+         // Challenge Mode's question: a wide window, one answer to a row (0.3.2-dev.7).
+         {
+             constexpr uint32_t body_at=0x00702000,first_at=0x00702400,second_at=0x00702480;
+             std::strcpy(reinterpret_cast<char*>(ram+body_at),"Congratulations! You have the choice to go back in time before you defeated Qwark or play a new game in Challenge mode. Challenge mode is a good way to earn tons of bolts by playing a tougher version of the game. You get to keep all your weapons and you can upgrade them further by purchasing Mega upgrades at the vendor. Check out the Specials Menu for new features!");
+             std::strcpy(reinterpret_cast<char*>(ram+first_at),"\x11 Challenge Mode");std::strcpy(reinterpret_cast<char*>(ram+second_at),"\x10 Timewarp to before you defeated Qwark.");
+             put(0x001A8A54,body_at);put(0x001A8A4C,first_at);put(0x001A8A50,second_at);frame_cb(nullptr);
+             assert(question.active&&snapshot.long_question&&snapshot.title.empty()&&question.answers.size()==2);
+             assert(question.answers[0].x==question.answers[1].x&&question.answers[1].y-question.answers[0].y>=question.answers[0].tall+question.answers[1].tall);
+             assert(question.answers[0].button==OPENRAC_PAD_CIRCLE&&question.answers[1].button==OPENRAC_PAD_CROSS);
+             const float kept_aspect=o.aspect;for(const float shape:{4.f/3.f,16.f/9.f,21.f/9.f}){o.aspect=shape;overlay_callback(nullptr,&o);}
+             o.aspect=kept_aspect;overlay_callback(nullptr,&o);
+             for(const auto& answer:std::vector<QuestionAnswer>(question.answers)){point(answer.x,answer.y);input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==answer.button);still();press(0);}
+             click_guard={};put(0x001A8A54,0);put(0x001A8A4C,0);put(0x001A8A50,0);frame_cb(nullptr);assert(question.active&&!snapshot.long_question);
+         }
          put(modal+0x40,10);frame_cb(nullptr);assert(!question.active);put(modal+0x40,9);frame_cb(nullptr);assert(question.active);
          put(game_addr,3);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);
          std::memcpy(ram+modal,modal_before.data(),modal_before.size());std::memcpy(ram+0x001A8A4C,own_before.data(),own_before.size());
@@ -2354,6 +2425,13 @@ int main(){
          for(uint32_t i=0;i<7;++i){const auto& d=*std::find_if(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[&](const IconDraw& x){return x.icon==0xEA40+i;});
              const float gx=64.f+(wx[i]+16.f)*.75f,gy=(wy[i]+16.f)*448.f/416.f;
              assert(std::abs(d.x-gx)<1.2f&&std::abs(d.y-gy)<1.2f&&std::abs(d.hw-11.25f)<.01f&&d.tint==guest_to_overlay(0x60F0F0B0u));}
+         // Slim's Endgame's border, on the wheel and on the grid beside it.
+         {const int item=preload_items[0];const uint8_t rec=ram[0x00139568+item];const uint32_t at=0x00239BA0+uint32_t(rec)*0xE0,icon=get(at+0x3c),text=get(at+8);
+          ram[0x00139568+item]=rec;put(at+8,0x31F0);put(at+0x3c,0xEA42);extra_lookup=[](int32_t id)->int32_t{return id==0x31F0?0x00630F00:0;};
+          std::strcpy(reinterpret_cast<char*>(ram+0x00630F00),"Platinum Hyper Heavy Lancer");endgame_loaded=true;frame_cb(nullptr);
+          for(const auto& d:snapshot.icon_draws)assert(d.outline==(d.icon==0xEA42?0xFF9600FFu:0u));
+          assert(draws()==7);endgame_loaded=false;extra_lookup=nullptr;put(at+8,text);put(at+0x3c,icon);frame_cb(nullptr);
+          for(const auto& d:snapshot.icon_draws)assert(!d.outline);}
          // The game rewrites the RGB each tick and keeps the alpha.
          put(colour(2),0x00112233u);frame_cb(nullptr);assert(get(colour(2))==0x00112233u);
          assert(std::any_of(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[](const IconDraw& d){return d.icon==0xEA42&&d.tint==guest_to_overlay(0x60112233u);}));
