@@ -2,11 +2,18 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
-## 2026-12-31 — 0.3.2-dev.6 A readable Challenge Mode question
+## 2026-12-31 — 0.3.2-dev.7 A readable Challenge Mode question
 
 - glawks: the question after the last boss was "so hard to see". It shared the quit question's small window: the text went down to size 10 and the second answer's key shrank to a dot.
 - A question with a long text or a long answer now has a wide window, text up to size 18 and one answer under the other, as in the game's own layout. The rows can be clicked. Short questions (quit) are unchanged.
 - Tested: UBSan mock (the full text at 4:3, 16:9 and 21:9, a click on each answer), renders with the real fonts, words and layout tests, Windows cross-build. Never run in the game. glawks to check: the question after Qwark by keyboard, mouse and controller, and the quit question.
+
+## 2026-12-31 — 0.3.2-dev.6 The tier borders of Slim's Endgame
+
+- glawks on dev.5: Endgame's Platinum colour is right in the Weapons menu, Hyper is not. Endgame (1.0.25, `outlines.h`) keeps the icon's colour and draws a 1.5 pixel border round it in the tier's colour for Hyper, Seraph, Quantum and Experimental, with the game's own sprites. Native+ hides the native icon, and the border went with it.
+- `draw_icon` draws that border from the upscaled icon's shape, on Weapons, the Quick Select grid and the wheel. Endgame gives no other mod the tier, so it is read from the weapon's name ("Platinum Hyper Tetrabomb Gun"), only with Endgame loaded. Its four colours are copied from its source and must follow if Slim changes them.
+- dev.5's question for the colours could make Endgame draw outside the game's own drawing; `NoWeaponsIcon` prevents that.
+- Tested: UBSan mock (the four tiers, later tiers, no Endgame, both load orders, the wheel and grid), words and layout tests, Windows cross-build. Never run in the game. glawks to check: a Hyper weapon on Weapons and Quick Select, and a Carbonox one, which has a solid colour and no border.
 
 ## 2026-12-31 — 0.3.2-dev.5 Weapon icons keep their own colours
 
@@ -26,10 +33,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks's capture of Dead Aim's settings on the title screen: the prompt box's fill stopped 25 pixels (of 1440) above its frame and a strip under the title had none. The game's fill ends where its own wide rim begins, which Native+ does not draw. The same picture is used for Video, Keyboard and Mouse and mods' pages, in a level too.
 - The banner and the prompt box in `save_shell::submenu` are now that much shorter, so their inner lines sit on the fill's end; the thin gap under the title's inner line is drawn by Native+.
 - Tested: the new frame laid over the capture's measured fill edges, UBSan mock, words and layout tests, Windows cross-build. Never run in the game. glawks to check: those pages at the title and in a level.
-
-## 2026-12-30 — 0.3.2-dev.2 No flash of the game's menu when a page opens
-
-- glawks: some menus are hidden quicker than others. In the code every page had one tick of the game's own art: the game draws a page the tick it is entered, before `on_frame` runs. The Help and Specials sub-pages, Keyboard and Mouse, Video, Save and Load took longer, because they share one picture set that was redrawn on opening (16 to 19 ms).
-- `hide_first_draw` now hides a page's widgets the tick before it is entered, and behind a question or message, and the page's own code takes over after that. A page that stays native is remembered and only blank for its first tick once per load. The Help Log's text loader is left alone, as it hides itself. The quit question is taken in the pad read, before its first draw.
-- A thread draws the 13 window picture sets once at load, as runs in memory; opening a page only uploads them (`start_window_art`).
-- Tested: UBSan mock (17 page openings tick by tick, memory the same afterwards, the question, the picture sets), words and layout tests, Windows cross-build. Never run in the game. glawks to check: every menu for a flash on opening, going back and after the quit question, and that no page stays blank.

@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.2-dev.6";
+constexpr char version[] = "0.3.2-dev.7";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -111,6 +111,7 @@ std::array<int,icon_slots> hd_weapon_items{};
 std::array<unsigned,icon_slots> hd_weapon_ids{};
 std::array<unsigned,icon_slots> hd_icon_frames{};
 std::array<uint32_t,icon_slots> hd_weapon_tints{};
+std::array<uint32_t,24> hd_weapon_outlines{}; // Slim's Endgame's tier borders, overlay colours; 0 none
 // Wanted page icons (slot 24+i), from the grids' own cell tables.
 struct PageIcon { unsigned icon=0,frame=0;int item=0; bool operator==(const PageIcon& o)const{return icon==o.icon&&frame==o.frame;} };
 std::array<PageIcon,standin_slot-weapon_icon_slots> page_icon_keys{};
@@ -548,7 +549,7 @@ std::string screen_title, screen_hint;
 struct SlotMark { float x=0,y=0; bool equipped=false; };
 // A page grid icon Native+ draws in place of the native one (dev.90):
 // overlay units, the icon slot to draw and the colour the game would use.
-struct IconDraw { float x=0,y=0,hw=0,hh=0; int slot=-1; unsigned icon=0,frame=0; uint32_t tint=0xffffffffu; float v0=0,v1=1; };
+struct IconDraw { float x=0,y=0,hw=0,hh=0; int slot=-1; unsigned icon=0,frame=0; uint32_t tint=0xffffffffu; float v0=0,v1=1; uint32_t outline=0; };
 // ink (dev.113): low byte 0 white, 1 the theme's light colour (selected or
 // earned), 2 grey (locked); bits 8..15 an alpha in place of the colour's own
 // (0 keeps it): the five-row Specials lists fade their outer rows.
@@ -1350,6 +1351,12 @@ void find_weapon_framework(){
         return;
     }
 }
+bool endgame_loaded=false,asking_names=false;
+void find_endgame(){
+    endgame_loaded=false;
+    for(int i=0,n=api->mod_count();i<n;++i){openrac_mod_entry e{};e.size=sizeof e;if(api->mod_entry(i,&e)==OPENRAC_HOOK_OK&&safe(e.id)=="rac2-slims-endgame")endgame_loaded=true;}
+    if(endgame_loaded)log(OPENRAC_LOG_INFO,"Native+ Slim's Endgame found: tier borders drawn round its icons");
+}
 bool framework_page(orw_menu_page& page){
     page={};page.size=sizeof page;
     return weapon_framework&&weapon_framework->menu_page(&page)==ORW_OK&&page.screen!=ORW_SCREEN_NONE;
@@ -1478,7 +1485,7 @@ int hd_item_slot(int32_t item,std::string* observed=nullptr,unsigned* hud_id=nul
 void clear_runtime_icons(){
     stop_plksr();
     if(api&&api->overlay_image_destroy)for(int image:hd_weapon_images)if(image>0)api->overlay_image_destroy(self,image);
-    hd_weapon_images.fill(-1);hd_weapon_items.fill(-1);hd_weapon_ids.fill(0);hd_icon_frames.fill(0);hd_weapon_tints.fill(0xffffffffu);
+    hd_weapon_images.fill(-1);hd_weapon_items.fill(-1);hd_weapon_ids.fill(0);hd_icon_frames.fill(0);hd_weapon_tints.fill(0xffffffffu);hd_weapon_outlines.fill(0);
     page_icon_keys.fill({});page_icons_complete=false;page_icons_sample.clear();
     hd_weapon_seen.store(0);runtime_hud.clear();runtime_ready=false;runtime_attempted=false;runtime_preload_complete=false;runtime_level=-1;runtime_loads=0;
 }
@@ -1683,6 +1690,21 @@ void preload_runtime_icons(){
 // returned, so the colour is asked again through the game's own function, which
 // runs every mod's hook. Once a tick while icons show: NG++'s colours can cycle.
 bool asking_item_colours=false;
+// Slim's Endgame draws its tier border with the game's sprites from inside
+// Item_Colors, when the Weapons page's icon widget holds the weapon asked for.
+// Without an icon id there it only answers: Native+ draws the border itself,
+// and nothing may be drawn outside the game's own drawing.
+struct NoWeaponsIcon {
+    uint32_t pair=0,icon=0;
+    NoWeaponsIcon(){
+        const auto g=relocate(0x001A8CFCu),gui=guest_range(g,4)?read_word(g):0;
+        if(!guest_range(gui,0x39a94))return;
+        const auto at=read_word(menu_object(gui,0x39590u)+0x378+0x34);
+        if(guest_range(at,4)){pair=at;icon=read_word(at);write_word(at,0);}
+    }
+    ~NoWeaponsIcon(){if(pair)write_word(pair,icon);}
+    NoWeaponsIcon(const NoWeaponsIcon&)=delete;NoWeaponsIcon& operator=(const NoWeaponsIcon&)=delete;
+};
 ItemColors item_colours_entry(){
     static const openrac_api* asked=nullptr;static ItemColors entry=nullptr;
     // An unknown name costs OpenRAC a walk through all functions: ask once.
@@ -1695,7 +1717,7 @@ void refresh_item_colours(){
     const auto entry=item_colours_entry();if(!entry)return;
     uint32_t saved=0;const auto room=api->stack_push(16,&saved);
     if(item_color_output(room)&&item_color_output(room+8)){
-        asking_item_colours=true;
+        const NoWeaponsIcon quiet;asking_item_colours=true;
         for(int item:preload_items){
             auto& colour=item_icon_colour[unsigned(item)];
             if(!colour)continue; // not shown yet
@@ -1708,10 +1730,59 @@ void refresh_item_colours(){
     }
     api->stack_pop(saved);
 }
+// Slim's Endgame puts a border in the tier's colour round the icons of its
+// first four tiers (Hyper to Experimental; outlines.h, tiers_data.h of 1.0.25).
+// It gives no other mod the tier, but its weapon names start with it:
+// "Platinum Hyper Tetrabomb Gun". Later tiers colour the whole icon instead.
+std::vector<std::pair<unsigned,uint32_t>> icon_outlines; // HUD icon, overlay colour
+uint32_t endgame_border(const std::string& full){
+    std::string_view name=full;
+    for(std::string_view metal:{"Platinum ","Gold "})if(name.substr(0,metal.size())==metal){name.remove_prefix(metal.size());break;}
+    constexpr std::pair<std::string_view,uint32_t> tiers[]={{"Hyper ",0xFF9600FFu},{"Seraph ",0xC9768BFFu},{"Quantum ",0x6E038FFFu},{"Experimental ",0x094122FFu}};
+    for(const auto& t:tiers)if(name.substr(0,t.first.size())==t.first)return t.second;
+    return 0;
+}
+std::string shown_game_text(int32_t id,size_t cap);
+void refresh_icon_outlines(){
+    icon_outlines.clear();
+    if(!endgame_loaded||!original_text_lookup)return;
+    const auto map=relocate(0x00139568u),table=relocate(0x00239BA0u);
+    if(!guest_range(map,128)||!guest_range(table,0xE0u*128))return;
+    asking_names=true;
+    for(int item:preload_items){
+        const unsigned rec=api->memory[map+unsigned(item)];if(rec>=128)continue;
+        const auto record=table+rec*0xE0u,text=read_word(record+8);if(!text)continue;
+        if(const auto colour=endgame_border(shown_game_text(int32_t(text),96)))
+            icon_outlines.push_back({unsigned(api->memory[record+0x3c])|(unsigned(api->memory[record+0x3d])<<8),colour});
+    }
+    asking_names=false;
+}
+uint32_t icon_outline(unsigned icon){
+    for(const auto& o:icon_outlines)if(o.first==icon)return o.second;
+    return 0;
+}
+// The icon's shape in the border's colour, 1.5 of its 32 pixels out all round,
+// under the icon. Then the icon is drawn solid, or the border shows through.
+void draw_icon(const openrac_overlay* o,int image,const float* q,const float* uv,uint32_t tint,uint32_t outline){
+    if(outline){
+        const float rx=(q[2]-q[0])*1.5f/32.f,ry=(q[5]-q[1])*1.5f/32.f/(uv[5]-uv[1]);
+        constexpr float ways[][2]={{1,0},{.866f,.5f},{.5f,.866f},{0,1},{-.5f,.866f},{-.866f,.5f},{-1,0},{-.866f,-.5f},{-.5f,-.866f},{0,-1},{.5f,-.866f},{.866f,-.5f}};
+        for(const auto& way:ways){
+            float at[8];for(int i=0;i<4;++i){at[2*i]=q[2*i]+rx*way[0];at[2*i+1]=q[2*i+1]+ry*way[1];}
+            o->image_quad(o->context,image,at,uv,outline);
+        }
+        tint|=0xFFu;
+    }
+    o->image_quad(o->context,image,q,uv,tint);
+}
 bool quick_select_themed();
 void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t tint){
     if(!original_item_colors)return;
-    original_item_colors(item,first,second,tint);
+    // Endgame loaded before Native+: its border would show under Native+'s icon.
+    const auto known=endgame_loaded&&!asking_item_colours&&hd_weapon_icons&&weapons.themed?std::find(preload_items.begin(),preload_items.end(),item):preload_items.end();
+    if(known!=preload_items.end()&&(hd_weapon_seen.load()&(1u<<(known-preload_items.begin())))){
+        const NoWeaponsIcon quiet;original_item_colors(item,first,second,tint);
+    }else original_item_colors(item,first,second,tint);
     if(asking_item_colours)return;
     if(item==33&&weapons.source&&equipment_page_current(weapons.source)){++custom_glow.calls;watch_custom_glow();}
     // With item_colours_entry this is only the first guess, until the next
@@ -1797,7 +1868,7 @@ bool help_text_blanked(int32_t text_id);
 int32_t equipment_text_lookup(int32_t text_id){
     if(!original_text_lookup)return 0;
     const auto result=original_text_lookup(text_id);
-    if(!blank_text||!result||uint32_t(result)==blank_text)return result;
+    if(asking_names||!blank_text||!result||uint32_t(result)==blank_text)return result;
     if(editor_text_hook(text_id,result))return int32_t(blank_text);
     if(help_text_blanked(text_id))return int32_t(blank_text);
     openrac_play_status st{};
@@ -2450,7 +2521,7 @@ void apply_wheel_icons(uint32_t obj,Snapshot& next,std::string& sample){
         value=(value&0x00ffffffu)|cell.alpha;
         const auto centre=wheel_slot_centre(px+hud_hw,py+hud_hh);
         const float size=wheel_icon_size/32.f;
-        next.icon_draws.push_back({64.f+centre.first*hud_to_overlay_x,centre.second*hud_down(),hud_hw*size*hud_to_overlay_x,hud_hh*size*hud_down(),slot,icon,frame,guest_to_overlay(value)});
+        next.icon_draws.push_back({64.f+centre.first*hud_to_overlay_x,centre.second*hud_down(),hud_hw*size*hud_to_overlay_x,hud_hh*size*hud_down(),slot,icon,frame,guest_to_overlay(value),0,1,icon_outline(icon)});
         ++drawn;
     }
     sample+=" wheel=Native+ "+std::to_string(drawn);
@@ -2502,7 +2573,7 @@ void apply_page_icons(const NativeLayout& layout,uint32_t obj,Snapshot& next,std
                 uint32_t tint=cell.disabled?0x80808080u:0x60F0F0B0u;
                 if(g.meter&&cell.item>0&&cell.item<128&&item_icon_colour[cell.item])tint=item_icon_colour[cell.item];
                 const float gx=geo.isx*col+geo.ibx+ox+hud_hw+nudge,gy=geo.isy*row+geo.iby+oy+hud_hh;
-                draws.push_back({64.f+gx*hud_to_overlay_x,gy*hud_down(),hw,hh,slot,cell.icon,cell.frame,guest_to_overlay(tint)});
+                draws.push_back({64.f+gx*hud_to_overlay_x,gy*hud_down(),hw,hh,slot,cell.icon,cell.frame,guest_to_overlay(tint),0,1,g.meter?icon_outline(cell.icon):0u});
             }
         }
     }
@@ -2622,6 +2693,7 @@ void apply_native_chrome(View view,uint32_t obj,Snapshot& next){
     sample+=hidden?" frame=Native+":" frame=native";
     sample+=" slots="+std::to_string(marks.size());
     next.slot_marks=std::move(marks);
+    if(view==View::quick_select)refresh_icon_outlines();else icon_outlines.clear();
     apply_page_icons(*layout,obj,next,sample);
     if(view==View::quick_select)apply_wheel_icons(obj,next,sample);
     if(sample!=native_chrome_sample){native_chrome_sample=sample;log(OPENRAC_LOG_INFO,"Native+ equipment chrome: "+sample);}
@@ -3593,8 +3665,9 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
     // stay over it. They return as the game draws page 1's cells again.
     if(custom_weapon_page())hd_weapon_seen.store(0);
     if(use_hd&&hd_weapon_seen.load()){
-        refresh_item_colours();
+        refresh_item_colours();refresh_icon_outlines();
         std::lock_guard<std::mutex> lock(runtime_icons_mutex);
+        for(size_t i=0;i<preload_items.size();++i)hd_weapon_outlines[i]=icon_outline(hd_weapon_ids[i]);
         for(size_t i=0;i<preload_items.size();++i)if(const auto colour=item_icon_colour[unsigned(preload_items[i])];colour&&(hd_weapon_seen.load()&(1u<<i)))hd_weapon_tints[i]=guest_to_overlay(colour);
     }
     if(next.weapons_shell)next.page_line=take_page_line(ORW_SCREEN_WEAPONS);
@@ -6598,7 +6671,7 @@ void draw(void*,const openrac_overlay* o) {
                 const float cy=(164.f+104.9f*(i/4))*448.f/928.f;
                 const float hw=36.f*512.f/1649.f,hh=36.f*448.f/928.f;
                 const float q[]={nx(cx-hw),cy-hh,nx(cx+hw),cy-hh,nx(cx-hw),cy+hh,nx(cx+hw),cy+hh};
-                o->image_quad(o->context,hd_weapon_images[i],q,uv,hd_weapon_tints[i]);
+                draw_icon(o,hd_weapon_images[i],q,uv,hd_weapon_tints[i],hd_weapon_outlines[i]);
             }
         }
         p.equipment_label(nx(157+shift-(s.page_line.empty()?0:page_line_room)),35.5f,20,white,s.title,(s.page_line.empty()?145.f:92.f)*native_scale);
@@ -6685,7 +6758,7 @@ void draw(void*,const openrac_overlay* o) {
                     if(d.slot<0||d.slot>=icon_slots||hd_weapon_images[d.slot]<=0||hd_weapon_ids[d.slot]!=d.icon||hd_icon_frames[d.slot]!=d.frame)continue;
                     const float q[]={nx(d.x-d.hw),d.y-d.hh,nx(d.x+d.hw),d.y-d.hh,nx(d.x-d.hw),d.y+d.hh,nx(d.x+d.hw),d.y+d.hh};
                     const float cropped[]={0,d.v0,1,d.v0,0,d.v1,1,d.v1};
-                    o->image_quad(o->context,hd_weapon_images[d.slot],q,cropped,d.tint);
+                    draw_icon(o,hd_weapon_images[d.slot],q,cropped,d.tint,d.outline);
                 }
             }
         }
@@ -7124,7 +7197,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     // Resolve only, do not call native drawing functions outside their render pass.
     if(a->function) for(const char* name:{"func_0027F538","func_0027F5B8","func_00336320","func_0033C738"})
         log(OPENRAC_LOG_INFO,std::string("Native+ symbol ")+name+(a->function(name)?" available":" unavailable"));
-    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){find_weapon_framework();refresh();render();},nullptr);
+    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){find_weapon_framework();find_endgame();refresh();render();},nullptr);
     if(a->on_settings){
         const int result=a->on_settings(m,[](void*){
             read_pause_theme();

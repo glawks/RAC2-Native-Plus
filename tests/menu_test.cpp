@@ -1080,6 +1080,20 @@ int main(){
   show();frame_cb(nullptr);assert(all(0x80FFD4C0u)&&!stack_depth);
   show();assert(all(0x80FFD4C0u)); // not the game's colour in between
   later_mod_rgb=0x000000FFu;frame_cb(nullptr);assert(all(0x800000FFu)); // a tier's cycling colour
+  // Slim's Endgame: a border in the tier's colour, known by the weapon's name.
+  // It would draw one itself while the page's icon widget holds an icon.
+  {const uint32_t pair=0x00516500;put(wo+0x3AC,pair);put(pair,float_bits(60025.f));static bool drew;drew=false;
+   framework_swaps=[]()->int{drew|=get(0x00516500)!=0;return 0;};
+   const auto kept=std::string(reinterpret_cast<char*>(ram+0x00610000));
+   const auto name=[&](const char* text){std::strcpy(reinterpret_cast<char*>(ram+0x00610000),text);frame_cb(nullptr);return hd_weapon_outlines[0];};
+   const auto quads=[&]{const int before=image_calls;overlay_callback(nullptr,&o);return image_calls-before;};
+   assert(!name("Platinum Hyper Heavy Lancer")&&!drew);const int plain=quads(); // without Endgame a name is only a name
+   endgame_loaded=true;
+   assert(name("Platinum Hyper Heavy Lancer")==0xFF9600FFu&&name("Gold Seraph Heavy Lancer")==0xC9768BFFu&&name("Quantum Zodiac")==0x6E038FFFu&&name("Platinum Experimental Heavy Lancer")==0x094122FFu);
+   assert(quads()==plain+12&&!hd_weapon_outlines[1]&&get(pair)==float_bits(60025.f));
+   show();assert(!drew); // nor in the game's own drawing, under Native+'s icon
+   assert(!name("Carbonox II Heavy Lancer")&&!name("Platinum Ultra Heavy Lancer")&&quads()==plain&&!drew);
+   assert(name("Platinum Hyper Heavy Lancer"));endgame_loaded=false;assert(!name(kept.c_str()));framework_swaps=nullptr;put(wo+0x3AC,0);frame_cb(nullptr);}
   later_mod_rgb=0;fake_icon_color=0x8080C0FFu;frame_cb(nullptr);assert(all(0x8080C0FFu)&&hd_weapon_seen.load()==0xFFFFFFu);
   const int asked=colours_asked;frame_cb(nullptr);assert(colours_asked==asked+24);
   a.function=function_before;a.stack_push=nullptr;a.stack_pop=nullptr;api=api_before;
@@ -2295,7 +2309,7 @@ int main(){
          // Another text of the game has no title; an odd one stays the game's.
          put(0x001A8A54,str+0x80*13);frame_cb(nullptr);assert(snapshot.title.empty()&&snapshot.note=="Just words");
          put(0x001A8A4C,str+0x80*13);frame_cb(nullptr);assert(!question.active&&snapshot.view!=View::question);put(0x001A8A4C,0);
-         // Challenge Mode's question: a wide window, one answer to a row (0.3.2-dev.6).
+         // Challenge Mode's question: a wide window, one answer to a row (0.3.2-dev.7).
          {
              constexpr uint32_t body_at=0x00702000,first_at=0x00702400,second_at=0x00702480;
              std::strcpy(reinterpret_cast<char*>(ram+body_at),"Congratulations! You have the choice to go back in time before you defeated Qwark or play a new game in Challenge mode. Challenge mode is a good way to earn tons of bolts by playing a tougher version of the game. You get to keep all your weapons and you can upgrade them further by purchasing Mega upgrades at the vendor. Check out the Specials Menu for new features!");
@@ -2392,6 +2406,13 @@ int main(){
          for(uint32_t i=0;i<7;++i){const auto& d=*std::find_if(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[&](const IconDraw& x){return x.icon==0xEA40+i;});
              const float gx=64.f+(wx[i]+16.f)*.75f,gy=(wy[i]+16.f)*448.f/416.f;
              assert(std::abs(d.x-gx)<1.2f&&std::abs(d.y-gy)<1.2f&&std::abs(d.hw-11.25f)<.01f&&d.tint==guest_to_overlay(0x60F0F0B0u));}
+         // Slim's Endgame's border, on the wheel and on the grid beside it.
+         {const int item=preload_items[0];const uint8_t rec=ram[0x00139568+item];const uint32_t at=0x00239BA0+uint32_t(rec)*0xE0,icon=get(at+0x3c),text=get(at+8);
+          ram[0x00139568+item]=rec;put(at+8,0x31F0);put(at+0x3c,0xEA42);extra_lookup=[](int32_t id)->int32_t{return id==0x31F0?0x00630F00:0;};
+          std::strcpy(reinterpret_cast<char*>(ram+0x00630F00),"Platinum Hyper Heavy Lancer");endgame_loaded=true;frame_cb(nullptr);
+          for(const auto& d:snapshot.icon_draws)assert(d.outline==(d.icon==0xEA42?0xFF9600FFu:0u));
+          assert(draws()==7);endgame_loaded=false;extra_lookup=nullptr;put(at+8,text);put(at+0x3c,icon);frame_cb(nullptr);
+          for(const auto& d:snapshot.icon_draws)assert(!d.outline);}
          // The game rewrites the RGB each tick and keeps the alpha.
          put(colour(2),0x00112233u);frame_cb(nullptr);assert(get(colour(2))==0x00112233u);
          assert(std::any_of(snapshot.icon_draws.begin(),snapshot.icon_draws.end(),[](const IconDraw& d){return d.icon==0xEA42&&d.tint==guest_to_overlay(0x60112233u);}));
