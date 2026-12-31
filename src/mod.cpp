@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.2-dev.5";
+constexpr char version[] = "0.3.2-dev.6";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1447,6 +1447,7 @@ int equipped_weapon_cell(){
     if(items)return items==1?by_item:-1;
     return same==1?by_record:-1;
 }
+uint32_t guest_to_overlay(uint32_t v);
 bool item_color_output(uint32_t address){
     return api&&api->memory&&!(address&3u)&&address>=0xE0000000u&&address<=0xE00FFFFCu;
 }
@@ -1677,12 +1678,45 @@ void preload_runtime_icons(){
     }
     page_icons_complete=!page_pending;
 }
+// Mods that colour weapon icons (NG++ by tier, Platinum Weapons) take the same
+// hook. One loaded after Native+ writes its colour after Native+'s hook has
+// returned, so the colour is asked again through the game's own function, which
+// runs every mod's hook. Once a tick while icons show: NG++'s colours can cycle.
+bool asking_item_colours=false;
+ItemColors item_colours_entry(){
+    static const openrac_api* asked=nullptr;static ItemColors entry=nullptr;
+    // An unknown name costs OpenRAC a walk through all functions: ask once.
+    if(asked!=api){asked=api;entry=api->function?reinterpret_cast<ItemColors>(api->function("Item_Colors")):nullptr;
+        log(OPENRAC_LOG_INFO,std::string("Native+ icon colours: ")+(entry?"asked with every mod's hook":"from Native+'s own hook only"));}
+    return entry;
+}
+void refresh_item_colours(){
+    if(!original_item_colors||!api->stack_push||!api->stack_pop)return;
+    const auto entry=item_colours_entry();if(!entry)return;
+    uint32_t saved=0;const auto room=api->stack_push(16,&saved);
+    if(item_color_output(room)&&item_color_output(room+8)){
+        asking_item_colours=true;
+        for(int item:preload_items){
+            auto& colour=item_icon_colour[unsigned(item)];
+            if(!colour)continue; // not shown yet
+            std::memset(api->memory+room,0,12);
+            entry(item,room,room+4,room+8);
+            uint32_t value;std::memcpy(&value,api->memory+room+8,4);
+            if(value>>24)colour=value;
+        }
+        asking_item_colours=false;
+    }
+    api->stack_pop(saved);
+}
 bool quick_select_themed();
 void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t tint){
     if(!original_item_colors)return;
     original_item_colors(item,first,second,tint);
+    if(asking_item_colours)return;
     if(item==33&&weapons.source&&equipment_page_current(weapons.source)){++custom_glow.calls;watch_custom_glow();}
-    if(item>0&&item<128&&item_color_output(tint))std::memcpy(&item_icon_colour[unsigned(item)],api->memory+tint,4);
+    // With item_colours_entry this is only the first guess, until the next
+    // refresh; writing it each tick would flicker against a later mod's colour.
+    if(item>0&&item<128&&item_color_output(tint)&&(!item_icon_colour[unsigned(item)]||!item_colours_entry()))std::memcpy(&item_icon_colour[unsigned(item)],api->memory+tint,4);
     // The game shows an empty wheel slot's XP bar full (meter 100 of 100,
     // menu_update_eight_item_rows). A see-through fill makes it empty. The
     // bar's own visibility must stay: Custom Weapon Framework reads it.
@@ -1695,9 +1729,10 @@ void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t 
     if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!weapon_identity(weapons,st))return;
     if(!item_color_output(first)||!item_color_output(second)||!item_color_output(tint)||first==second||first==tint||second==tint)return;
     const auto& palette=weapon_palettes[weapon_theme_index];
-    if(weapon_theme_index!=0)for(auto addr:{first,second,tint}){
+    // The XP bar only: icons keep the game's colour, or another mod's.
+    if(weapon_theme_index!=0)for(auto addr:{first,second}){
         uint32_t value;std::memcpy(&value,api->memory+addr,4);
-        value=theme_guest_blue(value,addr==tint?palette.icon:palette.classic_edge);
+        value=theme_guest_blue(value,palette.classic_edge);
         std::memcpy(api->memory+addr,&value,4);
     }
     if(!hd_weapon_icons)return;
@@ -1735,9 +1770,9 @@ void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t 
     }
     report("preloaded cache");
     uint32_t value;std::memcpy(&value,api->memory+tint,4);
-    // The generated image is a white alpha mask. Keep native/themed version
-    // colours (including upgrades) with straight-alpha overlay tint.
-    hd_weapon_tints[slot]=((value&255u)<<24)|((value&0xff00u)<<8)|((value&0xff0000u)>>8)|std::min(255u,((value>>24)*255u+64u)/128u);
+    // The generated image is a white alpha mask, drawn in the icon's own
+    // colour (version, or another mod's; see refresh_item_colours).
+    hd_weapon_tints[slot]=guest_to_overlay(item_icon_colour[unsigned(item)]);
     value&=0x00ffffffu; // icon alpha only; XP bar colours remain intact
     std::memcpy(api->memory+tint,&value,4);
     hd_weapon_seen.fetch_or(1u<<slot,std::memory_order_relaxed);
@@ -2441,6 +2476,7 @@ void apply_page_icons(const NativeLayout& layout,uint32_t obj,Snapshot& next,std
     // icons centred on it sat half an icon up and left of the cells).
     const float hud_hw=sx<=4.f?16.f*sx:sx*.5f,hud_hh=sy<=4.f?16.f*sy:sy*.5f;
     const float hw=hud_hw*hud_to_overlay_x,hh=hud_hh*hud_down();
+    if(std::any_of(layout.grids.begin(),layout.grids.end(),[](const NativeGridSpec& g){return g.meter;}))refresh_item_colours();
     std::set<int> items;std::vector<IconDraw> draws;unsigned missing=0;
     {   std::lock_guard<std::mutex> lock(runtime_icons_mutex);
         for(const auto& g:layout.grids){
@@ -3556,6 +3592,11 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
     // The game draws the framework's page itself: page 1's icons must not
     // stay over it. They return as the game draws page 1's cells again.
     if(custom_weapon_page())hd_weapon_seen.store(0);
+    if(use_hd&&hd_weapon_seen.load()){
+        refresh_item_colours();
+        std::lock_guard<std::mutex> lock(runtime_icons_mutex);
+        for(size_t i=0;i<preload_items.size();++i)if(const auto colour=item_icon_colour[unsigned(preload_items[i])];colour&&(hd_weapon_seen.load()&(1u<<i)))hd_weapon_tints[i]=guest_to_overlay(colour);
+    }
     if(next.weapons_shell)next.page_line=take_page_line(ORW_SCREEN_WEAPONS);
     candidate.themed=next.weapons_shell;
     weapons=candidate;weapons_probe_sample.clear();

@@ -80,7 +80,7 @@ Entry points: `openrac_mod_load`, `openrac_mod_unload`, and the SDK mod-definiti
 | `on_overlay_phases(... OPENRAC_OVERLAY_MENU)` → `draw()` | Draw 512×448 reference-coordinate UI using SDK overlay primitives |
 | SDK UI `event()`, `render()`, `back()` | Mods browser, Native+ hub, settings and navigation |
 | `Text_ById` → `equipment_text_lookup` | Scoped native prompt/name replacement using a guest whitespace string, chained original |
-| `Item_Colors` → `equipment_item_colors` | Preserve original behaviour, optionally tint native item colours and suppress matching native icon alpha only |
+| `Item_Colors` → `equipment_item_colors` | Preserve original behaviour, theme the XP bar's blue only (icons keep their colour, dev.5 of 0.3.2) and suppress matching native icon alpha only |
 | `on_settings` | Read new values and refresh settings presentation |
 | unload | Restore native changes, release textures and clear state |
 
@@ -186,7 +186,7 @@ flowchart TD
 
 **Scheduling:** `preload_runtime_icons()` only during playable game phase and with relevant renderer settings/hook APIs. It reads the 24 known item records from the relocated item-map/table, up to four changed or missing textures per tick. It runs synchronously on the game thread, not a worker. No disk reading, generation or texture upload inside the drawing/item-colour hook. Early Weapons visit remains native; replacement eligibility is latched for that visit once preload completed. A failed slot remains native without blocking the others. Cache invalidates on level/load, actual ID or style/method change.
 
-**Draw:** `equipment_item_colors` chains original first; validated item name, native grid position and matching texture gate the native icon's alpha suppression. Overlay draws neutral straight-alpha silhouette with the original/themed tint. If anything fails, do not erase the original icon. Remaining one-frame native-to-overlay transition behaviour should be verified rather than assuming zero flicker.
+**Draw:** `equipment_item_colors` chains original first; validated item name, native grid position and matching texture gate the native icon's alpha suppression. Overlay draws neutral straight-alpha silhouette with the icon's own colour, as the game and every other mod's hook leave it (`refresh_item_colours`). If anything fails, do not erase the original icon. Remaining one-frame native-to-overlay transition behaviour should be verified rather than assuming zero flicker.
 
 ### 5.3 Upscaler choices
 
