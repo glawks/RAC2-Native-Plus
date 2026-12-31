@@ -51,6 +51,9 @@ static constexpr uint32_t fake_blank=0x00516000, fake_exit=0x00515200, fake_equi
 static int32_t(*extra_lookup)(int32_t)=nullptr;static bool extra_lookup2=false;
 static int32_t fake_lookup(int32_t text_id){if(extra_lookup){if(extra_lookup2&&text_id==0x31FE){std::memcpy(ram+0x00630800,"Specials Menu",14);return 0x00630800;}if(const auto r=extra_lookup(text_id))return r;}if(text_id>=0x3100&&text_id<0x3118)return 0x00610000+(text_id-0x3100)*128;switch(text_id){case 0x2d4f:return fake_exit;case 0x2d5b:return fake_equip;case 0x3010:return fake_swing;case 0x3011:return fake_boot;case 0x3012:return 0x00516200;case 0x3200:return 0x00611000;default:return 0;}}
 
+// Every mod's hook, as api->function gives it: a mod loaded after Native+ renames one text.
+static int32_t later_mod_text=0;
+static int32_t all_texts(int32_t id){const auto text=lookup_cb(id);return later_mod_text&&id==later_mod_text?0x00610F80:text;}
 static std::string title_now;
 static std::vector<std::string> labels, footer_now;
 static openrac_ui_fn callback;
@@ -910,7 +913,16 @@ int main(){
  for(unsigned i=0;i<3;++i){auto pos=0x00511000u+i*16;put(wo+wl[i],pos);put(pos,float_bits(200.f));put(pos+4,float_bits(50.f));put(wo+wl[i]+0x40,strings[i]);put(wo+wl[i]+0x44,1);}
  pause_theme=PauseTheme::original; native_font_test=true; // Native pause presentation with enhanced equipment.
  put(state_addr+0x14,wp);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.view==View::weapons&&snapshot.title=="Weapons"&&snapshot.hint=="Ammo: 185/200"&&snapshot.version=="Lancer");opens_hidden(View::weapons);
- assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0);
+ assert(get(ww+0x10)==1&&get(wv+0x10)==13);for(auto off:wl)assert(get(wo+off+0x40)==0); // no visibility float: the text pointers
+ // With one, as in the game, the pointers stay for Endgame and the float comes back on leaving.
+ {for(unsigned i=0;i<3;++i){const auto gate=0x00511100u+i*16;put(wo+wl[i]+0x10,gate);put(gate,float_bits(1.f));}
+  const auto hidden=[&]{for(unsigned i=0;i<3;++i)if(get(0x00511100u+i*16)||get(wo+wl[i]+0x40)!=strings[i])return false;return true;};
+  const auto shown=[&]{for(unsigned i=0;i<3;++i)if(get(0x00511100u+i*16)!=float_bits(1.f)||get(wo+wl[i]+0x40)!=strings[i])return false;return true;};
+  for(unsigned i=0;i<3;++i)put(wo+wl[i]+0x40,strings[i]);
+  for(int visit=0;visit<3;++visit){frame_cb(nullptr);frame_cb(nullptr);assert(hidden()&&snapshot.version=="Lancer"&&snapshot.hint=="Ammo: 185/200");
+   put(state_addr+0x18,wr);frame_cb(nullptr);assert(!weapons.source&&shown());put(state_addr+0x18,0);}
+  put(wo+wl[2]+0x24,1);frame_cb(nullptr);assert(get(0x00511120u)==float_bits(1.f)&&!get(wo+wl[2]+0x40)); // shared float: as before
+  put(state_addr+0x18,wr);frame_cb(nullptr);assert(shown());put(state_addr+0x18,0);put(wo+wl[2]+0x24,0);frame_cb(nullptr);assert(hidden());}
  // Weapons: use the same D-pad route for both left-stick axes. Preserve
  // unrelated buttons, right stick, duplicate polls and native D-pad input.
  auto weapon_report=[&](uint8_t x,uint8_t y,uint16_t held=0,bool neutralized=true){
@@ -946,6 +958,11 @@ int main(){
  frame_cb(nullptr); // text capture must survive a tick between native and overlay drawing
  drawn_rects=0;drawn_text.clear();overlay_callback(nullptr,&o);assert(drawn_rects==0);assert(std::find(drawn_text.begin(),drawn_text.end(),"Lancer")!=drawn_text.end());
  assert(std::find(drawn_text.begin(),drawn_text.end(),"[Bksp] Exit")!=drawn_text.end()&&weapon_exit_replaced);
+ // The name stays centred while it fits, then moves, then shrinks; never under Exit or the slanted edge.
+ {const Paint p{&o};const auto at=[&](const char* text){drawn_text.clear();capture_ink=false;p.weapon_name(296,395.f,184,366,0xffffffff,text);assert(drawn_text.back()==text);return p.width(text,20.f);};
+  check_prompt_bounds=true;prompt_left=184;prompt_right=366;
+  for(const char* text:{"Lancer","Plasma Coil","Platinum Hyper Heavy Lancer","Platinum Experimental Heavy Bouncer","Platinum Experimental Ultra Mega Rocket Launcher"})at(text);
+  check_prompt_bounds=false;}
  assert(std::string(reinterpret_cast<char*>(ram+fake_exit))=="\x12 Exit");
  // Opt-in shell: four independent native sprite resources, original cell/cursor/preview untouched.
  constexpr uint32_t sprite_data=0x00518000;
@@ -1075,7 +1092,7 @@ int main(){
   a.stack_push=[](uint32_t size,uint32_t* saved)->uint32_t{assert(size>=12);++stack_depth;*saved=0xE00FE000u;return 0xE00FD000u;};
   a.stack_pop=[](uint32_t saved){assert(saved==0xE00FE000u);--stack_depth;};
   const auto function_before=a.function;const auto* api_before=api;
-  a.function=[](const char* name)->void*{return !std::strcmp(name,"Item_Colors")?reinterpret_cast<void*>(&all_item_colors):nullptr;};
+  a.function=[](const char* name)->void*{return !std::strcmp(name,"Item_Colors")?reinterpret_cast<void*>(&all_item_colors):!std::strcmp(name,"Text_ById")?reinterpret_cast<void*>(&all_texts):nullptr;};
   static openrac_api with_entry;with_entry=a;api=&with_entry; // asked once per interface
   show();frame_cb(nullptr);assert(all(0x80FFD4C0u)&&!stack_depth);
   show();assert(all(0x80FFD4C0u)); // not the game's colour in between
@@ -1085,7 +1102,9 @@ int main(){
   {const uint32_t pair=0x00516500;put(wo+0x3AC,pair);put(pair,float_bits(60025.f));static bool drew;drew=false;
    framework_swaps=[]()->int{drew|=get(0x00516500)!=0;return 0;};
    const auto kept=std::string(reinterpret_cast<char*>(ram+0x00610000));
-   const auto name=[&](const char* text){std::strcpy(reinterpret_cast<char*>(ram+0x00610000),text);frame_cb(nullptr);return hd_weapon_outlines[0];};
+   // As in a level: Native+'s own original has the game's name, and only the entry has Endgame's.
+   const auto at_before=a.function_at;static decltype(a.function_at) others;others=at_before;with_entry.function_at=[](uint32_t addr)->void*{assert(addr!=0x00288FB8u);return others(addr);};
+   const auto name=[&](const char* text){std::strcpy(reinterpret_cast<char*>(ram+0x00610F80),text);later_mod_text=0x3100;frame_cb(nullptr);assert(reinterpret_cast<char*>(ram+0x00610000)==kept);return hd_weapon_outlines[0];};
    const auto quads=[&]{const int before=image_calls;overlay_callback(nullptr,&o);return image_calls-before;};
    assert(!name("Platinum Hyper Heavy Lancer")&&!drew);const int plain=quads(); // without Endgame a name is only a name
    endgame_loaded=true;
@@ -1093,7 +1112,7 @@ int main(){
    assert(quads()==plain+12&&!hd_weapon_outlines[1]&&get(pair)==float_bits(60025.f));
    show();assert(!drew); // nor in the game's own drawing, under Native+'s icon
    assert(!name("Carbonox II Heavy Lancer")&&!name("Platinum Ultra Heavy Lancer")&&quads()==plain&&!drew);
-   assert(name("Platinum Hyper Heavy Lancer"));endgame_loaded=false;assert(!name(kept.c_str()));framework_swaps=nullptr;put(wo+0x3AC,0);frame_cb(nullptr);}
+   assert(name("Platinum Hyper Heavy Lancer"));endgame_loaded=false;assert(!name(kept.c_str()));later_mod_text=0;with_entry.function_at=at_before;framework_swaps=nullptr;put(wo+0x3AC,0);frame_cb(nullptr);}
   later_mod_rgb=0;fake_icon_color=0x8080C0FFu;frame_cb(nullptr);assert(all(0x8080C0FFu)&&hd_weapon_seen.load()==0xFFFFFFu);
   const int asked=colours_asked;frame_cb(nullptr);assert(colours_asked==asked+24);
   a.function=function_before;a.stack_push=nullptr;a.stack_pop=nullptr;api=api_before;
@@ -1252,7 +1271,7 @@ int main(){
  input_state.pointer_inside=1;input_state.pointer_x=.097f+2*.105f;input_state.pointer_y=.18f+3*.113f;input_state.mouse_dy=1;++input_state.tick;press(0);assert(get(wo+0x4fc)==2&&get(wo+0x500)==3);
  input_state.mouse_dy=0;input_state.mouse_pressed=OPENRAC_MOUSE_LEFT;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0);
  input_state.pointer_x=.99f;++input_state.tick;assert(press(OPENRAC_PAD_CROSS)==0&&get(wo+0x4fc)==2);input_state.mouse_pressed=0;
- put(state_addr+0x18,wr);assert(lookup_cb(0x2d4f)==int32_t(fake_exit));frame_cb(nullptr);assert(!weapons.source&&!snapshot.visible);for(unsigned i=0;i<3;++i)assert(get(wo+wl[i]+0x40)==strings[i]);
+ put(state_addr+0x18,wr);assert(lookup_cb(0x2d4f)==int32_t(fake_exit));frame_cb(nullptr);assert(!weapons.source&&!snapshot.visible);for(unsigned i=0;i<3;++i)assert(get(wo+wl[i]+0x40)==strings[i]&&get(0x00511100u+i*16)==float_bits(1.f));
  put(state_addr+0x18,0);put(state_addr+0x14,wp);put(wo+0x500,6);frame_cb(nullptr);assert(!weapons.source&&get(wo+0x250)==title_string);
  put(wo+0x500,2);put(wp+0xe0,0);frame_cb(nullptr);assert(!weapons.source);put(wp+0xe0,wr);
  frame_cb(nullptr);assert(weapons.source==wp);std::memcpy(ram+wo+0x4b8,"",1);frame_cb(nullptr);assert(snapshot.version.empty());

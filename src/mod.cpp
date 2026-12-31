@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.2-dev.7";
+constexpr char version[] = "0.3.2-dev.8";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1088,7 +1088,7 @@ void options_log(const std::string& msg) {
 }
 // Weapons uses the native item-grid renderer and the separate preview widget.
 // Only the three text-label pointers are suppressed; never hide either widget.
-struct WeaponText {uint32_t field=0, original=0, position=0;};
+struct WeaponText {uint32_t field=0, original=0, position=0, gate=0, shown=0;}; // gate: see hide_label
 struct WeaponsState {uint32_t source=0, object=0, widget=0, update=0, draw=0, preview=0, preview_update=0, preview_draw=0, loads=0;int level=-1;std::array<WeaponText,3> labels{};std::array<WeaponText,4> shell{};std::array<WeaponText,2> slots{};uint32_t origin=0, underlay_color=0, underlay_original=0, underlay_written=0;bool shell_conflict=false,slots_conflict=false,shift_conflict=false, themed=false;};
 WeaponsState weapons;
 using TextLookup=int32_t(*)(int32_t);
@@ -1112,6 +1112,24 @@ bool weapon_text(uint32_t a,size_t cap,std::string& out){
     a=guest_address(a);
     for(size_t i=0;i<cap;++i){if(!page_range((a+uint32_t(i))&~3u,4))return false;unsigned char c=api->memory[a+i];if(!c)return true;if(!game_letter(c)){odd_byte(c);return false;}out+=char(c);}
     return false;
+}
+// A label of the Weapons page is hidden by its own visibility float: the game
+// draws no label whose float is 0. Its text pointer stays, because Slim's
+// Endgame knows the page by the pointers of the ammo and name lines. While they
+// were zero it forgot that it had moved a long name, and moved it again on
+// every visit. A float shared with another widget is left alone.
+void find_label_gate(uint32_t label,WeaponText& l,const WeaponText& old){
+    const auto gate=read_word(label+0x10);
+    if(!guest_range(gate,4)||read_word(label+0x24))return;
+    const auto value=read_word(gate);
+    if(value){float f;std::memcpy(&f,&value,4);if(std::isfinite(f)&&f!=0.f){l.gate=gate;l.shown=value;}}
+    else if(old.field==l.field&&old.gate==gate){l.gate=gate;l.shown=old.shown;}
+}
+void hide_label(const WeaponText& l){if(l.gate)write_word(l.gate,0);else write_word(l.field,0);}
+void show_label(const WeaponText& l){
+    if(!l.field||read_word(l.field-0x40)!=l.position)return;
+    if(l.gate){if(read_word(l.field-0x30)==l.gate&&read_word(l.gate)==0)write_word(l.gate,l.shown);}
+    else if(read_word(l.field)==0)write_word(l.field,l.original);
 }
 bool weapon_identity(const WeaponsState& w,const openrac_play_status& st){
     if(!w.source||w.level!=st.level||w.loads!=st.loads||!guest_range(w.source,0x130)||!guest_range(w.object,0x504)||!guest_range(w.widget,0x28)||!guest_range(w.preview,0x28))return false;
@@ -1210,7 +1228,7 @@ void restore_weapons(){
     reset_hd_grid();hd_weapon_icons=false;
     if(!weapons.source)return;
     openrac_play_status st{};
-    if(status_now(st)&&weapon_identity(weapons,st)){restore_weapon_shift(weapons);restore_weapon_slots(weapons);restore_weapon_shell(weapons);for(const auto& l:weapons.labels)if(l.field&&read_word(l.field-0x40)==l.position&&read_word(l.field)==0)write_word(l.field,l.original);}
+    if(status_now(st)&&weapon_identity(weapons,st)){restore_weapon_shift(weapons);restore_weapon_slots(weapons);restore_weapon_shell(weapons);for(const auto& l:weapons.labels)show_label(l);}
     weapon_shell_status.clear();
     weapons={};custom_glow={};weapons_sample.clear();weapon_exit_replaced=false;reset_pointer_input();
     std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::weapons)snapshot={};
@@ -1742,20 +1760,35 @@ uint32_t endgame_border(const std::string& full){
     for(const auto& t:tiers)if(name.substr(0,t.first.size())==t.first)return t.second;
     return 0;
 }
-std::string shown_game_text(int32_t id,size_t cap);
+std::string plain_text(const std::string& raw);
+// The game's text of an id as every mod's hook leaves it. Native+'s own hook
+// only sees what the mods loaded before it did, and Endgame loads after it.
+// By name, not by address: inside a level another program's code is there.
+TextLookup text_entry(){
+    static const openrac_api* asked=nullptr;static TextLookup entry=nullptr;
+    if(asked!=api){asked=api;entry=api->function?reinterpret_cast<TextLookup>(api->function("Text_ById")):nullptr;}
+    return entry?entry:original_text_lookup;
+}
+std::string tier_border_sample;
 void refresh_icon_outlines(){
     icon_outlines.clear();
     if(!endgame_loaded||!original_text_lookup)return;
     const auto map=relocate(0x00139568u),table=relocate(0x00239BA0u);
     if(!guest_range(map,128)||!guest_range(table,0xE0u*128))return;
+    std::string sample;const auto ask=text_entry();
     asking_names=true;
     for(int item:preload_items){
         const unsigned rec=api->memory[map+unsigned(item)];if(rec>=128)continue;
         const auto record=table+rec*0xE0u,text=read_word(record+8);if(!text)continue;
-        if(const auto colour=endgame_border(shown_game_text(int32_t(text),96)))
+        const auto name=plain_text(raw_game_text(uint32_t(ask(int32_t(text))),96));
+        if(const auto colour=endgame_border(name)){
             icon_outlines.push_back({unsigned(api->memory[record+0x3c])|(unsigned(api->memory[record+0x3d])<<8),colour});
+            sample+=(sample.empty()?" ":", ")+name;
+        }
     }
     asking_names=false;
+    sample="Native+ tier borders: "+std::to_string(icon_outlines.size())+sample;
+    if(sample!=tier_border_sample){tier_border_sample=sample;log(OPENRAC_LOG_INFO,sample);}
 }
 uint32_t icon_outline(unsigned icon){
     for(const auto& o:icon_outlines)if(o.first==icon)return o.second;
@@ -3610,6 +3643,7 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
         if(existing&&!original&&weapons.labels[i].field==field&&weapons.labels[i].position==pos)original=weapons.labels[i].original;
         if(!guest_range(pos,8)||!std::isfinite(guest_float(pos))||!std::isfinite(guest_float(pos+4))||read_word(label+0x44)>2||!original||(i==1&&original!=guest_address(obj+0x4a0u))||(i==2&&original!=guest_address(obj+0x4b8u))||!weapon_text(original,i==1?size_t(disc->weapon_text):i==2?68:40,lines[i]))return reject("label "+std::to_string(i)+" pointer="+std::to_string(original)+" position="+std::to_string(pos)+" align="+std::to_string(read_word(label+0x44)));
         candidate.labels[i]={field,original,pos};
+        find_label_gate(label,candidate.labels[i],existing?weapons.labels[i]:WeaponText{});
         sample+=" label"+std::to_string(i)+"="+lines[i]+"@"+std::to_string(guest_float(pos))+","+std::to_string(guest_float(pos+4));
     }
     if(!disc_words&&lines[0]!="Weapons"&&lines[0]!="WEAPONS")return reject("title="+lines[0]); // an unknown title remains fully native
@@ -3674,7 +3708,7 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
     candidate.themed=next.weapons_shell;
     weapons=candidate;weapons_probe_sample.clear();
     if(sample!=weapons_sample){weapons_sample=sample;log(OPENRAC_LOG_INFO,"Native+ Weapons state: "+sample);}
-    for(const auto& l:weapons.labels)write_word(l.field,0);
+    for(const auto& l:weapons.labels)hide_label(l);
     if(!existing)log(OPENRAC_LOG_INFO,"Native+ Weapons hybrid active level="+std::to_string(st.level));
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);return true;
 }
@@ -6424,6 +6458,14 @@ struct Paint {
         const float baseline_center=cy-h*.035f;
         draw_string(x-width(s,h)*.5f,baseline_center-ink_midpoint("H",h),h,c,s,cy-h*.5f);
     }
+    // The weapon's name beside Exit: centred on x while it fits between l and r,
+    // then moved as far as needed, and smaller only when it is wider than both.
+    void weapon_name(float x,float cy,float l,float r,uint32_t c,const std::string& s) const {
+        float h=20.f;
+        for(int i=0;i<8;++i){const float w=width(s,h);if(w<=r-l)break;h*=std::min(.98f,(r-l)/w);}
+        const float half=width(s,h)*.5f;
+        equipment_label(std::max(l+half,std::min(x,r-half)),cy,h,c,s);
+    }
     void gadget_prompt(float x,float cy,float maxw,uint32_t color,bool exit,const std::string& custom={},bool circle=false) const {
         const std::string word=say(!custom.empty()?custom:exit?"Exit":"Equip");
         const auto binding=circle?input_label(OPENRAC_PAD_CIRCLE,OPENRAC_UI_CIRCLE):input_label(exit?OPENRAC_PAD_TRIANGLE:OPENRAC_PAD_CROSS,exit?OPENRAC_UI_TRIANGLE:OPENRAC_UI_CROSS);
@@ -6677,7 +6719,7 @@ void draw(void*,const openrac_overlay* o) {
         p.equipment_label(nx(157+shift-(s.page_line.empty()?0:page_line_room)),35.5f,20,white,s.title,(s.page_line.empty()?145.f:92.f)*native_scale);
         page_line(nx(157+shift+page_line_offset),35.5f,page_line_width*native_scale);
         if(!s.hint.empty())p.equipment_center(nx(334),358.f,20,white,s.hint,170*native_scale);
-        if(!s.version.empty())p.equipment_label(nx(296),395.f,20,white,s.version,134*native_scale);
+        if(!s.version.empty())p.weapon_name(nx(296),395.f,nx(184),nx(366),white,s.version);
         if(weapon_exit_replaced&&equipment_page_current(weapons.source))p.equipment_prompt(nx(394),398.5f,18,52*native_scale,white,OPENRAC_UI_TRIANGLE,"Exit");
         return;
     }
