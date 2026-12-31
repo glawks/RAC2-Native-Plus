@@ -2,6 +2,13 @@
 
 Older entries, newest first. Read only when a task needs this history.
 
+## 2026-12-29 — 0.3.2-dev.1 Mouse and WASD on the title's Mods pages
+
+- glawks got stuck in the title's Mods page on 0.3.1, and the menus were wrong after leaving it until a restart. Found by reading: with the rows drawn by Native+, OpenRAC's mouse finds none, so a click anywhere pressed Cross on the selected row (in a mod's settings, its first setting). Native+'s own page there also ignored WASD and the left stick.
+- `page_rows_mouse` takes the mouse on every page whose rows Native+ draws for OpenRAC, in a level too (Video, Keyboard and Mouse). Native+'s own page takes the cursor at once; the others only take the D-pad, so the selection walks to the row, then a click confirms it. A click beside the rows does nothing.
+- Not found yet: what left the menus wrong afterwards. It needs a log or a picture.
+- Tested: UBSan mock (click, hover, text rows, binding a key, giving up), words and layout tests, Windows cross-build. Never run in the game. glawks to check: mouse, WASD and stick in the title's Mods pages, Video, and Keyboard and Mouse in a level.
+
 ## 2026-12-29 — 0.3.1 Third public release
 
 - glawks asked for the release ("works great"). The code is 0.3.1-dev.7's; only the version, the README (what needs OpenRAC's dev build) and docs/releases/v0.3.1.md are new.
