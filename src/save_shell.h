@@ -17,15 +17,19 @@ namespace save_shell {
 inline classic_weapons::Shape bar(std::initializer_list<classic_weapons::Point> in){
     classic_weapons::Shape p(in);for(auto& q:p){q.x*=.5f;q.y*=7.f/12.f;}return p;
 }
-// Keyboard and mouse, Video: the Camera page's window.
+// Keyboard and mouse, Video, mods' pages: the Camera page's window. The game's
+// fill ends at y 251 in the banner and 1246 in the prompt box (of 1440), where
+// its own wide rim begins, so the frames' inner lines close on it there.
 inline classic_weapons::Mask submenu(){
     using namespace classic_weapons;
     Mask mask(gadget_shell::w,gadget_shell::h);
     const Frame frame{mask};
-    popup_shell::link(frame,282,130,486,150);
+    popup_shell::link(frame,282,122,486,150);
     frame.twin(popup_shell::body(80,144.7f,685,449.2f),clear);
-    popup_shell::banner(frame,173,68.8f,592,136.5f,clear);
-    popup_shell::prompt(frame,256,461.4f,509,601.4f,449.2f,clear);
+    popup_shell::banner(frame,173,68.8f,592,131.5f,clear);
+    // Below the inner line there is no fill of the game's left to see.
+    frame.fill({{200.8f,118.2f},{564.2f,118.2f},{564.2f,121},{200.8f,121}},panel);
+    popup_shell::prompt(frame,256,461.4f,509,589.6f,449.2f,clear);
     return mask;
 }
 // Save and Load share one window. The four slot frames are not in the trim:
