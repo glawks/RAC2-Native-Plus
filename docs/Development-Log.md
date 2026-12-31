@@ -4,8 +4,8 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 
 ## 2026-12-31 — 0.3.2-dev.5 Weapon icons keep their own colours
 
-- glawks: Native+'s recolour of the icons clashes with Slim's weapons and NG++, and the game colours its own (blue, gold). On the Weapons page Native+ turned every blue icon and name into the theme's colour, Platinum Weapons' pale blue too. Now icons and names are never recoloured, only upscaled. The XP bars still follow the theme.
-- A second fault, found in both mods' source: all three take `Item_Colors`, and the mod loaded last has the last word. With NG++ or Platinum Weapons after Native+, the upscaled icon had the game's colour instead of theirs. `refresh_item_colours` asks the game's function through every mod's hook, once a tick, for Weapons and the Quick Select grid. The wheel already read the final colour.
+- glawks: Native+'s recolour of the icons clashes with Slim's Endgame and NG++, and the game colours its own (blue, gold). On the Weapons page Native+ turned every blue icon and name into the theme's colour, Platinum Weapons' pale blue too. Now icons and names are never recoloured, only upscaled. The XP bars still follow the theme.
+- A second fault, found in the source of NG++ and Slim's Platinum Weapons (Endgame's was not read): with Native+, all three take `Item_Colors`, and the mod loaded last has the last word. With NG++ or Platinum Weapons after Native+, the upscaled icon had the game's colour instead of theirs. `refresh_item_colours` asks the game's function through every mod's hook, once a tick, for Weapons and the Quick Select grid. The wheel already read the final colour.
 - Tested: UBSan mock (every theme, a colour mod loaded before and after Native+, a cycling colour, no OpenRAC entry), words and layout tests, Windows cross-build. Never run in the game or with the real mods. glawks to check: Weapons and Quick Select with each mod, in both load orders; the log says "icon colours: asked with every mod's hook".
 
 ## 2026-12-31 — 0.3.2-dev.4 The title's time-out and doubled hints
