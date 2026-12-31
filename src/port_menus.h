@@ -33,6 +33,7 @@ inline std::string text(const char* s){return s?s:"";}
 
 #ifdef OPENRAC_MENU_PAGES
 constexpr uint32_t pages=OPENRAC_MENU_PAGES,save_marks=OPENRAC_MENU_SAVE_MARKS;
+constexpr int text_row=OPENRAC_MENU_ROW_TEXT;
 // The table only grows at its end, so its size says which calls it has.
 inline bool has_rows(const openrac_api* api){return api&&api->size>=offsetof(openrac_api,menu_rows_take)+sizeof(void*)&&api->menu_view&&api->menu_row&&api->menu_rows_take;}
 inline bool has_settings(const openrac_api* api){return api&&api->size>=offsetof(openrac_api,mod_setting_set)+sizeof(void*)&&api->mod_setting_info&&api->mod_setting_choice&&api->mod_setting_set;}
@@ -71,6 +72,7 @@ inline Set set(const openrac_api* api,openrac_mod* self,int mod,const std::strin
 }
 #else
 constexpr uint32_t pages=1,save_marks=2;
+constexpr int text_row=-1;
 inline bool has_rows(const openrac_api*){return false;}
 inline bool has_settings(const openrac_api*){return false;}
 inline bool take(const openrac_api*,openrac_mod*,uint32_t){return false;}

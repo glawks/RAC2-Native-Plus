@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.1";
+constexpr char version[] = "0.3.2-dev.2";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -947,7 +947,9 @@ bool mod_page_shown(uint32_t source){
     const auto keyboard=option_entry(table,count,0x7e82,3);
     return source==links.mods||(keyboard&&source==read_word(keyboard+12));
 }
+uint32_t release_first_draw();
 void sync_suppression() {
+    release_first_draw();
     openrac_play_status status{};
     if(!page_visible) {restore_panels();owned_source=0;last_probe_source=0;last_probe_status.clear();return;}
     const bool have_status=status_now(status);
@@ -2683,6 +2685,57 @@ void play_hover_sound(int level){
     if(!f){if(!reported){reported=true;log(OPENRAC_LOG_WARN,"Native+ hover sound: not found on level "+std::to_string(level));}return;}
     reinterpret_cast<int32_t(*)(int32_t,int32_t,uint32_t)>(f)(3,0,0);
 }
+// The mouse on a page whose rows Native+ draws for OpenRAC. OpenRAC finds rows by
+// the texts the game prints; with none there, a click anywhere pressed Cross on
+// the selected row. Native+'s own page takes a cursor; the others only take the
+// D-pad, so the selection walks to the row and a click confirms it there.
+struct RowWalk{uint32_t source=0,tick=0;int total=0,target=-1,steps=0,wait=0;bool seen=false,confirm=false,click=false;uint16_t pulse=0;std::string label;};
+RowWalk row_walk;
+uint16_t page_rows_mouse(const openrac_input& in,int level,uint32_t source,uint16_t held){
+    port_menus::Menu menu;
+    // No rows: a question, or a page that OpenRAC prints itself (Planets).
+    if(!port_menus::read(api,self,port_menus::pages,menu)||menu.rows.empty()){row_walk={};return held;}
+    // A key being bound may be a mouse button.
+    for(const auto& row:menu.rows)if((row.label+row.value).find("press a key")!=std::string::npos){row_walk={};return held;}
+    auto& w=row_walk;
+    if(w.source!=source||w.total!=menu.total){w={};w.source=source;w.total=menu.total;}
+    if(!w.seen||w.tick!=in.tick){
+        w.seen=true;w.tick=in.tick;w.pulse=0;
+        w.click=(in.mouse_pressed&OPENRAC_MOUSE_LEFT)!=0;
+        const bool move=in.mouse_dx!=0||in.mouse_dy!=0;
+        if(w.click)claim_click(in.tick);
+        else if(held)w.target=-1; // a button or a key takes over
+        int selected=-1;
+        for(size_t i=0;i<menu.rows.size();++i)if(menu.rows[i].selected)selected=menu.first+int(i);
+        // A click under way is not redirected by the pointer moving on.
+        if(w.click||(move&&!(w.target>=0&&w.confirm))){
+            w.target=-1;w.confirm=w.click;
+            // The rows' places are on the picture, as the pointer is.
+            const float x=in.pointer_x*512.f,y=in.pointer_y*448.f;
+            if(in.pointer_inside&&std::isfinite(x)&&std::isfinite(y))for(size_t i=0;i<menu.rows.size();++i){
+                const auto& row=menu.rows[i];
+                if(row.kind==port_menus::text_row||x<row.x||x>=row.x+row.w||y<row.y||y>=row.y+row.h)continue;
+                w.target=menu.first+int(i);w.label=row.label;w.wait=0;w.steps=std::abs(w.target-selected);
+                break;
+            }
+        }
+        if(w.target>=0&&page_visible){
+            if(api->ui_cursor(self,page,w.target)==w.target){
+                if(w.target!=selected)play_hover_sound(level);
+                if(w.confirm)w.pulse=OPENRAC_PAD_CROSS;
+            }
+            w.target=-1;
+        }else if(w.target>=0){
+            const int at=w.target-menu.first;
+            if(selected<0||(at>=0&&at<int(menu.rows.size())&&menu.rows[size_t(at)].label!=w.label))w.target=-1;
+            else if(selected==w.target){if(w.confirm)w.pulse=OPENRAC_PAD_CROSS;w.target=-1;}
+            else if(w.wait>0)--w.wait; // the rows are those of the last frame
+            else if(w.steps--<=0)w.target=-1;
+            else{w.pulse=w.target<selected?OPENRAC_PAD_UP:OPENRAC_PAD_DOWN;w.wait=2;}
+        }
+    }
+    return uint16_t((w.click?held&~OPENRAC_PAD_CROSS:held)|w.pulse);
+}
 // Red, green and blue on the Appearance page: the mouse sets and drags a bar,
 // a held direction keeps stepping. Both save once, on release. True while the
 // mouse owns the page, so its click does not also step the value.
@@ -2785,7 +2838,16 @@ uint16_t title_start_press(uint16_t held){
     return title_start_held?uint16_t(held&~OPENRAC_PAD_START):held;
 }
 // Only intercept input on a validated Options page or our own overlay page.
+void sync_options();
+bool question_waiting(){
+    if(!themed_pages()||!frame_registered||!overlay_registered||!original_text_lookup||!api->relocate_data||!api->memory)return false;
+    const auto game=relocate(0x001A8BB0u),modal=relocate(0x001BAC80u);
+    return guest_range(game,4)&&guest_range(modal,0x98)&&read_word(game)==message_mode&&read_word(modal+0x40)==9u;
+}
 void options_pad(void*,int port,uint8_t* report,int size) {
+    // A question's first draw comes after this read of the pad, not after an
+    // on_frame that has seen the question: its box is held back from here.
+    if(port==0&&!question.active&&question_waiting())sync_options();
     if(port!=0||!report||size<2)return;
     uint16_t raw_held=static_cast<uint16_t>(~(uint16_t(report[0])|(uint16_t(report[1])<<8)));
     const auto* in=api->input?api->input():nullptr;
@@ -3005,6 +3067,12 @@ void options_pad(void*,int port,uint8_t* report,int size) {
         output(weapon_stick_input(report,size,in->tick,held,false));
         return;
     }
+    // The mouse on OpenRAC's rows that Native+ draws: Video, the keys, mods' pages.
+    if(!valid&&!asking&&port_rows_taken==port_menus::pages&&input_ok&&!in->captured&&status_now(st)&&menu_shown(st)&&
+       guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&read_word(state+0x14)==editor_source){
+        const auto out=page_rows_mouse(*in,st.level,editor_source,raw_held);
+        if(out!=raw_held){raw_held=held=out;output(out);}
+    }else row_walk={};
     const bool mod_stick=!valid&&input_ok&&!in->captured&&status_now(st)&&guest_range(state,0x1c)&&read_word(state+4)&&!read_word(state+0x18)&&
        (st.phase==OPENRAC_PLAY_MENU?mod_page_shown(read_word(state+0x14)):st.phase==OPENRAC_PLAY_FRONT_END&&title_mod_page(read_word(state+0x14)));
     if(mod_stick&&!page_visible){
@@ -3049,13 +3117,15 @@ void options_pad(void*,int port,uint8_t* report,int size) {
             auto moved=mod_page_stick(report,size,in->tick,raw_held);
             // A colour slider repeats by itself (custom_colour_input).
             const int at=api->ui_cursor(self,page,-1);
-            if(weapon_stick.since!=in->tick&&at>=0&&at<int(rows.size())&&rows[at].action==Action::custom_colour)
+            if(st.phase==OPENRAC_PLAY_MENU&&weapon_stick.since!=in->tick&&at>=0&&at<int(rows.size())&&rows[at].action==Action::custom_colour)
                 moved=uint16_t(raw_held|(moved&(OPENRAC_PAD_UP|OPENRAC_PAD_DOWN)));
             raw_held=moved;output(raw_held);
         };
         if(!custom_renderer||native_font_test||!overlay_registered||asking)stick_presses();
         if(!page_visible||!custom_renderer||native_font_test||!overlay_registered||asking||!input_ok||in->captured)return;
-        if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU)return;
+        if(!status_now(st))return;
+        // At the title the rows are OpenRAC's: page_rows_mouse has the mouse.
+        if(st.phase!=OPENRAC_PLAY_MENU){stick_presses();return;}
         if(custom_colour_input(*in,report,size,raw_held)){output(raw_held&~(vertical|OPENRAC_PAD_CROSS|OPENRAC_PAD_LEFT|OPENRAC_PAD_RIGHT));return;}
         stick_presses();
         if(!mouse_seen||mouse_tick!=in->tick){
@@ -5128,7 +5198,80 @@ bool sync_title(const openrac_play_status& st){
     for(const auto& t:title_toggles)if(const auto w=title_widget(source,t.draw))return title_toggle_page(st,source,w,gui,t);
     return false;
 }
+// ---- A page's first draw (0.3.2-dev.2) ----
+// The game draws a new page before on_frame has seen it open: one tick of its
+// own art on every menu. The tick before, the page is already the current one
+// but not entered (+0x04 is 0) and nothing is drawn. Its widgets are hidden
+// there, and given back in the next on_frame, where the page's own sync hides
+// what Native+ replaces. Their updates run all the same. The pause menu's page
+// is hidden behind a question too, for the tick it comes back in.
+struct FirstDraw{std::vector<HiddenPanel> panels;uint32_t source=0,loads=0;int level=-1;};
+FirstDraw first_draw;
+// Whether Native+ drew a page the last time, for this load.
+struct PageLooks{std::map<uint32_t,bool> themed;uint32_t loads=0,source=0;int level=-1,native_ticks=0;};
+PageLooks page_looks;
+uint32_t release_first_draw(){
+    const auto f=std::move(first_draw);first_draw={};
+    openrac_play_status st{};
+    if(!f.source||!status_now(st)||st.loads!=f.loads||st.level!=f.level)return 0;
+    for(const auto& p:f.panels)if(guest_range(p.address,0x28)&&read_word(p.address)==p.update&&read_word(p.address+4)==p.draw)
+        write_word(p.address+0x10,read_word(p.address+0x10)&~hidden_bit);
+    return f.source;
+}
+void hide_first_draw(const openrac_play_status& st,uint32_t source){
+    FirstDraw f;f.source=source;f.loads=st.loads;f.level=st.level;
+    for(unsigned i=0;i<14;++i){
+        const auto w=read_word(source+0xECu+4*i);
+        if(!w)continue;
+        if(!guest_range(w,0x28))return;
+        const auto u=read_word(w),d=read_word(w+4),flags=read_word(w+0x10);
+        if(flags>0xffffu||(u&&!guest_range(u,4))||(d&&!guest_range(d,4)))return;
+        // The Help Log's text hides itself from its enter until it is read.
+        if(!d||(flags&hidden_bit)||level_function(u,st.level,"func_002D8338"))continue;
+        if(std::none_of(f.panels.begin(),f.panels.end(),[&](const HiddenPanel& p){return p.address==w;}))f.panels.push_back({w,u,d,false});
+    }
+    for(const auto& p:f.panels)write_word(p.address+0x10,read_word(p.address+0x10)|hidden_bit);
+    first_draw=std::move(f);
+}
+// A page Native+ is about to draw. One not seen yet in this load is taken for
+// one while the colours cover every page; if it stays native it is remembered.
+bool page_to_theme(const openrac_play_status& st,uint32_t source,uint32_t opened_as){
+    const auto known=page_looks.themed.find(source);
+    if(known!=page_looks.themed.end())return known->second;
+    if(!title_page)return themed_pages()&&!native_font_test&&opened_as!=2u&&opened_as!=4u; // not the map or the planets
+    for(const uint32_t draw:{0x002D3290u,0x002D5718u,0x002D5870u,0x002D3050u,0x002D2F98u,0x002D31D8u})if(title_widget(source,draw))return true;
+    for(unsigned i=0;i<14;++i){const auto w=read_word(source+0xECu+4*i);if(guest_range(w,0x28)&&level_function(read_word(w+4),st.level,"func_002DDA10"))return true;}
+    return false;
+}
+void sync_pages();
 void sync_options() {
+    const auto first=release_first_draw();
+    sync_pages();
+    // What a page reads may only be there after its first draw: ask again.
+    if(first)help_refused_source=shell_refused_source=0;
+    openrac_play_status st{};
+    if(!custom_renderer||!transparency_test||!overlay_registered||!api->relocate_data||!api->memory||!status_now(st))return;
+    if(title_page?!title_themed():st.phase!=OPENRAC_PLAY_MENU||st.level<0)return;
+    if(pal_disc&&api->memory[pal_language]>words::italian)return;
+    const auto state=relocate(0x001F2840u),game=relocate(0x001A8BB0u);
+    if(!guest_range(state,0x1c)||!guest_range(game,4))return;
+    const auto source=read_word(state+0x14),mode=read_word(game);
+    if(!page_range(source,0x130)||read_word(state+0x18))return;
+    auto& looks=page_looks;
+    if(looks.loads!=st.loads||looks.level!=st.level){looks={};looks.loads=st.loads;looks.level=st.level;}
+    const bool question=mode==message_mode,opening=!read_word(state+4);
+    if(!title_page&&!question&&mode!=3u)return;
+    if(question||opening){
+        if(opening==question)return; // a message before the page has opened
+        if(page_to_theme(st,source,read_word(state+8)))hide_first_draw(st,source);
+        return;
+    }
+    if(looks.source!=source){looks.source=source;looks.native_ticks=0;}
+    bool themed;{std::lock_guard<std::mutex> lock(snapshot_mutex);themed=snapshot.visible;}
+    if(themed){looks.themed[source]=true;looks.native_ticks=0;}
+    else if(looks.native_ticks<3&&++looks.native_ticks==3)looks.themed[source]=false;
+}
+void sync_pages() {
     if(config_pending && ++config_age>90)config_pending=false;
     if(expanded_parent && ++parent_age>90)expanded_parent=false;
     openrac_play_status st{};
@@ -5596,35 +5739,107 @@ void create_classic_images(){
         classic_images[i]=api->overlay_image_create(self,&img);
     }
 }
-template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mask,std::array<int,N>& images,bool under_rims=true);
+template<size_t N> void equipment_pixels(const classic_weapons::Mask& mask,bool under_rims,std::array<std::vector<uint8_t>,N>& out);
 // Draw order of a page's panel, trim, light and shadow images.
 constexpr unsigned equipment_layers[]={3,0,1,2};
-bool ensure_help_images(View view){
-    if(view==help_page_images_view)return std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
-    if(!api->overlay_image_create)return false;
-    for(auto& image:help_page_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
-    help_page_images_view=view;
-    switch(view){
-        case View::help_items:upload_equipment_images(help_shell::items_help(),help_page_images);break;
-        case View::help_log:upload_equipment_images(help_shell::help_log(),help_page_images);break;
-        case View::help_moves:upload_equipment_images(help_shell::help_moves(),help_page_images);break;
-        case View::help_controller:upload_equipment_images(help_shell::help_controller(),help_page_images);break;
-        case View::help_ship:upload_equipment_images(help_shell::help_ship(),help_page_images);break;
-        case View::help_monsterpedia:upload_equipment_images(help_shell::help_monsterpedia(),help_page_images);break;
-        case View::special_cheats:upload_equipment_images(specials_shell::popup(specials_shell::cheats_left),help_page_images);break;
-        case View::special_random:upload_equipment_images(specials_shell::popup(specials_shell::random_left,true),help_page_images);break;
-        case View::special_first_person:upload_equipment_images(specials_shell::popup(specials_shell::first_person_left),help_page_images);break;
-        case View::special_skill_points:upload_equipment_images(specials_shell::preview(true),help_page_images);break;
-        case View::special_movies:case View::special_short_cuts:case View::special_movie_list:upload_equipment_images(specials_shell::preview(false),help_page_images);break;
-        case View::shell_submenu:upload_equipment_images(save_shell::submenu(),help_page_images);break;
-        case View::shell_save:upload_equipment_images(save_shell::save(),help_page_images,false);break;
+// The window pictures of the Help and Specials sub-pages, Keyboard and Mouse,
+// Video, Save and Load. The overlay's picture budget has room for one page's
+// set, and drawing a set takes about 18 ms, a tick in which the game's page
+// stayed on screen (0.3.2-dev.2). So a thread draws every set once, as runs of
+// equal pixels, and opening a page only uploads its own.
+struct WindowRun{uint32_t count=0,pixel=0;};
+using WindowLayers=std::array<std::vector<WindowRun>,4>;
+View window_set(View view){return view==View::special_short_cuts||view==View::special_movie_list?View::special_movies:view;}
+constexpr View window_sets[]={View::help_items,View::help_log,View::help_moves,View::help_controller,View::help_ship,View::help_monsterpedia,
+    View::special_cheats,View::special_random,View::special_first_person,View::special_skill_points,View::special_movies,View::shell_submenu,View::shell_save};
+bool draw_window(View view,WindowLayers& out){
+    const auto make=[&](const classic_weapons::Mask& mask,bool under_rims=true){
+        std::array<std::vector<uint8_t>,4> pixels;
+        equipment_pixels(mask,under_rims,pixels);
+        for(size_t i=0;i<out.size();++i){
+            out[i].clear();
+            for(size_t at=0;at+4<=pixels[i].size();at+=4){
+                uint32_t pixel;std::memcpy(&pixel,&pixels[i][at],4);
+                if(out[i].empty()||out[i].back().pixel!=pixel)out[i].push_back({0,pixel});
+                ++out[i].back().count;
+            }
+            out[i].shrink_to_fit();
+        }
+        return true;
+    };
+    switch(window_set(view)){
+        case View::help_items:return make(help_shell::items_help());
+        case View::help_log:return make(help_shell::help_log());
+        case View::help_moves:return make(help_shell::help_moves());
+        case View::help_controller:return make(help_shell::help_controller());
+        case View::help_ship:return make(help_shell::help_ship());
+        case View::help_monsterpedia:return make(help_shell::help_monsterpedia());
+        case View::special_cheats:return make(specials_shell::popup(specials_shell::cheats_left));
+        case View::special_random:return make(specials_shell::popup(specials_shell::random_left,true));
+        case View::special_first_person:return make(specials_shell::popup(specials_shell::first_person_left));
+        case View::special_skill_points:return make(specials_shell::preview(true));
+        case View::special_movies:return make(specials_shell::preview(false));
+        case View::shell_submenu:return make(save_shell::submenu());
+        case View::shell_save:return make(save_shell::save(),false);
         default:return false;
+    }
+}
+struct WindowArt{std::atomic<bool> cancel{false};std::mutex mutex;std::map<View,std::shared_ptr<const WindowLayers>> sets;};
+struct WindowThread{std::thread thread;~WindowThread(){if(thread.joinable())thread.detach();}};
+std::shared_ptr<WindowArt> window_art;
+WindowThread window_thread;
+void stop_window_art(){
+    if(window_art)window_art->cancel=true;
+    if(window_thread.thread.joinable())window_thread.thread.join();
+    window_art.reset();
+}
+void start_window_art(){
+    stop_window_art();
+    const auto art=window_art=std::make_shared<WindowArt>();
+    // Without the thread each set is drawn when its page first opens.
+    try{window_thread.thread=std::thread([art]{
+        try{
+            for(const View view:window_sets){
+                if(art->cancel)return;
+                auto layers=std::make_shared<WindowLayers>();
+                if(!draw_window(view,*layers))continue;
+                std::lock_guard<std::mutex> lock(art->mutex);art->sets.emplace(view,std::move(layers));
+            }
+        }catch(...){}
+    });}catch(...){}
+}
+std::shared_ptr<const WindowLayers> window_layers(View view){
+    const View set=window_set(view);
+    if(window_art){
+        std::lock_guard<std::mutex> lock(window_art->mutex);
+        const auto it=window_art->sets.find(set);
+        if(it!=window_art->sets.end())return it->second;
+    }
+    auto layers=std::make_shared<WindowLayers>();
+    if(!draw_window(set,*layers))return nullptr;
+    if(window_art){std::lock_guard<std::mutex> lock(window_art->mutex);window_art->sets.emplace(set,layers);}
+    return layers;
+}
+bool ensure_help_images(View view){
+    if(window_set(view)==help_page_images_view)return std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
+    if(!api->overlay_image_create)return false;
+    const auto layers=window_layers(view);
+    if(!layers)return false;
+    for(auto& image:help_page_images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
+    help_page_images_view=window_set(view);
+    std::vector<uint32_t> pixels(size_t(gadget_shell::w)*gadget_shell::h);
+    for(size_t i=0;i<help_page_images.size();++i){
+        size_t at=0;
+        for(const auto& run:(*layers)[i]){std::fill_n(pixels.begin()+std::ptrdiff_t(at),run.count,run.pixel);at+=run.count;}
+        openrac_overlay_image img{};
+        img.size=sizeof img;img.width=gadget_shell::w;img.height=gadget_shell::h;img.rgba=reinterpret_cast<const uint8_t*>(pixels.data());img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
+        help_page_images[i]=api->overlay_image_create(self,&img);
     }
     const bool ok=std::all_of(help_page_images.begin(),help_page_images.end(),[](int i){return i>0;});
     if(!ok)log(OPENRAC_LOG_WARN,"Native+ Help page: window images not uploaded");
     return ok;
 }
-template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mask,std::array<int,N>& images,bool under_rims){
+template<size_t N> void equipment_pixels(const classic_weapons::Mask& mask,bool under_rims,std::array<std::vector<uint8_t>,N>& out){
     using namespace gadget_shell;
     static_assert(N==3||N==4,"panel, trim, light and, where a page has it, shadow");
     // Drawn in equipment_layers order: the translucent fills, then the
@@ -5633,10 +5848,14 @@ template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mas
     // (glawks: an overhang at each slot's top right corner).
     const unsigned over[]={under_rims?bit(trim)|bit(light):0u,bit(light),0,bit(trim)|bit(light)};
     const auto cover=coverage(mask);
+    for(unsigned i=0;i<out.size();++i)out[i]=rgba(cover,w,h,Ink(i+1),over[i]);
+}
+template<size_t N> void upload_equipment_images(const classic_weapons::Mask& mask,std::array<int,N>& images){
+    std::array<std::vector<uint8_t>,N> pixels;
+    equipment_pixels(mask,true,pixels);
     for(unsigned i=0;i<images.size();++i){
-        const auto pixels=rgba(cover,w,h,Ink(i+1),over[i]);
         openrac_overlay_image img{};
-        img.size=sizeof img;img.width=w;img.height=h;img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
+        img.size=sizeof img;img.width=gadget_shell::w;img.height=gadget_shell::h;img.rgba=pixels[i].data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
         images[i]=api->overlay_image_create(self,&img);
     }
 }
@@ -6747,7 +6966,7 @@ void draw(void*,const openrac_overlay* o) {
 extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
-    api=a; self=m;reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
+    api=a; self=m;first_draw={};page_looks={};reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
     if(safe(a->game)!="rac2" || (safe(a->version)!="ntsc"&&safe(a->version)!="ntsc2"&&safe(a->version)!="pal")) {a->fail(m,(std::string("Native+ ")+version+" is for RAC2 NTSC-U v1.01 and v2.00 and PAL").c_str()); return 1;}
     pal_disc=safe(a->version)=="pal";
     disc=pal_disc?&pal::layout:safe(a->version)=="ntsc2"?&ntsc2::layout:&ntsc_layout;
@@ -6790,7 +7009,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     log(OPENRAC_LOG_INFO,"Native+ probe registration: frame="+std::to_string(frame_registered)+" overlay="+std::to_string(overlay_registered));
     if(!overlay_registered) log(OPENRAC_LOG_WARN,"Custom renderer unavailable; using native page");
     if(overlay_registered) {
-        read_pause_theme();create_equipment_art();
+        read_pause_theme();create_equipment_art();start_window_art();
         native_ring_image=make_native_ring();arrow_image=make_arrow_image();
         chamfer_image=make_chamfer_image();
         for(int i=0;i<custom_theme;++i)make_menu_art(i);
@@ -6840,7 +7059,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
 }
 OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(!api||!self)return;
-    restore_options();restore_panels();
+    release_first_draw();restore_options();restore_panels();stop_window_art();
     if(api->overlay_image_destroy){for(int image:{font_images[0],font_images[1]})if(image>0)api->overlay_image_destroy(self,image);}
     {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();plksr_net.reset();}
     reset_hd_grid();hd_weapon_icons=false;
