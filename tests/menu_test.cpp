@@ -1751,12 +1751,18 @@ int main(){
          assert(snapshot.help_bars.size()==3&&std::abs(snapshot.help_bars[0].x1-snapshot.help_bars[0].x0-.75f*48.f)<.01f&&std::abs(snapshot.help_bars[1].x1-snapshot.help_bars[1].x0-.75f*244.f)<.01f);
          for(const auto& b:snapshot.help_bars)assert(b.y1-b.y0>5.f&&b.y1-b.y0<7.f);
          assert(get(rs+0x100+12)==float_bits(0.f)&&get(rs+0x140+12)==float_bits(0.f)&&get(rs+0x180+12)==float_bits(0.f)&&get(rs+0x1C0+12)==float_bits(0.f));
+         // The arrows are Native+'s, and no opening is left in the name bar.
+         {const auto held=get(0x00138180u+0x1C0u);
+          put(0x00138180u+0x1C0u,0);frame_cb(nullptr);assert(snapshot.page_arrows==(std::array<int,2>{1,1}));
+          put(0x00138180u+0x1C0u,0x8000u);frame_cb(nullptr);assert(snapshot.page_arrows==(std::array<int,2>{2,1}));
+          put(0x00138180u+0x1C0u,0x2000u);frame_cb(nullptr);assert(snapshot.page_arrows==(std::array<int,2>{1,2}));
+          put(0x00138180u+0x1C0u,held);}
          // A second frame reads the formats from the saved copy.
          frame_cb(nullptr);assert(has("7 enemies killed")&&has("Size:"));
          overlay_callback(nullptr,&o);
          // An unmet monster: labels only; the last one has no "next".
-         put(0x00188510u+12u,0);frame_cb(nullptr);assert(has("Health")&&!has("MSR II")&&!has("prev")&&has("Exit"));
-         put(0x00188510u+12u,7u<<16);put(0x001AB9B8,3);frame_cb(nullptr);assert(has("0 enemies killed")&&has("prev")&&!has("next"));
+         put(0x00188510u+12u,0);frame_cb(nullptr);assert(has("Health")&&!has("MSR II")&&!has("prev")&&has("Exit")&&snapshot.page_arrows==(std::array<int,2>{0,0}));
+         put(0x00188510u+12u,7u<<16);put(0x001AB9B8,3);frame_cb(nullptr);assert(has("0 enemies killed")&&has("prev")&&!has("next")&&snapshot.page_arrows==(std::array<int,2>{1,0}));
          // Leaving puts the formats and rims back.
          put(state_addr+0x18,wr);frame_cb(nullptr);assert(!editor_source&&get(pl+0x10)==1u);
          assert(!std::strcmp(reinterpret_cast<char*>(ram+0x001AB9C0),"%s")&&!std::strcmp(reinterpret_cast<char*>(ram+0x001AB9D8),"%d %s"));

@@ -117,7 +117,10 @@ inline classic_weapons::Mask help_ship(){
 // Monsterpedia (DrawItemStatsMenu, dev.107), traced from glawks's capture:
 // title and stats column, the monster picture (kept native through an
 // opening), the four native stat bars (openings in themed tracks), and the
-// name bar with the game's prev/next arrows (openings) over the help text.
+// name bar over the help text. Native+ draws the prev/next arrows (0.3.3-dev.1):
+// square openings for the game's own let the level show and cut the bar's rim.
+// Their boxes, over the game's arrows (measured in glawks's capture), canvas units.
+constexpr float arrow_top=445.3f,arrow_bottom=471.8f,arrow_length=17.f,prev_arrow_left=59.9f,next_arrow_left=710.7f;
 inline classic_weapons::Mask help_monsterpedia(){
     using namespace classic_weapons;
     constexpr int w=gadget_shell::w,h=gadget_shell::h;
@@ -150,9 +153,6 @@ inline classic_weapons::Mask help_monsterpedia(){
     // Name bar and help text.
     frame.rim({{36,410},{736,410},{756,433},{756,606},{726,640},{46,640},{16,606},{16,433}},5.5f);
     frame.rim(cut_box(50,437,736,481,12,14),4.f);
-    // The game's prev / next arrows.
-    shape({{58,445},{82,445},{82,473},{58,473}},clear);
-    shape({{706,445},{730,445},{730,473},{706,473}},clear);
     return mask;
 }
 // Canvas (768 x 672 over the centred 4:3 picture) to overlay reference units.
