@@ -7,6 +7,7 @@ An [OpenRAC](https://openrac.dev) mod that redraws the pause menus of Ratchet & 
 ## What it does
 
 - **Themed menus:** the pause menu, Weapons, Gadgets, Items, Quick Select, Options, Help, Specials, Save and Load, and most of the pages inside them. With OpenRAC's dev build (see Install), the title screen's menus too.
+- **Themed HUD:** the ammo, health and bolt panels while playing, in the same colours. It can be turned off in the mod's settings.
 - **Three pause themes:** Default follows the game's own layout, Proto gives the main pause menu the look of the game's prototype and is the same as Default everywhere else, and Native+ has its own frames and lists.
 - **Six colourways:** Classic, Blue, Violet, Amber, Grey, or your own red, green and blue.
 - **Sharper icons:** weapon, gadget and item icons are rebuilt at a higher resolution from your own copy of the game.
@@ -51,7 +52,7 @@ Please [open an issue](https://github.com/glawks/RAC2-Native-Plus/issues). It he
 
 ## Works with
 
-[Custom Weapon Framework](https://github.com/glawks/custom-weapon-framework) (0.68.1 or later is best) and [Expanded Quick Select](https://github.com/glawks/expanded-quick-select). Neither is needed. Weapon icons keep the colours that Slim's Endgame and NG++ give them.
+[Custom Weapon Framework](https://github.com/glawks/custom-weapon-framework) (0.68.1 or later is best) and [Expanded Quick Select](https://github.com/glawks/expanded-quick-select). Neither is needed. The Cosmetics Stations of Slim's Model Swap Framework (3.7.0 or later) are drawn in your theme too. Weapon icons keep the colours that Slim's Endgame and NG++ give them.
 
 ## Build
 

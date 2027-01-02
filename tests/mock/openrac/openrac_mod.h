@@ -13,11 +13,15 @@
 #define OPENRAC_PAD_RIGHT 0x0020u
 #define OPENRAC_PAD_DOWN 0x0040u
 #define OPENRAC_PAD_CROSS 0x4000u
+#define OPENRAC_PAD_L1 0x0400u
+#define OPENRAC_PAD_R1 0x0800u
 #define OPENRAC_PAD_TRIANGLE 0x1000u
 #define OPENRAC_BUTTONS_PLAYSTATION 1
 #define OPENRAC_BUTTONS_LETTERS 2
 #define OPENRAC_BUTTONS_KEYS 3
 #define OPENRAC_UI_CROSS "\x10"
+#define OPENRAC_UI_L1 "\x14"
+#define OPENRAC_UI_R1 "\x15"
 #define OPENRAC_UI_TRIANGLE "\x12"
 #define OPENRAC_PAD_CIRCLE 0x2000u
 #define OPENRAC_UI_CIRCLE "\x11"
@@ -28,7 +32,9 @@
 #define OPENRAC_UI_SHOW 0u
 #define OPENRAC_UI_FRAME 1u
 #define OPENRAC_UI_HIDE 6u
+#define OPENRAC_OVERLAY_PLAYING 1u
 #define OPENRAC_OVERLAY_MENU 2u
+#define OPENRAC_OVERLAY_SCENE 4u
 #define OPENRAC_OVERLAY_TITLE 16u
 #define OPENRAC_PAD_START 0x0008u
 #define OPENRAC_OVERLAY_UNDER_HUD 8u
@@ -38,7 +44,9 @@
 #define OPENRAC_OVERLAY_BLEND_ADD 1u
 #define OPENRAC_OVERLAY_BLEND_SUBTRACT 2u
 #define OPENRAC_PLAY_FRONT_END 1
+#define OPENRAC_PLAY_LOADING 2
 #define OPENRAC_PLAY_PLAYING 3
+#define OPENRAC_PLAY_SCENE 4
 #define OPENRAC_PLAY_MENU 5
 #define OPENRAC_UI_CHOOSE 2u
 #define OPENRAC_UI_CHANGE 3u
@@ -88,7 +96,7 @@ struct openrac_ui_pause_item_info {uint32_t size;int32_t mod;const char* label;}
 struct openrac_menu_view {uint32_t size;int32_t rows,total,first;const char *title,*question;};
 struct openrac_menu_row {uint32_t size,kind,flags;int32_t item;const char *label,*value;float x,y,width,height;};
 struct openrac_mod_setting_info {uint32_t size,type,flags,choices;double minimum,maximum,step;uint32_t max_length,binds;const char *fallback,*description,*section;};
-struct openrac_api {uint16_t api_minor; const char* game; const char* version; uint8_t* memory; uint32_t(*relocate_data)(uint32_t); void*(*function_at)(uint32_t); int(*on_frame)(openrac_mod*,void(*)(void*),void*);
+struct openrac_api {uint16_t api_minor; const char* game; const char* version; uint8_t* memory; uint32_t(*relocate_data)(uint32_t); uint32_t(*relocate_level_data)(int,uint32_t); void*(*hook_entry)(const char*,const char*); void*(*function_at)(uint32_t); int(*on_frame)(openrac_mod*,void(*)(void*),void*);
 const char*(*setting_string)(openrac_mod*,const char*); int(*setting_set_string)(openrac_mod*,const char*,const char*);
 void(*log)(openrac_mod*,int,const char*); void(*fail)(openrac_mod*,const char*); int64_t(*setting_int)(openrac_mod*,const char*); int(*setting_set_int)(openrac_mod*,const char*,int64_t); int(*setting_bool)(openrac_mod*,const char*); int(*setting_set_bool)(openrac_mod*,const char*,int);
 int(*mod_count)(); int(*mod_entry)(int,openrac_mod_entry*); int(*mod_setting)(int,int,openrac_mod_setting*);
