@@ -65,7 +65,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.4";
+constexpr char version[] = "0.3.3-dev.5";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -1927,7 +1927,9 @@ bool gadget_text_id(uint32_t item,int32_t text_id){
 bool editor_text_hook(int32_t text_id,int32_t result);
 bool help_text_blanked(int32_t text_id);
 bool armour_vendor_text(int32_t text_id);
+void give_back_price();
 int32_t equipment_text_lookup(int32_t text_id){
+    give_back_price();
     if(!original_text_lookup)return 0;
     const auto result=original_text_lookup(text_id);
     if(asking_names||!blank_text||!result||uint32_t(result)==blank_text)return result;
@@ -5663,11 +5665,44 @@ void fill_armour_vendor(){
             int32_t(std::floor(w.l/1.5f))-1,int32_t(std::floor(w.t/672.f*lines))-1,int32_t(std::ceil(w.r/1.5f))+1,int32_t(std::ceil(w.b/672.f*lines))+1,512,int32_t(lines),colour);
     armour_vendor.filled=true;
 }
+// The box behind the selected armour (0.3.3-dev.5): glawks wants it lighter, in
+// the theme's colour. Its dark blue is fixed in the game's code, which draws the
+// box only for a row with a price. So after the last text that needs the price,
+// Native+ draws the box itself and takes the price out of the row: the game then
+// draws just the icons, on top. The price is back before the game's next update
+// (after this tick, or at its next text), so nothing is ever sold without it.
+uint32_t lent_price_at=0,lent_price=0;
+void give_back_price(){
+    if(!lent_price_at)return;
+    if(guest_range(lent_price_at,4)&&read_word(lent_price_at)==0)write_word(lent_price_at,lent_price);
+    lent_price_at=0;
+}
+uint32_t highlight_rgb(){const auto& p=weapon_palettes[weapon_theme_index];return mix_rgb(p.classic_fill,p.light,2,5);}
+void draw_armour_highlight(int32_t text_id){
+    const auto state=relocate(vendor_state_at);
+    const auto selected=read_word(state+0x80),step=read_word(state+0x84);
+    const auto price_at=state+0x144u+12u*selected;
+    if(selected>=128u||selected>=read_word(state+0x740)||int32_t(read_word(price_at))<=0)return;
+    if(step?text_id!=disc_text(0x1129)&&text_id!=disc_text(0x1128):text_id!=disc_text(0x2D4F))return;
+    const auto at=level_function_address(armour_vendor.level,"func_00285548");
+    void* const f=at&&api->function_at?api->function_at(at):nullptr;
+    if(!f)return;
+    // The game's own places and pulse (shop_draw_item_icon_strip).
+    const float lines=hud_lines();
+    const auto box=[&](int l,int t,int r,int b,uint32_t colour){
+        const auto y=[&](int v){return int32_t(float(v)*lines/416.f+.5f)+(pal_disc?4:0);};
+        reinterpret_cast<void(*)(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,uint32_t)>(f)(l,y(t),r,y(b),512,int32_t(lines),colour|0x80000000u);};
+    const int wave=int((read_word(state+4)*4u)&63u)-32;
+    box(101,123,157,179,uint32_t(std::abs(wave)+64)*0x10202u);
+    box(103,125,155,177,rgb_to_guest(highlight_rgb()));
+    lent_price=read_word(price_at);lent_price_at=price_at;write_word(price_at,0);
+}
 bool armour_vendor_text(int32_t text_id){
     auto& v=armour_vendor;
     if(!v.active||std::find(v.blanked.begin(),v.blanked.end(),text_id)==v.blanked.end()||!armour_vendor_shown())return false;
     // The first text of the page: the cost, or the name of a row without one.
     if(text_id==v.blanked[0]||text_id==v.blanked[1])fill_armour_vendor();
+    draw_armour_highlight(text_id);
     return true;
 }
 std::string separated_number(int value){
@@ -7561,7 +7596,7 @@ void draw(void*,const openrac_overlay* o) {
 extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
-    api=a; self=m;first_draw={};armour_vendor={};armour_vendor_status.clear();station={};station_status.clear();station_service=nullptr;page_looks={};reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
+    api=a; self=m;first_draw={};armour_vendor={};armour_vendor_status.clear();station={};station_status.clear();station_service=nullptr;lent_price_at=0;page_looks={};reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
     if(safe(a->game)!="rac2" || (safe(a->version)!="ntsc"&&safe(a->version)!="ntsc2"&&safe(a->version)!="pal")) {a->fail(m,(std::string("Native+ ")+version+" is for RAC2 NTSC-U v1.01 and v2.00 and PAL").c_str()); return 1;}
     pal_disc=safe(a->version)=="pal";
     disc=pal_disc?&pal::layout:safe(a->version)=="ntsc2"?&ntsc2::layout:&ntsc_layout;
@@ -7586,6 +7621,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     overlay_registered=title_overlay||a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,std::string("Native+ title screen menus: ")+(title_overlay?"available":"not available"));
     frame_registered=a->on_frame && a->on_frame(m,[](void*){
+        give_back_price();
         if(sync_words()){render();if(page_visible)publish();}
         sync_options();
         sync_armour_vendor();
@@ -7655,7 +7691,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
 }
 OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(!api||!self)return;
-    release_first_draw();leave_station();leave_armour_vendor();restore_options();restore_panels();stop_window_art();
+    give_back_price();release_first_draw();leave_station();leave_armour_vendor();restore_options();restore_panels();stop_window_art();
     if(api->overlay_image_destroy){for(int image:{font_images[0],font_images[1]})if(image>0)api->overlay_image_destroy(self,image);}
     {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();plksr_net.reset();}
     reset_hd_grid();hd_weapon_icons=false;

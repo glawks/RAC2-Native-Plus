@@ -2665,13 +2665,13 @@ int main(){
  // The armour vendor (0.3.3-dev.3): the game's own state, a fake level function
  // for the boxes, and the texts as the game and a mod with its own rows leave them.
  {
-  static int boxes=0;static uint32_t box_colour=0;static std::array<int,4> strip_box{};
+  static int boxes=0;static uint32_t box_colour=0;static std::array<uint32_t,2> marks{};static std::array<int,4> strip_box{};
   static std::map<int32_t,std::string> words_now;words_now={{0x114E,"Cost:"},{0x1125,"\x10 Buy"},{0x2D4F,"\x12 Exit"},{0x113B,"\x10 Yes"},{0x1138,"\x12 No"},{0x1124,"\x12 Back"},{0x1128,"You can't afford it."},{0x1129,"Purchase?"},{0x2FD4,"Carbonox Armor"},{0x3188,"You can't buy any armor"}};
   const auto old_extra=extra_lookup;const auto old_function_at=a.function_at;const auto old_phase=phase;const auto old_level=level_now;
   const auto old_theme=weapon_theme_pref;const auto old_index=weapon_theme_index;const auto old_pause=pause_theme;const auto old_face=overlay_typeface;overlay_typeface=0;const auto old_game=get(game_addr);
   const bool old_visible=page_visible,old_custom=custom_renderer,old_transparent=transparency_test,old_font=native_font_test;
   extra_lookup=[](int32_t id)->int32_t{const auto it=words_now.find(id);if(it==words_now.end())return 0;const uint32_t at=0xE0112000u+uint32_t(std::distance(words_now.begin(),it))*64;std::strcpy(reinterpret_cast<char*>(ram+at),it->second.c_str());return int32_t(at);};
-  a.function_at=[](uint32_t addr)->void*{return addr==0x002F4A48u?reinterpret_cast<void*>(+[](int32_t x0,int32_t y0,int32_t x1,int32_t y1,int32_t w,int32_t h,uint32_t c){assert(w==512&&h==416&&x0>=0&&y0>=0&&x1<=w&&y1<=h&&x0<x1&&y0<y1);if(boxes++%3==0)strip_box={x0,y0,x1,y1};box_colour=c;}):nullptr;};
+  a.function_at=[](uint32_t addr)->void*{return addr==0x002F4A48u?reinterpret_cast<void*>(+[](int32_t x0,int32_t y0,int32_t x1,int32_t y1,int32_t w,int32_t h,uint32_t c){assert(w==512&&h==416&&x0>=0&&y0>=0&&x1<=w&&y1<=h&&x0<x1&&y0<y1);if(x0==101||x0==103){assert(x1==(x0==101?157:155)&&y0==x0+22&&y1==x1+22);marks[x0==103]=c;return;}if(boxes++%3==0)strip_box={x0,y0,x1,y1};box_colour=c;}):nullptr;};
   weapon_theme_pref=2;pause_theme=PauseTheme::original;page_visible=false;custom_renderer=transparency_test=true;native_font_test=false;read_weapon_style();
   phase=OPENRAC_PLAY_MENU;level_now=2;
   constexpr uint32_t v=0x0021F240,gui=0x00700000,records=0x00720000,about=0x00730000;
@@ -2692,15 +2692,22 @@ int main(){
   // One frame of the game: the boxes once, before everything else.
   assert(lookup_cb(0x114E)==int32_t(fake_blank)&&boxes==3&&box_colour==(rgb_to_guest(weapon_palettes[2].classic_fill)|0x80000000u));
   assert(strip_box[0]<=48/1.5f&&strip_box[2]>=452/1.5f);
-  for(const int id:{0x2FD4,0x1125,0x2D4F})assert(lookup_cb(id)==int32_t(fake_blank));assert(boxes==3&&lookup_cb(0x3010)==int32_t(fake_swing));
+  // The last text before the icons: Native+'s own box, and no price until the
+  // next text or the end of the tick, so the game leaves out its dark blue one.
+  const uint32_t lighter=rgb_to_guest(highlight_rgb())|0x80000000u;
+  for(const int id:{0x2FD4,0x1125})assert(lookup_cb(id)==int32_t(fake_blank)&&!marks[0]&&get(v+0x144+12)==5000000);
+  put(v+4,3);assert(lookup_cb(0x2D4F)==int32_t(fake_blank)&&marks[0]==(0x80000000u|84u*0x10202u)&&marks[1]==lighter&&get(v+0x144+12)==0&&get(v+0x144)==5000);
+  assert(boxes==3&&lookup_cb(0x3010)==int32_t(fake_swing)&&get(v+0x144+12)==5000000);
+  lookup_cb(0x2D4F);assert(get(v+0x144+12)==0);
   frame_cb(nullptr);assert(snapshot.vendor.name=="Carbonox Armor"&&snapshot.vendor.price=="5,000,000"&&snapshot.vendor.priced&&!snapshot.vendor.poor&&snapshot.editor_texts.size()==2);
   assert(says("Carbonox Armor")&&says("5,000,000")&&says("Cost:")&&says("Buy")&&says("Exit")&&says("comb"));
   // Buying: the question, or that it costs too much.
   put(v+0x84,2);frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&says("No")&&!says("Buy"));
-  put(0x001A79F8,100);frame_cb(nullptr);assert(snapshot.vendor.poor&&says("afford")&&says("Back")&&!says("Yes"));
+  assert(get(v+0x144+12)==5000000);marks={};for(const int id:{0x113B,0x1138,0x2D4F})lookup_cb(id);assert(!marks[0]&&get(v+0x144+12)==5000000);lookup_cb(0x1129);assert(marks[1]==lighter&&get(v+0x144+12)==0);
+  put(0x001A79F8,100);frame_cb(nullptr);assert(get(v+0x144+12)==5000000&&snapshot.vendor.poor&&says("afford")&&says("Back")&&!says("Yes"));
   put(v+0x84,0);put(0x001A79F8,21723905);
   // Nothing left to buy, and prompts a mod changed.
-  put(v+0x80,0);put(v+0x740,0);row(0,0,0);frame_cb(nullptr);boxes=0;assert(lookup_cb(0x3188)==int32_t(fake_blank)&&boxes==3);
+  put(v+0x80,0);put(v+0x740,0);row(0,0,0);frame_cb(nullptr);boxes=0;marks={};lookup_cb(0x2D4F);assert(!marks[0]);assert(lookup_cb(0x3188)==int32_t(fake_blank)&&boxes==3);
   assert(says("You can't buy any armor")&&says("Exit")&&!says("Buy")&&!says("Cost"));
   words_now[0x2D4F]="\x10 Select   \x12 Exit";words_now[0x3188]="Electrosteel";frame_cb(nullptr);
   assert(says("Electrosteel")&&says("Select")&&snapshot.editor_texts.size()==2&&snapshot.editor_texts[0].text=="Select");
