@@ -66,7 +66,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.7";
+constexpr char version[] = "0.3.3-dev.9";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -7026,7 +7026,7 @@ void draw_port_rows(const Paint& p,const Snapshot& s,float across){
     if(menu.first+int(menu.rows.size())<menu.total)p.quad(arrow_image,x-half,end.y+end.h*.5f-4,x+half,end.y+end.h*.5f+4,ink,true);
 }
 // SDK 1.43 has a phase for the title screen's menus; 0 with an older one.
-// ---- The HUD in play (0.3.3-dev.7) ----
+// ---- The HUD in play (0.3.3-dev.9) ----
 // The ammo, health and bolts panels (rac2-decomp: UiHud, hud_draw, meter_draw).
 // Their pictures, texts and icons are made invisible where the game sets them
 // once: a sprite by its record's own scale, a label, icon or bar by its widget's.
@@ -7096,8 +7096,8 @@ void leave_hud(){
 // moved together on the other discs, so it is looked for there, and must be alone.
 uint32_t find_hud_multiplier(){
     constexpr uint32_t word=0x00642578u; // "x%d"
-    const auto near=relocate(0x001AE4C0u);if(!near)return 0;
-    const auto place=near+0x248u;uint32_t found=0;
+    const auto known=relocate(0x001AE4C0u);if(!known)return 0;
+    const auto place=known+0x248u;uint32_t found=0;
     if(guest_range(place,4)&&read_word(place)==word)return place;
     for(uint32_t at=place-0x80;at<=place+0x80;at+=8)if(guest_range(at,4)&&read_word(at)==word){if(found)return 0;found=at;}
     return found;

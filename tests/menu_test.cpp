@@ -2812,7 +2812,7 @@ int main(){
   weapon_theme_pref=old_theme;read_weapon_style();weapon_theme_index=old_index;pause_theme=old_pause;overlay_typeface=old_face;
   page_visible=old_visible;custom_renderer=old_custom;transparency_test=old_transparent;native_font_test=old_font;
  }
- // The HUD in play (0.3.3-dev.7): the game's own widgets, on each disc.
+ // The HUD in play (0.3.3-dev.9): the game's own widgets, on each disc.
  hud_pref=true;
  for(const int which:{0,1,2}){
   const auto old_gui=get(0x001A8CFC),old_game=get(game_addr);const auto old_phase=phase;const auto old_level=level_now;const auto old_theme=weapon_theme_pref;const auto old_pause=pause_theme;const auto old_face=overlay_typeface;
