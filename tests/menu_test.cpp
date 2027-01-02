@@ -2666,7 +2666,7 @@ int main(){
  // for the boxes, and the texts as the game and a mod with its own rows leave them.
  {
   static int boxes=0;static uint32_t box_colour=0;static std::array<uint32_t,2> marks{};static std::array<int,4> strip_box{};
-  static std::map<int32_t,std::string> words_now;words_now={{0x114E,"Cost:"},{0x1125,"\x10 Buy"},{0x2D4F,"\x12 Exit"},{0x113B,"\x10 Yes"},{0x1138,"\x12 No"},{0x1124,"\x12 Back"},{0x1128,"You can't afford it."},{0x1129,"Purchase?"},{0x2FD4,"Carbonox Armor"},{0x3188,"You can't buy any armor"}};
+  static std::map<int32_t,std::string> words_now;words_now={{0x114E,"Cost:"},{0x1125,"\x10 Buy"},{0x2D4F,"\x12 Exit"},{0x113B,"\x10 Yes"},{0x1138,"\x12 No"},{0x1124,"\x12 Back"},{0x1128,"You can't afford it."},{0x1129,"Purchase?"},{0xAB0,"Carbonox Armor"},{0x2FD4,"Electrosteel armor uses an invisible pulse"},{0x2FD5,"Carbonox armor is made"},{0x3188,"You can't buy any armor"}};
   const auto old_extra=extra_lookup;const auto old_function_at=a.function_at;const auto old_phase=phase;const auto old_level=level_now;
   const auto old_theme=weapon_theme_pref;const auto old_index=weapon_theme_index;const auto old_pause=pause_theme;const auto old_face=overlay_typeface;overlay_typeface=0;const auto old_game=get(game_addr);
   const bool old_visible=page_visible,old_custom=custom_renderer,old_transparent=transparency_test,old_font=native_font_test;
@@ -2695,12 +2695,15 @@ int main(){
   // The last text before the icons: Native+'s own box, and no price until the
   // next text or the end of the tick, so the game leaves out its dark blue one.
   const uint32_t lighter=rgb_to_guest(highlight_rgb())|0x80000000u;
-  for(const int id:{0x2FD4,0x1125})assert(lookup_cb(id)==int32_t(fake_blank)&&!marks[0]&&get(v+0x144+12)==5000000);
+  for(const int id:{0xAB0,0x1125})assert(lookup_cb(id)==int32_t(fake_blank)&&!marks[0]&&get(v+0x144+12)==5000000);
   put(v+4,3);assert(lookup_cb(0x2D4F)==int32_t(fake_blank)&&marks[0]==(0x80000000u|84u*0x10202u)&&marks[1]==lighter&&get(v+0x144+12)==0&&get(v+0x144)==5000);
   assert(boxes==3&&lookup_cb(0x3010)==int32_t(fake_swing)&&get(v+0x144+12)==5000000);
   lookup_cb(0x2D4F);assert(get(v+0x144+12)==0);
   frame_cb(nullptr);assert(snapshot.vendor.name=="Carbonox Armor"&&snapshot.vendor.price=="5,000,000"&&snapshot.vendor.priced&&!snapshot.vendor.poor&&snapshot.editor_texts.size()==2);
-  assert(says("Carbonox Armor")&&says("5,000,000")&&says("Cost:")&&says("Buy")&&says("Exit")&&says("comb"));
+  assert(says("Carbonox Armor")&&says("5,000,000")&&says("Cost:")&&says("Buy")&&says("Exit")&&says("comb")&&!says("pulse"));
+  // The descriptions are the game's to fetch as the cursor moves.
+  for(const int id:{0x2FD4,0x2FD5})assert(lookup_cb(id)!=int32_t(fake_blank));
+  put(v+0x80,0);words_now[0xAAD]="Tetrafiber Armor";frame_cb(nullptr);assert(says("Tetrafiber Armor")&&!says("Carbonox Armor"));put(v+0x80,1);frame_cb(nullptr);
   // Buying: the question, or that it costs too much.
   put(v+0x84,2);frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&says("No")&&!says("Buy"));
   assert(get(v+0x144+12)==5000000);marks={};for(const int id:{0x113B,0x1138,0x2D4F})lookup_cb(id);assert(!marks[0]&&get(v+0x144+12)==5000000);lookup_cb(0x1129);assert(marks[1]==lighter&&get(v+0x144+12)==0);
@@ -2720,7 +2723,7 @@ int main(){
   words_now[0x2D4F]="\x12 Exit";
   // Rows without a price are another mod's page (Slim's Cosmetics Stations).
   put(v+0x740,4);row(0,0,4);frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(0)&&!hidden(2)&&texts().empty()&&lookup_cb(0x3188)!=int32_t(fake_blank));
-  row(0,5000,1);words_now[0x2FD1]="Tetrafiber Armor";frame_cb(nullptr);assert(armour_vendor.active&&hidden(2)&&says("Tetrafiber Armor"));
+  row(0,5000,1);words_now[0xAAD]="Tetrafiber Armor";frame_cb(nullptr);assert(armour_vendor.active&&hidden(2)&&says("Tetrafiber Armor"));
   // Slim's station, by his service: nothing is asked of him before the page can be
   // drawn, he is asked every tick while it is, and no later.
   {

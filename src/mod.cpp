@@ -65,7 +65,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.5";
+constexpr char version[] = "0.3.3-dev.6";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -5632,6 +5632,8 @@ ArmourVendor armour_vendor;
 // Set when the boxes never came: a mod loaded later answered the page's texts
 // itself. The game's two dark fills then stay, behind Native+'s frames.
 bool armour_boxes_missing=false;
+// Tetrafiber to Carbonox. Their descriptions are others, from 0x2FD2.
+constexpr int32_t armour_names=0xAAD;
 constexpr uint32_t vendor_state_at=0x0021F240u,vendor_mode=5,vendor_armour=3;
 std::string armour_vendor_status;
 void armour_vendor_log(const std::string& msg){if(msg!=armour_vendor_status){armour_vendor_status=msg;log(OPENRAC_LOG_INFO,"Native+ armour vendor: "+msg);}}
@@ -5795,7 +5797,7 @@ void sync_armour_vendor(){
     // Everything the game sells has a price. Rows without one are another mod's,
     // with a page of its own: Slim's stations before their service (3.7.0).
     if(selected<count&&price<=0){leave_armour_vendor();armour_vendor_log("native: another mod's rows, without a price");return;}
-    const int32_t cost_id=disc_text(0x114E),none_id=disc_text(0x3188),name_id=price>0?disc_text(0x2FD1)+armour-1:none_id;
+    const int32_t cost_id=disc_text(0x114E),none_id=disc_text(0x3188),name_id=price>0?disc_text(armour_names)+armour-1:none_id;
     if(price>0&&(armour<1||armour>4)){refuse("armour "+std::to_string(armour));return;}
     const auto ask=text_entry();
     const auto raw=[&](int32_t id){asking_names=true;const auto at=uint32_t(ask(id));asking_names=false;return raw_game_text(at,512);};
@@ -5842,7 +5844,7 @@ void sync_armour_vendor(){
     if(armour_boxes_missing)restore_hidden_sprites(v.fills);
     v.active=true;v.loads=st.loads;v.level=st.level;
     v.blanked={cost_id,none_id,disc_text(0x1125),disc_text(0x2D4F),disc_text(0x1124),disc_text(0x113B),disc_text(0x1138),disc_text(0x1128),disc_text(0x1129)};
-    for(int i=0;i<4;++i)v.blanked.push_back(disc_text(0x2FD1)+i);
+    for(int i=0;i<4;++i)v.blanked.push_back(disc_text(armour_names)+i);
     if(shown)armour_vendor_log("Native+ rows="+std::to_string(count)+" price="+std::to_string(price)+" name=\""+d.name+"\" prompts="+std::to_string(choices.size())+(armour_boxes_missing?" game's fill":""));
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
 }
@@ -7128,7 +7130,9 @@ void draw(void*,const openrac_overlay* o) {
         for(unsigned i:equipment_layers)o->image_quad(o->context,s.help_images[i],xy,uv,colours[i]);
         const float title_y=vendor_shell::banner_y(vendor_shell::title_t,vendor_shell::title_b);
         p.vendor_line(d.about,hx(-d.scroll),title_y,26.f,256.f,128.f*native_scale,(palette.light<<8)|255u);
-        p.equipment_label(256,vendor_shell::banner_y(vendor_shell::name_t,vendor_shell::name_b),20,white,d.name,200*native_scale);
+        // A name longer than its banner gets smaller, in any language.
+        const float name_room=200*native_scale,name_wide=p.width(d.name,20);
+        p.equipment_label(256,vendor_shell::banner_y(vendor_shell::name_t,vendor_shell::name_b),name_wide>name_room?20*name_room/name_wide:20,white,d.name);
         if(d.priced){
             const float y=vendor_shell::cost_y,end=nx(290);
             const float label=p.fitted(d.cost,18,80*native_scale);
