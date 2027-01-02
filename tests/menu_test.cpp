@@ -2661,6 +2661,70 @@ int main(){
   ram[pal_language]=old_language;phase=old_phase;pal_disc=false;original_text_lookup=old_lookup;
   sync_words();view=View::list;hub_session=page_visible=false;render();
  }
+
+ // The armour vendor (0.3.3-dev.3): the game's own state, a fake level function
+ // for the boxes, and the texts as the game and a mod with its own rows leave them.
+ {
+  static int boxes=0;static uint32_t box_colour=0;static std::array<int,4> strip_box{};
+  static std::map<int32_t,std::string> words_now;words_now={{0x114E,"Cost:"},{0x1125,"\x10 Buy"},{0x2D4F,"\x12 Exit"},{0x113B,"\x10 Yes"},{0x1138,"\x12 No"},{0x1124,"\x12 Back"},{0x1128,"You can't afford it."},{0x1129,"Purchase?"},{0x2FD4,"Carbonox Armor"},{0x3188,"You can't buy any armor"}};
+  const auto old_extra=extra_lookup;const auto old_function_at=a.function_at;const auto old_phase=phase;const auto old_level=level_now;
+  const auto old_theme=weapon_theme_pref;const auto old_index=weapon_theme_index;const auto old_pause=pause_theme;const auto old_face=overlay_typeface;overlay_typeface=0;const auto old_game=get(game_addr);
+  const bool old_visible=page_visible,old_custom=custom_renderer,old_transparent=transparency_test,old_font=native_font_test;
+  extra_lookup=[](int32_t id)->int32_t{const auto it=words_now.find(id);if(it==words_now.end())return 0;const uint32_t at=0xE0112000u+uint32_t(std::distance(words_now.begin(),it))*64;std::strcpy(reinterpret_cast<char*>(ram+at),it->second.c_str());return int32_t(at);};
+  a.function_at=[](uint32_t addr)->void*{return addr==0x002F4A48u?reinterpret_cast<void*>(+[](int32_t x0,int32_t y0,int32_t x1,int32_t y1,int32_t w,int32_t h,uint32_t c){assert(w==512&&h==416&&x0>=0&&y0>=0&&x1<=w&&y1<=h&&x0<x1&&y0<y1);if(boxes++%3==0)strip_box={x0,y0,x1,y1};box_colour=c;}):nullptr;};
+  weapon_theme_pref=2;pause_theme=PauseTheme::original;page_visible=false;custom_renderer=transparency_test=true;native_font_test=false;read_weapon_style();
+  phase=OPENRAC_PLAY_MENU;level_now=2;
+  constexpr uint32_t v=0x0021F240,gui=0x00700000,records=0x00720000,about=0x00730000;
+  const auto old_gui=get(0x001A8CFC);put(0x001A8CFC,gui);put(gui+0x8710+0x18,4);
+  for(uint32_t i=0;i<4;++i){put(gui+0x8710+0x1C+8*i,0x75+i);put(gui+0x8710+0x20+8*i,records+32*i);put(records+32*i+12,float_bits(4e-4f));}
+  const auto hidden=[&](uint32_t i){return get(records+32*i+12)==0;};
+  const auto row=[&](uint32_t i,int price,uint32_t armour){put(v+0x140+12*i,0x7500);put(v+0x144+12*i,uint32_t(price));put(v+0x148+12*i,armour);};
+  for(uint32_t i=0;i<0x760;i+=4)put(v+i,0);
+  std::strcpy(reinterpret_cast<char*>(ram+about),"Carbonox armor is made using a combination of new metals");
+  put(game_addr,5);put(v+0x50,3);put(v+8,1);put(v+0x3C,about);put(v+0x64,160);put(v+0x80,1);put(v+0x740,2);row(0,5000,1);row(1,5000000,4);put(0x001A79F8,21723905);put(0x001AD230,float_bits(.3f));
+  const auto texts=[&]{drawn_text.clear();overlay_callback(nullptr,&o);return drawn_text;};
+  const auto says=[&](const char* t){const auto all=texts();std::string whole;for(const auto& x:all)whole+=x;return whole.find(t)!=std::string::npos;};
+  // Opening: the sprites go at once, nothing is drawn or blanked before the
+  // game's own texts appear.
+  frame_cb(nullptr);assert(armour_vendor.active&&hidden(0)&&hidden(1)&&hidden(2)&&hidden(3)&&snapshot.view==View::armour_vendor);
+  assert(texts().empty()&&lookup_cb(0x114E)!=int32_t(fake_blank)&&boxes==0);
+  put(v,1);put(0x001AD230,float_bits(1.f));
+  // One frame of the game: the boxes once, before everything else.
+  assert(lookup_cb(0x114E)==int32_t(fake_blank)&&boxes==3&&box_colour==(rgb_to_guest(weapon_palettes[2].classic_fill)|0x80000000u));
+  assert(strip_box[0]<=48/1.5f&&strip_box[2]>=452/1.5f);
+  for(const int id:{0x2FD4,0x1125,0x2D4F})assert(lookup_cb(id)==int32_t(fake_blank));assert(boxes==3&&lookup_cb(0x3010)==int32_t(fake_swing));
+  frame_cb(nullptr);assert(snapshot.vendor.name=="Carbonox Armor"&&snapshot.vendor.price=="5,000,000"&&snapshot.vendor.priced&&!snapshot.vendor.poor&&snapshot.editor_texts.size()==2);
+  assert(says("Carbonox Armor")&&says("5,000,000")&&says("Cost:")&&says("Buy")&&says("Exit")&&says("comb"));
+  // Buying: the question, or that it costs too much.
+  put(v+0x84,2);frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&says("No")&&!says("Buy"));
+  put(0x001A79F8,100);frame_cb(nullptr);assert(snapshot.vendor.poor&&says("afford")&&says("Back")&&!says("Yes"));
+  put(v+0x84,0);put(0x001A79F8,21723905);
+  // Nothing left to buy, and prompts a mod changed.
+  put(v+0x80,0);put(v+0x740,0);row(0,0,0);frame_cb(nullptr);boxes=0;assert(lookup_cb(0x3188)==int32_t(fake_blank)&&boxes==3);
+  assert(says("You can't buy any armor")&&says("Exit")&&!says("Buy")&&!says("Cost"));
+  words_now[0x2D4F]="\x10 Select   \x12 Exit";words_now[0x3188]="Electrosteel";frame_cb(nullptr);
+  assert(says("Electrosteel")&&says("Select")&&snapshot.editor_texts.size()==2&&snapshot.editor_texts[0].text=="Select");
+  // A mod loaded later answers the page's texts itself: no boxes come, and the
+  // game's dark fills are given back. They go again once the boxes do.
+  for(int i=0;i<8;++i)frame_cb(nullptr);assert(armour_boxes_missing&&!hidden(0)&&!hidden(1)&&hidden(2)&&hidden(3));
+  lookup_cb(0x3188);frame_cb(nullptr);assert(!armour_boxes_missing&&hidden(0)&&hidden(1));
+  // A text Native+ cannot draw leaves the whole page the game's.
+  words_now[0x2D4F]="Exit";frame_cb(nullptr);assert(!armour_vendor.active&&!snapshot.visible&&!hidden(0)&&!hidden(3)&&lookup_cb(0x2D4F)!=int32_t(fake_blank)&&texts().empty());
+  words_now[0x2D4F]="\x12 Exit";
+  // Rows without a price are another mod's page (Slim's Cosmetics Stations).
+  put(v+0x740,4);row(0,0,4);frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(0)&&!hidden(2)&&texts().empty()&&lookup_cb(0x3188)!=int32_t(fake_blank));
+  row(0,5000,1);words_now[0x2FD1]="Tetrafiber Armor";frame_cb(nullptr);assert(armour_vendor.active&&hidden(2)&&says("Tetrafiber Armor"));
+  // The other vendors, and Default with Classic, stay the game's.
+  put(v+0x50,0);frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(2));put(v+0x50,3);
+  weapon_theme_pref=0;read_weapon_style();frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(2));
+  weapon_theme_pref=2;read_weapon_style();frame_cb(nullptr);assert(armour_vendor.active&&hidden(2));
+  // Closing gives everything back.
+  put(v,2);frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(0)&&!hidden(1)&&!hidden(2)&&!hidden(3)&&snapshot.view!=View::armour_vendor);
+  put(v,1);frame_cb(nullptr);assert(hidden(2));put(game_addr,0);phase=OPENRAC_PLAY_PLAYING;frame_cb(nullptr);assert(!hidden(0)&&!hidden(2));
+  put(0x001A8CFC,old_gui);put(game_addr,old_game);phase=old_phase;level_now=old_level;extra_lookup=old_extra;a.function_at=old_function_at;
+  weapon_theme_pref=old_theme;read_weapon_style();weapon_theme_index=old_index;pause_theme=old_pause;overlay_typeface=old_face;
+  page_visible=old_visible;custom_renderer=old_custom;transparency_test=old_transparent;native_font_test=old_font;
+ }
  openrac_mod_unload();
  assert(live_images.empty());
  // An older OpenRAC only knows the pause menu.
