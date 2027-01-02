@@ -66,7 +66,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.11";
+constexpr char version[] = "0.3.3-dev.12";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -5806,13 +5806,13 @@ bool sync_station(){
     if(!custom_renderer||!transparency_test||!overlay_registered||native_font_test||!themed_pages()||page_visible||
        !status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level<0||!station_on_screen()){leave_station();return true;}
     const auto step=station_service->state(&s);
-    if(step<cs::look||step>cs::feet||!s.shown){leave_station();return true;}
+    if(!cs::drawn(step)||!s.shown){leave_station();return true;}
     const auto refuse=[](const std::string& why){leave_station();station_log("native: "+why);return true;};
     Snapshot next=menu_snapshot();next.view=View::cosmetics;next.visible=next.transparent=true;next.typeface=overlay_typeface;
     auto& d=next.station;
     const auto plain=[](const char* t){return t?plain_text(t):std::string();};
     d.fade=std::isfinite(s.fade)?std::clamp(s.fade,0.f,1.f):0.f;
-    d.tabs=step==cs::look;
+    d.tabs=cs::tabbed(step);
     d.title=plain(d.tabs?s.tab_current:s.title);
     if(d.tabs){d.prev=plain(s.tab_prev);d.next=plain(s.tab_next);}
     d.name=plain(s.name);d.note=plain(s.note);
@@ -6083,11 +6083,18 @@ void sync_shop(){
             price=entry();
         }
         d.poor=price>bolts;
-        auto end=std::min(place(0x114E),place(0x1126));
-        const size_t back=ammo==1?2:1;
-        if(end!=v.seen.end()&&size_t(end-v.seen.begin())>=back){v.name=*(end-ptrdiff_t(back));v.second=ammo==1?*(end-1):0;v.row=int(selected);}
-        if(v.row==int(selected)&&v.name){d.name=plain_text(raw(v.name));if(v.second)d.name+="-"+plain_text(raw(v.second));}
-        else if(ammo==1)d.name=plain_text(raw(int32_t(read_word(record+8))))+"-"+text(0x2DC9);
+        // As the game names a row (DrawVendorPurchasePrompt): by the weapon's record,
+        // but for the next version of a weapon the player has, by the text it looks up
+        // before the price. A custom weapon's is never seen in the lookups: OpenRAC or
+        // its mod answers for it.
+        if(ammo==1||!read_word(row+20)){
+            d.name=plain_text(raw(int32_t(read_word(record+8))));
+            if(ammo==1)d.name+="-"+text(0x2DC9);
+        }else{
+            const auto end=std::min(place(0x114E),place(0x1126));
+            if(end!=v.seen.end()&&end!=v.seen.begin()){v.name=*(end-1);v.row=int(selected);}
+            if(v.row==int(selected)&&v.name)d.name=plain_text(raw(v.name));
+        }
         d.cost=text(d.maxed?0x1126:0x114E);
         if(!d.maxed)d.price=separated_number(price);
         const bool can=!d.maxed&&!d.poor;
@@ -6102,7 +6109,7 @@ void sync_shop(){
                 d.counting=true;d.count=std::to_string(number);d.total=separated_number(number*price);
             }
         }
-        key="price="+std::to_string(price)+(d.maxed?" full":"");
+        key="price="+std::to_string(price)+(d.maxed?" full":"")+(d.name.empty()?" no name for text "+std::to_string(read_word(record+8)):"");
     }else if(mode==shop_mods){
         const auto item=read_word(row+4);const auto price=int32_t(read_word(row+8));
         const auto map=relocate(0x00139568u),table=relocate(0x00239BA0u);

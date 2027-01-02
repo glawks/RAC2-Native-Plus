@@ -11,8 +11,11 @@ struct openrac_mod;
 namespace cosmetics_station {
 constexpr char service[]="rac2-model-swap-framework/cosmetics";
 constexpr std::uint32_t version=1;
-// The picker's pages. Past the last is the ship's wrench menu, left to his mod.
-enum Step:std::int32_t{none=0,look=1,protection=2,helmet=3,feet=4};
+// The picker's pages, and since his 3.8.0 the ship's wrench menu on the same
+// screen: a wrench and its finish, then its damage. 6 and 7 were 3.7.0's only.
+enum Step:std::int32_t{none=0,look=1,protection=2,helmet=3,feet=4,wrench=5,damage=8};
+inline bool drawn(std::int32_t step){return (step>=look&&step<=wrench)||step==damage;}
+inline bool tabbed(std::int32_t step){return step==look||step==wrench;}
 enum Cell:std::int32_t{empty=0,as_is=1,colours=2};
 constexpr int columns=4,max_cells=16;
 struct State{

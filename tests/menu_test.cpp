@@ -55,7 +55,7 @@ static int32_t fake_lookup(int32_t text_id){if(extra_lookup){if(extra_lookup2&&t
 
 // Every mod's hook, as api->function gives it: a mod loaded after Native+ renames one text.
 static int32_t later_mod_text=0;
-static int32_t all_texts(int32_t id){const auto text=lookup_cb(id);return later_mod_text&&id==later_mod_text?0xE0110F80:text;}
+static int32_t all_texts(int32_t id){const auto text=lookup_cb(id);if(!text&&id==0x7F10){std::strcpy(reinterpret_cast<char*>(ram+0xE02E40B0u),"Shock Blaster");return int32_t(0xE02E40B0u);}return later_mod_text&&id==later_mod_text?0xE0110F80:text;}
 static std::string title_now;
 static std::vector<std::string> labels, footer_now;
 static openrac_ui_fn callback;
@@ -2800,12 +2800,18 @@ int main(){
    now.cells=2;now.cell=1;now.cell_worn=0;frame_cb(nullptr);assert(says("Helmet")&&!says("Electrosteel")&&snapshot.station.grid&&!snapshot.station.tabs&&snapshot.station.cells==2);now.cells=0;
    // The highlight in the theme's lighter shade, where his table has it.
    assert(inside==((highlight_rgb()<<8)|255u));inside=0;table.size=offsetof(cs::Table,highlight);frame_cb(nullptr);assert(!inside&&station.active);table.size=sizeof table;
+   // The ship's wrench menu, on the same screen: tabs and finishes, then the damage.
+   now.step=step=cs::wrench;now.title=nullptr;now.tab=0;now.tab_current="Wrenches";now.tab_prev=nullptr;now.tab_next="Replacers";now.picked[0]=now.picked[1]=nullptr;now.cells=3;now.name="Omniwrench 8000";
+   frame_cb(nullptr);assert(station.active&&snapshot.station.tabs&&snapshot.station.grid&&says("Wrenches")&&says("Replacers")&&says("Omniwrench 8000"));
+   now.step=step=cs::damage;now.title="Damage";now.tab_current=now.tab_next=nullptr;now.picked[0]="Omniwrench 8000 (Gold)";now.picked[1]=now.picked[2]="";now.cells=0;now.name="Omniwrench 12000";
+   frame_cb(nullptr);assert(station.active&&!snapshot.station.grid&&snapshot.station.picked=="Omniwrench 8000 (Gold)"&&says("Damage")&&says("Omniwrench 12000")&&!says("Replacers"));
+   now.step=step=cs::helmet;now.title="Helmet";
    // Refused, or a prompt Native+ cannot draw: his own page.
    taken=false;frame_cb(nullptr);assert(!station.active&&snapshot.view!=View::cosmetics&&texts().empty());taken=true;frame_cb(nullptr);assert(station.active);
    now.prompt[0]="Select";claims=0;frame_cb(nullptr);assert(!station.active&&claims==0&&texts().empty());now.prompt[0]="\x10 Select";
    // Default with Classic, the ship's menus and a page not up yet stay his.
    weapon_theme_pref=0;read_weapon_style();frame_cb(nullptr);assert(claims==0&&!station.active);weapon_theme_pref=2;read_weapon_style();
-   step=6;frame_cb(nullptr);assert(claims==0&&!station.active&&!armour_vendor.active);step=cs::look;
+   for(const int other:{6,7}){step=other;frame_cb(nullptr);assert(claims==0&&!station.active&&!armour_vendor.active);}step=cs::look;
    now.shown=0;frame_cb(nullptr);assert(claims==0);now.shown=1;frame_cb(nullptr);assert(claims==1&&station.active);
    // Over at once when the vendor is, and a real vendor is the game's again.
    put(game_addr,0);assert(texts().empty());frame_cb(nullptr);assert(!station.active&&claims==1);put(game_addr,5);
@@ -2864,7 +2870,7 @@ int main(){
   const auto game=[&](std::initializer_list<int> looked){boxes.clear();icons.clear();limits.clear();for(const int id:looked)lookup_cb(id);if(get(v+0x50)<2)for(int i=0;i<3;++i)assert(version_colour_cb(i)==0xF0F0B0u+uint32_t(i));frame_cb(nullptr);};
   // Weapons: a weapon, its ammo, and ammo that is full.
   const auto item=[&](uint32_t i,uint32_t id,uint32_t ammo){put(v+0x140+24*i,id);put(v+0x144+24*i,ammo);};
-  item(0,21,0);item(1,20,1);put(v+0x740,2);price_now=100000;
+  item(0,21,0);put(v+0x140+20,1);item(1,20,1);put(v+0x740,2);price_now=100000;
   frame_cb(nullptr);assert(shop.active&&hidden(0x67)&&hidden(0x68)&&hidden(0x69)&&hidden(0x6A)&&!hidden(0x79)&&snapshot.view==View::weapon_shop);
   version_colour_cb(0);assert(boxes.empty()); // the HUD's ammo icon, before the page's texts
   game({0x902,0x114E,0x1125,0x2D4F});
@@ -2874,6 +2880,11 @@ int main(){
   price_now=30000000;frame_cb(nullptr);assert(snapshot.shop.poor&&says("30,000,000")&&!says("Buy")&&says("Exit"));
   put(v+0x84,2);game({0x902,0x114E,0x1124});assert(lookup_cb(0x1128)==int32_t(fake_blank)&&says("afford")&&says("Back")&&!says("Yes"));
   price_now=100000;frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&says("No"));put(v+0x84,0);
+  // A custom weapon: its name is in a slot of OpenRAC's, which answers before any
+  // hook sees the id. "Thank you" from the sale before is no name.
+  words_now[0x2DCB]="THANK YOU";put(table+0xE0*41+8,0x7F10);put(v+0x140+20,0);
+  {auto whole=a;whole.function=[](const char* name)->void*{return !strcmp(name,"Text_ById")?reinterpret_cast<void*>(&all_texts):!strcmp(name,"Vendor_Price")?reinterpret_cast<void*>(+[]()->int32_t{return price_now;}):nullptr;};
+  const auto api_before=api;api=&whole;game({0x2DCB,0x114E,0x1125,0x2D4F});assert(snapshot.shop.name=="Shock Blaster"&&says("Shock Blaster"));api=api_before;}put(table+0xE0*41+8,0x901);put(v+0x140+20,1);
   put(v+0x80,1);frame_cb(nullptr);assert(snapshot.shop.name=="Spiderbot Glove-Ammo"&&snapshot.shop.price=="50");
   game({0x900,0x2DC9,0x114E,0x1125,0x2D4F});assert(snapshot.shop.name=="Spiderbot Glove-Ammo"&&says("Buy"));
   put(v+0x84,2);put(0x001B2248,3);frame_cb(nullptr);assert(snapshot.shop.counting&&says("How many?")&&says("3")&&says("150")&&says("Buy")&&says("Back"));put(v+0x84,0);
