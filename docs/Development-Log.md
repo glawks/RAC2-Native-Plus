@@ -2,6 +2,14 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2027-01-02 — 0.3.3-dev.11 Slim's Model Swap Framework 4.0.0
+
+- Slim added what glawks asked for: `highlight` in his service (his 3.8.0 on). The box behind the selected look is now a lighter shade of the theme in his stations too. Older versions keep his dark blue.
+- His helmets have a grid of colours since 3.8.0; Native+ now draws it on the Helmet step, which showed none.
+- An armour his mod adds, bought before any other, has a row of armour 0. Native+ left that row to the game; now it is drawn, and its description is not blanked. In the ship shop, paints his mod sells for bolts are checked against the bolts, not the raritanium.
+- His wrench menu (Square at the ship) can be claimed too since 3.8.0. It stays his until glawks has sent captures.
+- Tested: UBSan mock of each of these, struct layout against his 4.0.0 header, words and layout tests, Windows tests. Never run in the game or with his mod. glawks to check: the box in a station, the Helmet step's colours, an imported armour in a vendor, Browse Customs at the Ship Shack.
+
 ## 2027-01-02 — 0.3.3-dev.10 The HUD with all four vendors
 
 - One test build of 0.3.3-dev.9 (the HUD) and 0.3.3-dev.8 (the three shops). The HUD is drawn before a vendor's page, so the banner lies over its lower edge where the two meet (4:3 and Centre). In the ship shop, where the game shows no HUD, Native+ draws none either.
@@ -27,10 +35,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - Which rows there are comes from the game's own draw: it looks up a mod's name (0x31CE to 0x31D0) only for a row it draws (`weapon_mod_text`). So no mod flags are read, and custom weapons work the same way.
 - The icon box was empty because the game draws the mod's icon in the colour of the last weapon in the grid, which Native+ makes see-through. Native+ now draws the upscaled icon, or lets the game's own show until that is ready.
 - Tested: UBSan mock (each mod, two, none, icon ready or not, both page looks, leaving the page), words and layout tests, renders, Windows tests. Never run in the game. glawks to check: a weapon with one, two and no mods, and the icons in the boxes.
-
-## 2027-01-02 — 0.3.3-dev.6 The armour's name in the vendor
-
-- glawks, in game: the bottom banner showed a description, and the one of the armour before. Native+ had taken 0x2FD1 on for the names; they are 0xAAD to 0xAB0 (0x3318 to 0x331B on v2.00), and the descriptions start at 0x2FD2. It also blanked those descriptions, which could leave the top banner empty for other armours.
-- A name too long for its banner gets smaller instead of running over the screen.
-- The branch has dev's PR 34 merged in.
-- Tested: UBSan mock with both sets of texts, words and layout tests, Windows tests. glawks to check: name and description for each armour. glawks's capture shows the rest of the page and the lighter box right in game. The log confirms the wrong texts, and shows Slim's station drawn by Native+ through the look, Protection, Helmet and Foot Items steps. Nothing was bought in it yet.

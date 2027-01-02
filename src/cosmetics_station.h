@@ -11,8 +11,7 @@ struct openrac_mod;
 namespace cosmetics_station {
 constexpr char service[]="rac2-model-swap-framework/cosmetics";
 constexpr std::uint32_t version=1;
-// The picker's pages; past the last are the ship's wrench menus, which use the
-// vendor's own screen and cannot be claimed.
+// The picker's pages. Past the last is the ship's wrench menu, left to his mod.
 enum Step:std::int32_t{none=0,look=1,protection=2,helmet=3,feet=4};
 enum Cell:std::int32_t{empty=0,as_is=1,colours=2};
 constexpr int columns=4,max_cells=16;
@@ -25,7 +24,7 @@ struct State{
     const char* tab_keys[2];
     const char* title;                          // instead of tabs after the look page
     const char *about,*note;
-    std::int32_t grid,cells,cell,cell_worn,cell_first;
+    std::int32_t grid,cells,cell,cell_worn,cell_first; // for the looks; for the helmets too from his 3.8.0
     std::int32_t cell_kind[max_cells];
     std::uint32_t cell_colour[max_cells][2];    // 0xRRGGBB over and under the diagonal
     const char* picked[3];
@@ -41,6 +40,9 @@ struct Table{
     std::int32_t (*claim)(openrac_mod*,std::uint32_t fill);
     std::int32_t (*state)(State*);
     std::int32_t (*item)(std::int32_t,void*);
+    // His 3.8.0 on, made for Native+: the inside of the strip's highlight, 0xRRGGBBAA,
+    // while a claim holds. Asked like claim. Shorter tables end before it.
+    std::int32_t (*highlight)(openrac_mod*,std::uint32_t fill);
 };
 // The description's own scrolling, in frames and in lines of 416: it waits, rises
 // out of its box, starts again under it, waits, and so on.

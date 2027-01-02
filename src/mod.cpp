@@ -66,7 +66,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.10";
+constexpr char version[] = "0.3.3-dev.11";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -575,7 +575,7 @@ struct VendorDraw { bool priced=false, poor=false, asking=false; float scroll=0;
 // where the game puts the bolt after a line, in its own 512 across.
 struct ShopDraw { bool maxed=false, poor=false, asking=false, counting=false; float scroll=0, cost_bolt=0, got_bolt=0; std::string name, cost, price, got, question, count, total, about, rarity, rotate, ship; };
 // Slim's Cosmetics Station as its service told it this tick.
-struct StationDraw { float fade=0, age=0; bool tabs=false, in_grid=false; int cells=0, cell=-1, worn=-1; std::array<int,cosmetics_station::max_cells> kind{}; std::array<std::array<uint32_t,2>,cosmetics_station::max_cells> colour{}; std::string title, prev, next, about, note, picked, name; std::vector<std::pair<int,std::string>> prompts; };
+struct StationDraw { float fade=0, age=0; bool tabs=false, grid=false, in_grid=false; int cells=0, cell=-1, worn=-1; std::array<int,cosmetics_station::max_cells> kind{}; std::array<std::array<uint32_t,2>,cosmetics_station::max_cells> colour{}; std::string title, prev, next, about, note, picked, name; std::vector<std::pair<int,std::string>> prompts; };
 // A bought mod of the weapon under the cursor; no name: that row stays empty.
 struct ModRow { std::string name; unsigned frame=0; bool icon=false; }; // icon: Native+ draws it
 struct Snapshot { std::array<ModRow,2> weapon_mods{}; ShopDraw shop; StationDraw station; VendorDraw vendor; bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
@@ -5693,8 +5693,9 @@ ArmourVendor armour_vendor;
 // Set when the boxes never came: a mod loaded later answered the page's texts
 // itself. The game's two dark fills then stay, behind Native+'s frames.
 bool armour_boxes_missing=false;
-// Tetrafiber to Carbonox. Their descriptions are others, from 0x2FD2.
-constexpr int32_t armour_names=0xAAD;
+// Tetrafiber to Carbonox. Their descriptions are others, from 0x2FD2. An armour a
+// mod adds has the row of the armour worn, which can be none.
+constexpr int32_t armour_names=0xAAD,no_armour_name=0xAB2;
 constexpr uint32_t vendor_state_at=0x0021F240u,vendor_mode=5,vendor_armour=3;
 std::string armour_vendor_status;
 void armour_vendor_log(const std::string& msg){if(msg!=armour_vendor_status){armour_vendor_status=msg;log(OPENRAC_LOG_INFO,"Native+ armour vendor: "+msg);}}
@@ -5822,7 +5823,8 @@ bool sync_station(){
         if(!split_prompt("a"+std::string(text),body,some)||some.empty()||body!="a")return refuse("prompt \""+plain(text)+"\"");
         for(const auto& c:some)d.prompts.push_back({c.kind,c.word});
     }
-    if(d.tabs){
+    d.grid=d.tabs||s.cells>0;
+    if(d.grid){
         d.in_grid=s.grid!=0;d.cells=std::clamp(s.cells,0,cs::max_cells);d.cell=s.cell;d.worn=s.cell_worn;
         for(int i=0;i<d.cells;++i){d.kind[size_t(i)]=s.cell_kind[i];d.colour[size_t(i)]={s.cell_colour[i][0]&0xFFFFFFu,s.cell_colour[i][1]&0xFFFFFFu};}
     }else{
@@ -5834,11 +5836,13 @@ bool sync_station(){
     if(station_image<=0||!ensure_help_images(View::cosmetics))return refuse("window images");
     next.help_images=help_page_images;
     if(!station_service->claim(self,(weapon_palettes[weapon_theme_index].classic_fill<<8)|255u))return refuse("not handed over");
+    const bool lighter=station_service->size>=offsetof(cs::Table,highlight)+sizeof station_service->highlight&&station_service->highlight&&
+        station_service->highlight(self,(highlight_rgb()<<8)|255u);
     // A new text starts at the top, as his own does.
     const auto key=std::to_string(step)+"/"+std::to_string(s.tab)+"/"+d.about;
     if(key!=station.key){station.key=key;station.age=0;}else station.age+=1;
     d.age=station.age;station.active=true;
-    if(d.fade>=1.f)station_log("Native+ step="+std::to_string(step)+" tab="+std::to_string(s.tab)+" cells="+std::to_string(d.cells)+" items="+std::to_string(s.items));
+    if(d.fade>=1.f)station_log("Native+ step="+std::to_string(step)+" tab="+std::to_string(s.tab)+" cells="+std::to_string(d.cells)+" items="+std::to_string(s.items)+(lighter?"":" his highlight"));
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
     return true;
 }
@@ -5858,8 +5862,8 @@ void sync_armour_vendor(){
     // Everything the game sells has a price. Rows without one are another mod's,
     // with a page of its own: Slim's stations before their service (3.7.0).
     if(selected<count&&price<=0){leave_armour_vendor();armour_vendor_log("native: another mod's rows, without a price");return;}
-    const int32_t cost_id=disc_text(0x114E),none_id=disc_text(0x3188),name_id=price>0?disc_text(armour_names)+armour-1:none_id;
-    if(price>0&&(armour<1||armour>4)){refuse("armour "+std::to_string(armour));return;}
+    const int32_t cost_id=disc_text(0x114E),none_id=disc_text(0x3188),name_id=price<=0?none_id:armour?disc_text(armour_names)+armour-1:disc_text(no_armour_name);
+    if(price>0&&(armour<0||armour>4)){refuse("armour "+std::to_string(armour));return;}
     const auto ask=text_entry();
     const auto raw=[&](int32_t id){asking_names=true;const auto at=uint32_t(ask(id));asking_names=false;return raw_game_text(at,512);};
     Snapshot next=menu_snapshot();next.view=View::armour_vendor;next.visible=next.transparent=true;next.typeface=overlay_typeface;
@@ -5904,7 +5908,8 @@ void sync_armour_vendor(){
     }
     if(armour_boxes_missing)restore_hidden_sprites(v.fills);
     v.active=true;v.loads=st.loads;v.level=st.level;
-    v.blanked={cost_id,none_id,disc_text(0x1125),disc_text(0x2D4F),disc_text(0x1124),disc_text(0x113B),disc_text(0x1138),disc_text(0x1128),disc_text(0x1129)};
+    // none_id is also such a row's description: blank only when it is the name.
+    v.blanked={cost_id,price>0?cost_id:none_id,disc_text(no_armour_name),disc_text(0x1125),disc_text(0x2D4F),disc_text(0x1124),disc_text(0x113B),disc_text(0x1138),disc_text(0x1128),disc_text(0x1129)};
     for(int i=0;i<4;++i)v.blanked.push_back(disc_text(armour_names)+i);
     if(shown)armour_vendor_log("Native+ rows="+std::to_string(count)+" price="+std::to_string(price)+" name=\""+d.name+"\" prompts="+std::to_string(choices.size())+(armour_boxes_missing?" game's fill":""));
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
@@ -6132,16 +6137,20 @@ void sync_shop(){
         if(d.asking)d.question=text(d.poor?0x1128:0x1129);
         key="price="+std::to_string(price)+" have="+std::to_string(have)+" bolts at "+std::to_string(int(d.cost_bolt))+","+std::to_string(int(d.got_bolt));
     }else{
-        const auto price=int32_t(read_word(row+4)),have=int32_t(read_word(bolts_at+4));
-        d.poor=price>have;
+        const auto have=int32_t(read_word(bolts_at+4));
         if(const auto at=read_word(row+0x14);selected<count&&at)d.name=plain_text(raw_game_text(at,128));
-        d.cost=text(0x318C);d.price=separated_number(price);d.rarity=separated_number(have);
+        // Slim's mod can sell paints for bolts: its label says so, and puts the price in.
+        d.cost=text(0x318C);
+        const auto price=int32_t(read_word(row+4));
+        const bool in_bolts=d.cost.find("Bolts")!=std::string::npos;
+        d.poor=price>(in_bolts?bolts:have);
+        d.price=separated_number(price);d.rarity=separated_number(have);
         d.rotate=text(0x3212);d.ship=text(0x3213);
         if(!d.asking)prompts={{0x1125,false},{0x2D4F,true}};
         else if(d.poor)prompts={{0x1124,true}};
         else prompts={{0x113B,false},{0x1138,true}};
         if(d.asking)d.question=text(d.poor?0x1128:0x1129);
-        key="price="+std::to_string(price);
+        key="price="+std::to_string(price)+(in_bolts?" bolts":"");
     }
     for(const auto& [id,second]:prompts){
         std::string body;std::vector<PromptChoice> some;
@@ -7286,7 +7295,7 @@ void draw_station(const Paint& p,const Snapshot& s,const openrac_overlay* o){
         for(const auto& line:lines){if(y<b/1.5f&&y+pitch*1.5f>t/1.5f)p.game_line(nx(l),y,size,plain,menu_colour(ink,p.theme),colour,line,t/1.5f,b/1.5f);y+=pitch;}
     };
     if(!d.about.empty())paragraph(d.about,30,176,214,373,16,white,true);
-    if(!d.tabs){if(!d.picked.empty())paragraph(d.picked,559,176,742,373,16,light|255u,false);return;}
+    if(!d.grid){if(!d.picked.empty())paragraph(d.picked,559,176,742,373,16,light|255u,false);return;}
     // The colours of the look: one cell each, 4 in a row.
     using namespace cosmetics_station;
     const auto mark=[&](int which,float l,float t,float r,float b,uint32_t ink){

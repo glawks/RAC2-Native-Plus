@@ -2743,6 +2743,10 @@ int main(){
   // The descriptions are the game's to fetch as the cursor moves.
   for(const int id:{0x2FD4,0x2FD5})assert(lookup_cb(id)!=int32_t(fake_blank));
   put(v+0x80,0);words_now[0xAAD]="Tetrafiber Armor";frame_cb(nullptr);assert(says("Tetrafiber Armor")&&!says("Carbonox Armor"));put(v+0x80,1);frame_cb(nullptr);
+  // An armour Slim's mod adds, bought before any other: a row of armour 0. Its
+  // description is the text of an empty shop, so that one is not blanked.
+  row(0,15000,0);put(v+0x80,0);words_now[0xAB2]="Alpha Combat Suit";frame_cb(nullptr);assert(armour_vendor.active&&says("Alpha Combat Suit")&&says("15,000"));
+  assert(lookup_cb(0x3188)!=int32_t(fake_blank)&&lookup_cb(0xAB2)==int32_t(fake_blank));row(0,5000,1);put(v+0x80,1);frame_cb(nullptr);
   // Buying: the question, or that it costs too much.
   put(v+0x84,2);frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&says("No")&&!says("Buy"));
   assert(get(v+0x144+12)==5000000);marks={};for(const int id:{0x113B,0x1138,0x2D4F})lookup_cb(id);assert(!marks[0]&&get(v+0x144+12)==5000000);lookup_cb(0x1129);assert(marks[1]==lighter&&get(v+0x144+12)==0);
@@ -2768,9 +2772,10 @@ int main(){
   {
    namespace cs=cosmetics_station;
    static cs::State now{};static int claims=0,step=0;static uint32_t fill=0;static bool taken=true;
-   static cs::Table table{sizeof(cs::Table),[]{return int32_t(step);},[](openrac_mod*,uint32_t c)->int32_t{++claims;fill=c;return taken;},[](cs::State* out)->int32_t{const auto size=out->size;*out=now;out->size=size;return step;},nullptr};
+   static cs::Table table{sizeof(cs::Table),[]{return int32_t(step);},[](openrac_mod*,uint32_t c)->int32_t{++claims;fill=c;return taken;},[](cs::State* out)->int32_t{const auto size=out->size;*out=now;out->size=size;return step;},nullptr,nullptr};
    const auto old_find=a.service_find;
    a.service_find=[](openrac_mod*,const char* name,uint32_t version,openrac_service* out){if(strcmp(name,cs::service)||version!=1)return -1;out->table=&table;out->version=1;return int(OPENRAC_OK);};
+   static uint32_t inside=0;table.highlight=[](openrac_mod*,uint32_t c)->int32_t{assert(claims>0);inside=c;return 1;};
    table.size=offsetof(cs::Table,state);find_station_service();assert(!station_service);table.size=sizeof table;find_station_service();assert(station_service);
    now.step=step=cs::look;now.shown=1;now.fade=.5f;now.tab=3;now.tab_current="DreadZone";now.tab_prev="Gadgetron +";now.tab_next="DreadZone +";now.tab_keys[0]="\x14";now.tab_keys[1]="\x15";
    now.about="An armor from Ratchet: Deadlocked, brought in by the installer. A last stand in the arena, worn by the ones who fought there and told nobody about the long way home.";
@@ -2789,8 +2794,12 @@ int main(){
    assert(cs::scroll(200+300/cs::speed+1,300,100)==102.08f&&cs::scroll(200+300/cs::speed+150,300,100)==102.08f&&cs::scroll(200+300/cs::speed+300,300,100)<102.08f);
    now.about="Another look.";frame_cb(nullptr);assert(station.age==0&&says("Another"));
    // The steps after the look: a title, and what was picked.
-   now.step=step=cs::helmet;now.title="Helmet";now.picked[0]="Marauder";now.picked[1]="Electrosteel";now.picked[2]="";frame_cb(nullptr);
+   now.step=step=cs::helmet;now.title="Helmet";now.picked[0]="Marauder";now.picked[1]="Electrosteel";now.picked[2]="";now.grid=now.cells=0;frame_cb(nullptr);
    assert(says("Helmet")&&says("Electrosteel")&&!says("DreadZone")&&snapshot.station.picked=="Marauder\x01\x01Protection: Electrosteel");
+   // His 3.8.0: the helmets have a grid of colours, in the place of the picks.
+   now.cells=2;now.cell=1;now.cell_worn=0;frame_cb(nullptr);assert(says("Helmet")&&!says("Electrosteel")&&snapshot.station.grid&&!snapshot.station.tabs&&snapshot.station.cells==2);now.cells=0;
+   // The highlight in the theme's lighter shade, where his table has it.
+   assert(inside==((highlight_rgb()<<8)|255u));inside=0;table.size=offsetof(cs::Table,highlight);frame_cb(nullptr);assert(!inside&&station.active);table.size=sizeof table;
    // Refused, or a prompt Native+ cannot draw: his own page.
    taken=false;frame_cb(nullptr);assert(!station.active&&snapshot.view!=View::cosmetics&&texts().empty());taken=true;frame_cb(nullptr);assert(station.active);
    now.prompt[0]="Select";claims=0;frame_cb(nullptr);assert(!station.active&&claims==0&&texts().empty());now.prompt[0]="\x10 Select";
@@ -2895,6 +2904,9 @@ int main(){
   assert(icons.size()==3&&icons[0].picture==101&&(icons[0].left&0xFFFFFF)==0x112233&&icons[1].picture==100&&icons[1].x==207&&icons[2].picture==105&&icons[2].x==263);put(v+0x6C,0);
   put(v+0x84,2);frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&lookup_cb(0x1129)==int32_t(fake_blank));
   put(0x001A79FC,2);frame_cb(nullptr);assert(snapshot.shop.poor&&says("afford")&&says("Back")&&!says("No"));put(v+0x84,0);
+  // Slim's Browse Customs can sell paints for bolts: paid from those, not the raritanium.
+  words_now[0x318C]="Cost (\x0c" "Bolts\x08):";put(v+0x144,500);frame_cb(nullptr);assert(!snapshot.shop.poor&&says("Bolts")&&says("500"));
+  {const auto bolts=get(0x001A79F8);put(0x001A79F8,499);frame_cb(nullptr);assert(snapshot.shop.poor);put(0x001A79F8,bolts);}words_now[0x318C]="Cost (Raritanium):";put(v+0x144,10);
   // Prompts a mod changed, Default with Classic, closing: the game's again.
   words_now[0x2D4F]="Exit";frame_cb(nullptr);assert(!shop.active&&!hidden(0x7C)&&!hidden(0x7E)&&texts().empty());words_now[0x2D4F]="\x12 Exit";
   frame_cb(nullptr);assert(hidden(0x7E));weapon_theme_pref=0;read_weapon_style();frame_cb(nullptr);assert(!shop.active&&!hidden(0x7E));
