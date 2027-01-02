@@ -136,7 +136,7 @@ int main(){
  a.on_pad=[](openrac_mod*,void(*fn)(void*,int,uint8_t*,int),void*){pad_cb=fn;return 0;};a.memory=ram;a.relocate_data=[](uint32_t addr){return addr;};a.function_at=[](uint32_t addr)->void*{if(addr==level_function_address(level_now,"func_002E5E58"))return reinterpret_cast<void*>(+[](int32_t sound,int32_t,uint32_t)->int32_t{assert(sound==3);return ++hover_sounds;});return (addr>=0x00300000&&addr<0x00400000)||addr==0x002CC6B0u||addr==0x002CD878u?reinterpret_cast<void*>(uintptr_t(addr)):nullptr;};a.function=[](const char* name)->void*{if(!strcmp(name,"func_0033C590"))return reinterpret_cast<void*>(uintptr_t(0x33c590));if(!strcmp(name,"func_0033C738"))return reinterpret_cast<void*>(uintptr_t(0x33c738));return nullptr;};a.on_frame=[](openrac_mod*,void(*fn)(void*),void*){frame_cb=fn;return 0;};
  put(game_addr,3);put(state_addr+4,1);put(state_addr+0x14,source_addr);put(source_addr+0xec,widget_a);put(source_addr+0xf0,widget_b);put(widget_a,0x33c590);put(widget_a+4,0x33c738);put(widget_a+0x10,1);put(widget_b,0x33c590);put(widget_b+4,0x33c738);put(widget_b+0x10,2);
  a.log=[](openrac_mod*,int,const char* msg){logs.emplace_back(msg);};a.fail=[](openrac_mod*,const char*){};
- a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE||b==OPENRAC_PAD_CIRCLE);if(b==OPENRAC_PAD_CIRCLE){std::snprintf(out,size,"%s",button_scheme==OPENRAC_BUTTONS_KEYS?"E":button_scheme==OPENRAC_BUTTONS_LETTERS?"B":OPENRAC_UI_CIRCLE);return button_scheme;}const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
+ a.button_label=[](openrac_mod*,uint32_t b,char* out,uint32_t size){assert(b==OPENRAC_PAD_CROSS||b==OPENRAC_PAD_TRIANGLE||b==OPENRAC_PAD_CIRCLE||b==OPENRAC_PAD_L1||b==OPENRAC_PAD_R1);if(b==OPENRAC_PAD_L1||b==OPENRAC_PAD_R1){const bool l=b==OPENRAC_PAD_L1;std::snprintf(out,size,"%s",button_scheme==OPENRAC_BUTTONS_KEYS?(l?"V":"Ctrl"):button_scheme==OPENRAC_BUTTONS_LETTERS?(l?"LB":"RB"):l?OPENRAC_UI_L1:OPENRAC_UI_R1);return button_scheme;}if(b==OPENRAC_PAD_CIRCLE){std::snprintf(out,size,"%s",button_scheme==OPENRAC_BUTTONS_KEYS?"E":button_scheme==OPENRAC_BUTTONS_LETTERS?"B":OPENRAC_UI_CIRCLE);return button_scheme;}const char* label=button_scheme==OPENRAC_BUTTONS_KEYS?(b==OPENRAC_PAD_CROSS?(remapped?"F":"ENTER"):(long_binding?"EXTRA LONG CUSTOM BINDING":"BACK SPACE")):button_scheme==OPENRAC_BUTTONS_LETTERS?(b==OPENRAC_PAD_CROSS?"A":"Y"):(b==OPENRAC_PAD_CROSS?OPENRAC_UI_CROSS:OPENRAC_UI_TRIANGLE);std::snprintf(out,size,"%s",label);return button_scheme;};
  a.setting_int=[](openrac_mod*,const char*k)->int64_t{for(int i=0;i<3;++i)if(!strcmp(k,custom_keys[i]))return custom_pref[i];return !strcmp(k,"weapons_icon_upscaler")?upscaler_pref:!strcmp(k,"weapon_theme_v2")?weapon_theme_pref:!strcmp(k,"weapon_panel_opacity")?weapon_opacity_pref:typeface_pref;};a.setting_set_int=[](openrac_mod*,const char*k,int64_t v){for(int i=0;i<3;++i)if(!strcmp(k,custom_keys[i])){custom_pref[i]=v;++custom_saves;return 0;}if(!strcmp(k,"weapon_theme_v2"))weapon_theme_pref=v;else typeface_pref=v;return 0;};
  a.setting_string=[](openrac_mod*,const char* k){assert(!strcmp(k,"pause_theme"));return theme_pref.c_str();};
  a.setting_set_string=[](openrac_mod*,const char* k,const char* v){assert(!strcmp(k,"pause_theme"));theme_pref=v;return 0;};
@@ -2714,6 +2714,46 @@ int main(){
   // Rows without a price are another mod's page (Slim's Cosmetics Stations).
   put(v+0x740,4);row(0,0,4);frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(0)&&!hidden(2)&&texts().empty()&&lookup_cb(0x3188)!=int32_t(fake_blank));
   row(0,5000,1);words_now[0x2FD1]="Tetrafiber Armor";frame_cb(nullptr);assert(armour_vendor.active&&hidden(2)&&says("Tetrafiber Armor"));
+  // Slim's station, by his service: nothing is asked of him before the page can be
+  // drawn, he is asked every tick while it is, and no later.
+  {
+   namespace cs=cosmetics_station;
+   static cs::State now{};static int claims=0,step=0;static uint32_t fill=0;static bool taken=true;
+   static cs::Table table{sizeof(cs::Table),[]{return int32_t(step);},[](openrac_mod*,uint32_t c)->int32_t{++claims;fill=c;return taken;},[](cs::State* out)->int32_t{const auto size=out->size;*out=now;out->size=size;return step;},nullptr};
+   const auto old_find=a.service_find;
+   a.service_find=[](openrac_mod*,const char* name,uint32_t version,openrac_service* out){if(strcmp(name,cs::service)||version!=1)return -1;out->table=&table;out->version=1;return int(OPENRAC_OK);};
+   table.size=offsetof(cs::Table,state);find_station_service();assert(!station_service);table.size=sizeof table;find_station_service();assert(station_service);
+   now.step=step=cs::look;now.shown=1;now.fade=.5f;now.tab=3;now.tab_current="DreadZone";now.tab_prev="Gadgetron +";now.tab_next="DreadZone +";now.tab_keys[0]="\x14";now.tab_keys[1]="\x15";
+   now.about="An armor from Ratchet: Deadlocked, brought in by the installer. A last stand in the arena, worn by the ones who fought there and told nobody about the long way home.";
+   now.cells=3;now.cell=0;now.cell_worn=1;now.cell_kind[0]=cs::as_is;now.cell_kind[1]=now.cell_kind[2]=cs::colours;now.cell_colour[1][0]=0x33353D;now.cell_colour[1][1]=0xE8952C;now.cell_colour[2][0]=0x204080;now.cell_colour[2][1]=0xC0C8D0;
+   now.name="Marauder (6668)";now.prompt[0]="\x10 Select";now.prompt[1]="\x12 Exit";now.items=4;
+   // Even over rows with a price the vendor of the game's own steps aside. While it
+   // fades in only the frames are drawn.
+   frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(0)&&!hidden(2)&&station.active&&claims==1&&snapshot.view==View::cosmetics);
+   assert(fill==((weapon_palettes[2].classic_fill<<8)|255u)&&lookup_cb(0x2D4F)!=int32_t(fake_blank)&&texts().empty());
+   now.fade=1;frame_cb(nullptr);assert(claims==2&&station.age==1);
+   for(const char* t:{"DreadZone","Gadgetron +","DreadZone +","Marauder (6668)","Select","Exit"})assert(says(t));
+   assert(says("Ratchet")&&!says("home"));
+   // In the grid, and the description's own pace.
+   now.grid=1;now.cell=2;now.prompt[1]="\x12 Back";now.tab_prev=nullptr;frame_cb(nullptr);assert(says("Back")&&!says("Exit")&&!says("Gadgetron")&&snapshot.station.in_grid);
+   assert(cs::scroll(5000,100,110)==0&&cs::scroll(200,300,100)==0&&std::abs(cs::scroll(300,300,100)+17.333f)<.01f);
+   assert(cs::scroll(200+300/cs::speed+1,300,100)==102.08f&&cs::scroll(200+300/cs::speed+150,300,100)==102.08f&&cs::scroll(200+300/cs::speed+300,300,100)<102.08f);
+   now.about="Another look.";frame_cb(nullptr);assert(station.age==0&&says("Another"));
+   // The steps after the look: a title, and what was picked.
+   now.step=step=cs::helmet;now.title="Helmet";now.picked[0]="Marauder";now.picked[1]="Electrosteel";now.picked[2]="";frame_cb(nullptr);
+   assert(says("Helmet")&&says("Electrosteel")&&!says("DreadZone")&&snapshot.station.picked=="Marauder\x01\x01Protection: Electrosteel");
+   // Refused, or a prompt Native+ cannot draw: his own page.
+   taken=false;frame_cb(nullptr);assert(!station.active&&snapshot.view!=View::cosmetics&&texts().empty());taken=true;frame_cb(nullptr);assert(station.active);
+   now.prompt[0]="Select";claims=0;frame_cb(nullptr);assert(!station.active&&claims==0&&texts().empty());now.prompt[0]="\x10 Select";
+   // Default with Classic, the ship's menus and a page not up yet stay his.
+   weapon_theme_pref=0;read_weapon_style();frame_cb(nullptr);assert(claims==0&&!station.active);weapon_theme_pref=2;read_weapon_style();
+   step=6;frame_cb(nullptr);assert(claims==0&&!station.active&&!armour_vendor.active);step=cs::look;
+   now.shown=0;frame_cb(nullptr);assert(claims==0);now.shown=1;frame_cb(nullptr);assert(claims==1&&station.active);
+   // Over at once when the vendor is, and a real vendor is the game's again.
+   put(game_addr,0);assert(texts().empty());frame_cb(nullptr);assert(!station.active&&claims==1);put(game_addr,5);
+   step=cs::none;frame_cb(nullptr);assert(claims==1&&armour_vendor.active&&hidden(2)&&says("Tetrafiber Armor"));
+   station_service=nullptr;a.service_find=old_find;
+  }
   // The other vendors, and Default with Classic, stay the game's.
   put(v+0x50,0);frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(2));put(v+0x50,3);
   weapon_theme_pref=0;read_weapon_style();frame_cb(nullptr);assert(!armour_vendor.active&&!hidden(2));
@@ -2729,6 +2769,14 @@ int main(){
  assert(live_images.empty());
  // An older OpenRAC only knows the pause menu.
  assert(pages_opened==17);
+ // Slim fills two boxes with the theme's colour (512 x 416): they hold their
+ // openings whole, and nothing of them shows anywhere else.
+ {const auto m=vendor_shell::station();constexpr int n=classic_weapons::samples;
+  const std::pair<std::array<float,4>,vendor_shell::Window> boxes[]={{{9.2f,323.f,503.2f,390.8f},vendor_shell::station_strip},{{168.6f,106.1f,349.9f,232.6f},vendor_shell::station_model}};
+  for(const auto& [b,w]:boxes){
+   const float l=b[0]*1.5f,t=b[1]*672/416,r=b[2]*1.5f,e=b[3]*672/416;assert(l<w.l&&t<w.t&&r>w.r&&e>w.b);
+   int open=0;for(int y=int(t*n);y<=int(e*n);++y)for(int x=int(l*n);x<=int(r*n);++x)if(m.ink[size_t(y)*m.w*n+size_t(x)]==classic_weapons::clear){++open;const float cx=(x+.5f)/n,cy=(y+.5f)/n;assert(cx>w.l&&cx<w.r&&cy>w.t&&cy<w.b);}
+   assert(open>1000);}}
  // The window pictures made ahead are the ones the page would draw itself.
  {start_window_art();window_thread.thread.join();assert(window_art->sets.size()==std::size(window_sets));
   for(const auto& set:window_art->sets){WindowLayers own;assert(draw_window(set.first,own));for(size_t i=0;i<4;++i){size_t n=0;assert(own[i].size()==(*set.second)[i].size());for(size_t k=0;k<own[i].size();++k){assert(own[i][k].count==(*set.second)[i][k].count&&own[i][k].pixel==(*set.second)[i][k].pixel);n+=own[i][k].count;}assert(n==size_t(gadget_shell::w)*gadget_shell::h);}}

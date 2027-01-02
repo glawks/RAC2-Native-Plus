@@ -48,6 +48,7 @@
 #include "specials_shell.h"
 #include "save_shell.h"
 #include "vendor_shell.h"
+#include "cosmetics_station.h"
 #include "native_menu.h"
 #include "port_menus.h"
 #include "openrac-weapons/service.h"
@@ -64,13 +65,13 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.3";
+constexpr char version[] = "0.3.3-dev.4";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
 constexpr int chunk = 8;
 constexpr uint32_t reset_tag = 1;
-enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves, help_controller, help_ship, help_monsterpedia, special_cheats, special_random, special_first_person, special_skill_points, special_movies, special_short_cuts, special_movie_list, shell_submenu, shell_save, title_menu, question, armour_vendor };
+enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves, help_controller, help_ship, help_monsterpedia, special_cheats, special_random, special_first_person, special_skill_points, special_movies, special_short_cuts, special_movie_list, shell_submenu, shell_save, title_menu, question, armour_vendor, cosmetics };
 // The Help sub-pages and the Specials sub-pages (dev.113) share one path.
 constexpr bool specials_list_view(View v){return v==View::special_skill_points||v==View::special_movies||v==View::special_short_cuts||v==View::special_movie_list;}
 constexpr bool specials_view(View v){return v==View::special_cheats||v==View::special_random||v==View::special_first_person||specials_list_view(v);}
@@ -466,7 +467,7 @@ float pal_down(float y){return y*pal_scale+pal_offset;}
 // rest of Default and Proto, and every page over that art, is PAL's height.
 // The vendor's own code stretches it to PAL's height.
 bool pal_height(View v,bool default_page,bool proto){
-    return pal_disc&&v!=View::armour_vendor&&((default_page&&!(proto&&v==View::pause_root))||v==View::weapons||v==View::gadgets||v==View::items||v==View::quick_select||help_page_view(v));
+    return pal_disc&&v!=View::armour_vendor&&v!=View::cosmetics&&((default_page&&!(proto&&v==View::pause_root))||v==View::weapons||v==View::gadgets||v==View::items||v==View::quick_select||help_page_view(v));
 }
 // A pointer height (0..1 of the picture) in the NTSC layout.
 float pal_pointer(float y){return pal_disc?(y-pal_offset/448.f)/pal_scale:y;}
@@ -532,6 +533,7 @@ std::array<int,4> quick_select_images{};
 // Native-art washes: Gadgets, Items, Quick Select.
 // One Native+ slot border, drawn in place of the hidden native slot frame.
 int native_ring_image=-1;
+int station_image=-1; // the white marks of vendor_shell::station_marks
 int arrow_image=-1; // white triangle, point up, for the list scroll boxes
 int chamfer_image=-1; // white cut-corner box, tinted by Paint::chamfer
 uint32_t editor_source=0;
@@ -566,7 +568,9 @@ struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<L
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; bool over_rims=false; };
 // The armour vendor's own texts. `scroll`: how far the game moved the line on top.
 struct VendorDraw { bool priced=false, poor=false, asking=false; float scroll=0; std::string name, cost, price, question, about; };
-struct Snapshot { VendorDraw vendor; bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+// Slim's Cosmetics Station as its service told it this tick.
+struct StationDraw { float fade=0, age=0; bool tabs=false, in_grid=false; int cells=0, cell=-1, worn=-1; std::array<int,cosmetics_station::max_cells> kind{}; std::array<std::array<uint32_t,2>,cosmetics_station::max_cells> colour{}; std::string title, prev, next, about, note, picked, name; std::vector<std::pair<int,std::string>> prompts; };
+struct Snapshot { StationDraw station; VendorDraw vendor; bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
 // The words of the disc's language; null for English, where every text is
 // drawn as it is written here. Made on the game's thread (sync_words); a
 // Snapshot takes it along to the drawing.
@@ -1379,6 +1383,18 @@ void find_weapon_framework(){
         if(pages)weapon_framework=table;
         return;
     }
+}
+// Slim's Model Swap Framework from 3.7.0 tells what its stations show.
+const cosmetics_station::Table* station_service=nullptr;
+void find_station_service(){
+    station_service=nullptr;
+    if(!api->service_find)return;
+    openrac_service found{};found.size=sizeof found;
+    if(api->service_find(self,cosmetics_station::service,cosmetics_station::version,&found)!=OPENRAC_OK||!found.table)return;
+    const auto* table=static_cast<const cosmetics_station::Table*>(found.table);
+    const bool whole=table->size>=offsetof(cosmetics_station::Table,item)&&table->station&&table->claim&&table->state;
+    log(OPENRAC_LOG_INFO,std::string("Native+ Slim's Model Swap Framework: ")+(whole?"found; its Cosmetics Stations are drawn in the theme":"its station service is not one Native+ knows"));
+    if(whole)station_service=table;
 }
 bool endgame_loaded=false,asking_names=false;
 void find_endgame(){
@@ -5660,7 +5676,76 @@ std::string separated_number(int value){
     if(language!=words::french)for(int i=int(number.size())-3;i>0;i-=3)number.insert(size_t(i),language?".":",");
     return number;
 }
+// ---- Slim's Cosmetics Station (0.3.3-dev.4) ----
+// His mod opens the armour vendor and draws a page of its own over it. Asked each
+// tick (claim), it leaves out its frames, texts and colour grid, and fills the
+// strip and the model's window with the theme's colour under its icons and the
+// game's model. A tick without the call brings his own page back, so Native+ asks
+// only once everything it needs is there.
+struct Station{bool active=false;std::string key;float age=0;} station;
+std::string station_status;
+void station_log(const std::string& msg){if(msg!=station_status){station_status=msg;log(OPENRAC_LOG_INFO,"Native+ cosmetics station: "+msg);}}
+void leave_station(){
+    if(!station.active)return;
+    station={};
+    std::lock_guard<std::mutex> lock(snapshot_mutex);
+    if(snapshot.view==View::cosmetics)snapshot={};
+}
+// The vendor is still on screen, by the game's own state (also while it closes).
+bool station_on_screen(){
+    if(!api->relocate_data||!api->memory)return false;
+    const auto game=relocate(0x001A8BB0u),state=relocate(vendor_state_at);
+    return guest_range(game,4)&&read_word(game)==vendor_mode&&guest_range(state,0x760)&&read_word(state+0x50)==vendor_armour;
+}
+// True while a station has the vendor: its rows are not the game's then.
+bool sync_station(){
+    namespace cs=cosmetics_station;
+    if(!station_service||station_service->station()==cs::none){leave_station();return false;}
+    leave_armour_vendor();
+    openrac_play_status st{};
+    cs::State s{};s.size=sizeof s;
+    if(!custom_renderer||!transparency_test||!overlay_registered||native_font_test||!themed_pages()||page_visible||
+       !status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level<0||!station_on_screen()){leave_station();return true;}
+    const auto step=station_service->state(&s);
+    if(step<cs::look||step>cs::feet||!s.shown){leave_station();return true;}
+    const auto refuse=[](const std::string& why){leave_station();station_log("native: "+why);return true;};
+    Snapshot next=menu_snapshot();next.view=View::cosmetics;next.visible=next.transparent=true;next.typeface=overlay_typeface;
+    auto& d=next.station;
+    const auto plain=[](const char* t){return t?plain_text(t):std::string();};
+    d.fade=std::isfinite(s.fade)?std::clamp(s.fade,0.f,1.f):0.f;
+    d.tabs=step==cs::look;
+    d.title=plain(d.tabs?s.tab_current:s.title);
+    if(d.tabs){d.prev=plain(s.tab_prev);d.next=plain(s.tab_next);}
+    d.name=plain(s.name);d.note=plain(s.note);
+    if(s.about)d.about=s.about;
+    for(const char* text:s.prompt){
+        if(!text||!*text)continue;
+        std::string body;std::vector<PromptChoice> some;
+        if(!split_prompt("a"+std::string(text),body,some)||some.empty()||body!="a")return refuse("prompt \""+plain(text)+"\"");
+        for(const auto& c:some)d.prompts.push_back({c.kind,c.word});
+    }
+    if(d.tabs){
+        d.in_grid=s.grid!=0;d.cells=std::clamp(s.cells,0,cs::max_cells);d.cell=s.cell;d.worn=s.cell_worn;
+        for(int i=0;i<d.cells;++i){d.kind[size_t(i)]=s.cell_kind[i];d.colour[size_t(i)]={s.cell_colour[i][0]&0xFFFFFFu,s.cell_colour[i][1]&0xFFFFFFu};}
+    }else{
+        constexpr const char* labels[]={"","Protection: ","Helmet: "};
+        for(int i=0;i<3;++i)if(const auto picked=plain(s.picked[i]);!picked.empty())d.picked+=(d.picked.empty()?"":"\x01\x01")+std::string(labels[i])+picked;
+    }
+    ensure_custom_art();read_weapon_style();
+    next.weapon_theme=weapon_theme_index;next.custom_rgb=custom_rgb;
+    if(station_image<=0||!ensure_help_images(View::cosmetics))return refuse("window images");
+    next.help_images=help_page_images;
+    if(!station_service->claim(self,(weapon_palettes[weapon_theme_index].classic_fill<<8)|255u))return refuse("not handed over");
+    // A new text starts at the top, as his own does.
+    const auto key=std::to_string(step)+"/"+std::to_string(s.tab)+"/"+d.about;
+    if(key!=station.key){station.key=key;station.age=0;}else station.age+=1;
+    d.age=station.age;station.active=true;
+    if(d.fade>=1.f)station_log("Native+ step="+std::to_string(step)+" tab="+std::to_string(s.tab)+" cells="+std::to_string(d.cells)+" items="+std::to_string(s.items));
+    std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
+    return true;
+}
 void sync_armour_vendor(){
+    if(sync_station())return;
     openrac_play_status st{};
     auto& v=armour_vendor;
     if(!custom_renderer||!transparency_test||!overlay_registered||native_font_test||!themed_pages()||page_visible||!original_text_lookup||!blank_text||
@@ -5672,10 +5757,8 @@ void sync_armour_vendor(){
     if(!guest_range(bolts_at,4)||!guest_range(gui_at,4)||selected>=128u||count>128u){refuse("state selected="+std::to_string(selected)+" rows="+std::to_string(count));return;}
     const auto row=state+0x140u+12u*selected;
     const auto price=int32_t(read_word(row+4)),armour=int32_t(read_word(row+8)),bolts=int32_t(read_word(bolts_at));
-    // Everything the game sells has a price. Rows without one are another mod's:
-    // Slim's Model Swap Framework opens this vendor for its Cosmetics Stations and
-    // (its author, 2027-01-02) draws a page of its own over it. That page is left
-    // alone until Native+ knows how it is drawn.
+    // Everything the game sells has a price. Rows without one are another mod's,
+    // with a page of its own: Slim's stations before their service (3.7.0).
     if(selected<count&&price<=0){leave_armour_vendor();armour_vendor_log("native: another mod's rows, without a price");return;}
     const int32_t cost_id=disc_text(0x114E),none_id=disc_text(0x3188),name_id=price>0?disc_text(0x2FD1)+armour-1:none_id;
     if(price>0&&(armour<1||armour>4)){refuse("armour "+std::to_string(armour));return;}
@@ -6077,7 +6160,7 @@ struct WindowRun{uint32_t count=0,pixel=0;};
 using WindowLayers=std::array<std::vector<WindowRun>,4>;
 View window_set(View view){return view==View::special_short_cuts||view==View::special_movie_list?View::special_movies:view;}
 constexpr View window_sets[]={View::help_items,View::help_log,View::help_moves,View::help_controller,View::help_ship,View::help_monsterpedia,
-    View::special_cheats,View::special_random,View::special_first_person,View::special_skill_points,View::special_movies,View::shell_submenu,View::shell_save,View::armour_vendor};
+    View::special_cheats,View::special_random,View::special_first_person,View::special_skill_points,View::special_movies,View::shell_submenu,View::shell_save,View::armour_vendor,View::cosmetics};
 bool draw_window(View view,WindowLayers& out){
     const auto make=[&](const classic_weapons::Mask& mask,bool under_rims=true){
         std::array<std::vector<uint8_t>,4> pixels;
@@ -6108,6 +6191,7 @@ bool draw_window(View view,WindowLayers& out){
         case View::shell_submenu:return make(save_shell::submenu());
         case View::shell_save:return make(save_shell::save(),false);
         case View::armour_vendor:return make(vendor_shell::armour());
+        case View::cosmetics:return make(vendor_shell::station());
         default:return false;
     }
 }
@@ -6211,6 +6295,12 @@ int make_arrow_image(){
     openrac_overlay_image img{};
     img.size=sizeof img;img.width=w;img.height=h;img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
     return api->overlay_image_create(self,&img);
+}
+int make_station_image(){
+    if(!api->overlay_image_create)return -1;
+    using namespace classic_weapons;
+    const Mask mask=vendor_shell::station_marks();
+    return upload_rgba(rgba(coverage(mask),mask.w,mask.h,trim),mask.w,mask.h);
 }
 // A white box with cut corners for Paint::chamfer: each cut fills the outer
 // quarter of a side, so the nine-slice renderer can scale it to any size.
@@ -6683,6 +6773,97 @@ void default_popup(const Paint& p,float l,float t,float r,float b,float mid,floa
     constexpr float half=popup_shell::prompt_w*.25f,lift=popup_shell::prompt_lift/1.5f,down=popup_shell::prompt_h/1.5f;
     if(!p.quad(art.prompt,mid-half*u,b+8.8f-lift,mid+half*u,b+8.8f+down))p.default_panel(mid-half*u,b+8.8f,2*half*u,down);
 }
+// Slim's Cosmetics Station on vendor_shell::station; his icons and the game's
+// model show through its openings.
+void draw_station(const Paint& p,const Snapshot& s,const openrac_overlay* o){
+    constexpr uint32_t white=0xE3F5FFFF;
+    const float across=std::min(1.f,(4.f/3.f)/p.aspect);
+    const auto nx=[&](float x){return 256.f+(x-384.f)*across*512.f/768.f;};
+    const auto room=[&](float w){return w*across*512.f/768.f;};
+    const auto& palette=weapon_palettes[s.weapon_theme];const auto& d=s.station;
+    const uint32_t alpha=uint32_t(d.fade*255.f+.5f),light=palette.light<<8;
+    const uint32_t inks[]={(palette.classic_fill<<8)|alpha,(palette.classic_edge<<8)|alpha,light|alpha,(palette.shadow<<8)|alpha};
+    const float xy[]={nx(0),0,nx(768),0,nx(0),448,nx(768),448};
+    constexpr float uv[]={0,0,1,0,0,1,1,1};
+    for(unsigned i:equipment_layers)o->image_quad(o->context,s.help_images[i],xy,uv,inks[i]);
+    // As his own page: everything in the frames comes once they have faded in.
+    if(d.fade<1.f)return;
+    // The largest size up to h at which the text has room.
+    const auto fit=[&](const std::string& t,float h,float wide){
+        for(int i=0;i<12;++i){const float w=p.width(t,h);if(w<=wide||wide<=0)break;h*=std::min(.98f,wide/w);}
+        return h;};
+    const auto from_left=[&](float l,float cy,float h,uint32_t c,const std::string& t){p.equipment_label(l+p.width(t,h)*.5f,cy,h,c,t);return l+p.width(t,h);};
+    const auto from_right=[&](float r,float cy,float h,uint32_t c,const std::string& t){p.equipment_label(r-p.width(t,h)*.5f,cy,h,c,t);return r-p.width(t,h);};
+    const float left=nx(vendor_shell::bar_l),right=nx(vendor_shell::bar_r),gap=room(12);
+    // The tabs: a neighbour's button goes round past the ends, where none is named.
+    const float tabs=vendor_shell::banner_y(vendor_shell::tabs_t,vendor_shell::tabs_b);
+    const float title=fit(d.title,20,room(190)),half=p.width(d.title,title)*.5f;
+    p.equipment_label(256,tabs,title,white,d.title);
+    if(d.tabs){
+        const uint32_t soft=light|190u,dim=light|90u;
+        const auto l1=Paint::input_label(OPENRAC_PAD_L1,OPENRAC_UI_L1),r1=Paint::input_label(OPENRAC_PAD_R1,OPENRAC_UI_R1);
+        const float l=from_left(left,tabs,fit(l1,13,room(70)),d.prev.empty()?dim:white,l1)+room(7);
+        const float r=from_right(right,tabs,fit(r1,13,room(70)),d.next.empty()?dim:white,r1)-room(7);
+        if(!d.prev.empty())from_left(l,tabs,fit(d.prev,15,256-half-gap-l),soft,d.prev);
+        if(!d.next.empty())from_right(r,tabs,fit(d.next,15,r-256-half-gap),soft,d.next);
+    }
+    // The name between its buttons. They keep their size; the name gives way.
+    const float bar=vendor_shell::banner_y(vendor_shell::bar_t,vendor_shell::bar_b);
+    float name_l=left,name_r=right;
+    for(size_t i=0;i<d.prompts.size()&&i<2;++i){
+        const int kind=d.prompts[i].first;const std::string word=p.say(d.prompts[i].second);
+        const auto key=kind==editor_prompt_equip?Paint::input_label(OPENRAC_PAD_CROSS,OPENRAC_UI_CROSS):kind==editor_prompt_circle?Paint::input_label(OPENRAC_PAD_CIRCLE,OPENRAC_UI_CIRCLE):Paint::input_label(OPENRAC_PAD_TRIANGLE,OPENRAC_UI_TRIANGLE);
+        const float most=room(150),whole=p.width(key,13)+room(6)+p.width(word,16),k=whole>most?most/whole:1.f;
+        if(i==0)name_l=from_left(from_left(left,bar,13*k,white,key)+room(6),bar,16*k,white,word)+gap;
+        else name_r=from_right(from_right(right,bar,16*k,white,word)-room(6),bar,13*k,white,key)-gap;
+    }
+    const float name=fit(d.name,20,name_r-name_l),name_half=p.width(d.name,name)*.5f;
+    p.equipment_label(std::max(name_l+name_half,std::min(256.f,name_r-name_half)),bar,name,white,d.name);
+    // Texts of more lines, cut to their panel.
+    const auto paragraph=[&](const std::string& text,float l,float t,float r,float b,float size,uint32_t ink,bool moving){
+        const float pitch=size*1.18f;const auto lines=p.wrap_game_text(text,size,nx(r)-nx(l));
+        float y=t/1.5f;
+        // His timing is in lines of 416, the overlay's are of 448.
+        if(moving)y+=cosmetics_station::scroll(d.age,float(lines.size())*pitch/hud_down(),(b-t)/1.5f/hud_down())*hud_down();
+        constexpr std::array<uint32_t,8> plain{};int colour=0;
+        for(const auto& line:lines){if(y<b/1.5f&&y+pitch*1.5f>t/1.5f)p.game_line(nx(l),y,size,plain,menu_colour(ink,p.theme),colour,line,t/1.5f,b/1.5f);y+=pitch;}
+    };
+    if(!d.about.empty())paragraph(d.about,30,176,214,373,16,white,true);
+    if(!d.tabs){if(!d.picked.empty())paragraph(d.picked,559,176,742,373,16,light|255u,false);return;}
+    // The colours of the look: one cell each, 4 in a row.
+    using namespace cosmetics_station;
+    const auto mark=[&](int which,float l,float t,float r,float b,uint32_t ink){
+        const float u=(float(which)+.008f)/vendor_shell::marks,v=(float(which)+.992f)/vendor_shell::marks;
+        const float at[]={l,t,r,t,l,b,r,b},tex[]={u,.008f,v,.008f,u,.992f,v,.992f};
+        o->image_quad(o->context,station_image,at,tex,ink);
+    };
+    const auto cell=[&](int i,float grow){const float x=579.f+36.f*float(i%columns)-grow,y=190.6f+45.2f*float(i/columns)-grow;
+        return std::array<float,4>{nx(x),y/1.5f,nx(x+27.f+2*grow),(y+32.3f+2*grow)/1.5f};};
+    const auto box=[&](const std::array<float,4>& q,uint32_t ink){o->rect(o->context,q[0],q[1],q[2]-q[0],q[3]-q[1],ink);};
+    // His note about looks an older OpenRAC leaves out stands under the cells.
+    const int shown=d.note.empty()?max_cells:std::max(d.cells,2*columns);
+    for(int i=0;i<shown;++i){
+        const auto q=cell(i,0);
+        if(i==d.cell){
+            // The cursor: thicker and white while the player is in the grid.
+            const float w=d.in_grid?4.5f:2.5f;
+            box(cell(i,w+1.5f),d.in_grid?white:light|255u);box(cell(i,1.5f),(palette.classic_fill<<8)|255u);
+        }
+        const int kind=i<d.cells?d.kind[size_t(i)]:int(empty);
+        if(kind==colours){
+            const auto& c=d.colour[size_t(i)];
+            box(q,(c[0]<<8)|255u);mark(0,q[0],q[1],q[2],q[3],(c[1]<<8)|255u);
+        }else{
+            box(q,light|38u);
+            if(kind==as_is)mark(1,q[0],q[1],q[2],q[3],light|255u);
+        }
+        if(i==d.worn){
+            const auto t=cell(i,0);const float w=room(20),h=20/1.5f,x=t[0]-room(9),y=t[1]-9/1.5f;
+            mark(2,x+room(1.5f),y+1,x+w+room(1.5f),y+h+1,0x000000C0u);mark(2,x,y,x+w,y+h,white);
+        }
+    }
+    if(!d.note.empty()&&shown<=2*columns)paragraph(d.note,559,284,742,373,12,light|200u,false);
+}
 // Native+'s bar along the bottom of the root, Options, Help and Specials.
 void plus_footer(const Paint& p,float l,float t,float r,const char* back){
     const float w=r-l;
@@ -6885,6 +7066,11 @@ void draw(void*,const openrac_overlay* o) {
         if(!s.hint.empty())p.equipment_center(nx(334),358.f,20,white,s.hint,170*native_scale);
         if(!s.version.empty())p.weapon_name(nx(296),395.f,nx(184),nx(366),white,s.version);
         if(weapon_exit_replaced&&equipment_page_current(weapons.source))p.equipment_prompt(nx(394),398.5f,18,52*native_scale,white,OPENRAC_UI_TRIANGLE,"Exit");
+        return;
+    }
+    if(s.view==View::cosmetics){
+        if(!station_on_screen()||!p.has_images()||station_image<=0||!std::all_of(s.help_images.begin(),s.help_images.end(),[](int i){return i>0;}))return;
+        draw_station(p,s,o);
         return;
     }
     if(s.view==View::armour_vendor){
@@ -7375,7 +7561,7 @@ void draw(void*,const openrac_overlay* o) {
 extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
-    api=a; self=m;first_draw={};armour_vendor={};armour_vendor_status.clear();page_looks={};reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
+    api=a; self=m;first_draw={};armour_vendor={};armour_vendor_status.clear();station={};station_status.clear();station_service=nullptr;page_looks={};reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
     if(safe(a->game)!="rac2" || (safe(a->version)!="ntsc"&&safe(a->version)!="ntsc2"&&safe(a->version)!="pal")) {a->fail(m,(std::string("Native+ ")+version+" is for RAC2 NTSC-U v1.01 and v2.00 and PAL").c_str()); return 1;}
     pal_disc=safe(a->version)=="pal";
     disc=pal_disc?&pal::layout:safe(a->version)=="ntsc2"?&ntsc2::layout:&ntsc_layout;
@@ -7420,7 +7606,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     if(!overlay_registered) log(OPENRAC_LOG_WARN,"Custom renderer unavailable; using native page");
     if(overlay_registered) {
         read_pause_theme();create_equipment_art();start_window_art();
-        native_ring_image=make_native_ring();arrow_image=make_arrow_image();
+        native_ring_image=make_native_ring();arrow_image=make_arrow_image();station_image=make_station_image();
         chamfer_image=make_chamfer_image();
         for(int i=0;i<custom_theme;++i)make_menu_art(i);
         create_default_art();
@@ -7452,7 +7638,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     // Resolve only, do not call native drawing functions outside their render pass.
     if(a->function) for(const char* name:{"func_0027F538","func_0027F5B8","func_00336320","func_0033C738"})
         log(OPENRAC_LOG_INFO,std::string("Native+ symbol ")+name+(a->function(name)?" available":" unavailable"));
-    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){find_weapon_framework();find_endgame();refresh();render();},nullptr);
+    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){find_weapon_framework();find_station_service();find_endgame();refresh();render();},nullptr);
     if(a->on_settings){
         const int result=a->on_settings(m,[](void*){
             read_pause_theme();
@@ -7469,7 +7655,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
 }
 OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(!api||!self)return;
-    release_first_draw();leave_armour_vendor();restore_options();restore_panels();stop_window_art();
+    release_first_draw();leave_station();leave_armour_vendor();restore_options();restore_panels();stop_window_art();
     if(api->overlay_image_destroy){for(int image:{font_images[0],font_images[1]})if(image>0)api->overlay_image_destroy(self,image);}
     {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();plksr_net.reset();}
     reset_hd_grid();hd_weapon_icons=false;
@@ -7477,7 +7663,8 @@ OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(native_ring_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,native_ring_image);
     if(arrow_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,arrow_image);
     if(chamfer_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,chamfer_image);
-    native_ring_image=arrow_image=chamfer_image=-1;
+    if(station_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,station_image);
+    station_image=native_ring_image=arrow_image=chamfer_image=-1;
     for(auto& art:default_art)release_default_art(art);
     for(auto& image:default_icons){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=0;}
     for(auto& art:menu_art)release_menu_art(art);

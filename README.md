@@ -51,7 +51,7 @@ Please [open an issue](https://github.com/glawks/RAC2-Native-Plus/issues). It he
 
 ## Works with
 
-[Custom Weapon Framework](https://github.com/glawks/custom-weapon-framework) (0.68.1 or later is best) and [Expanded Quick Select](https://github.com/glawks/expanded-quick-select). Neither is needed. Weapon icons keep the colours that Slim's Endgame and NG++ give them.
+[Custom Weapon Framework](https://github.com/glawks/custom-weapon-framework) (0.68.1 or later is best) and [Expanded Quick Select](https://github.com/glawks/expanded-quick-select). Neither is needed. The Cosmetics Stations of Slim's Model Swap Framework (3.7.0 or later) are drawn in your theme too. Weapon icons keep the colours that Slim's Endgame and NG++ give them.
 
 ## Build
 
