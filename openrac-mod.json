@@ -56,6 +56,22 @@
       "section": "Pause screens"
     },
     {
+      "key": "overhaul_hud",
+      "name": "HUD",
+      "type": "bool",
+      "default": true,
+      "description": "Theme the ammo, health and bolt panels shown while playing and in the vendors.",
+      "section": "HUD"
+    },
+    {
+      "key": "hud_edges",
+      "name": "HUD at the screen's edges",
+      "type": "bool",
+      "default": true,
+      "description": "Turn off if OpenRAC's own HUD setting is Centre, so Native+'s panels stand where the game's do.",
+      "section": "HUD"
+    },
+    {
       "key": "hover_sound",
       "name": "Menu hover sound",
       "type": "bool",

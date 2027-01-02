@@ -22,6 +22,7 @@ static uint16_t press(uint16_t held){uint16_t raw=~held;uint8_t bytes[2]={uint8_
 static uint16_t stick(uint8_t y,uint16_t held=0){uint16_t raw=~held;uint8_t bytes[6]={uint8_t(raw),uint8_t(raw>>8),128,128,128,y};pad_cb(nullptr,0,bytes,6);assert(bytes[5]==128);return uint16_t(~(uint16_t(bytes[0])|(uint16_t(bytes[1])<<8)));}
 static bool hub_pref=false,hover_pref=true;static int hover_sounds=0; static bool font_pref=false; static int level_now=1; static uint32_t loads_now=0;
 static std::string theme_pref="default";
+static bool hud_pref=false,hud_edges_pref=true;
 static int64_t custom_pref[3]={80,215,160};static int custom_saves=0;
 static std::map<int,size_t> live_images;static size_t live_bytes=0,peak_bytes=0,peak_images=0;
 static void(*settings_cb)(void*); static int64_t weapon_theme_pref=0, weapon_opacity_pref=91; static int64_t typeface_pref=0,upscaler_pref=0; static int next_image=1, image_calls=0, hide_on=0, hide_off=0; static void(*frame_cb)(void*); // Sparse 4 GB reservation mirrors OpenRAC's guest address offsets; only touched pages consume RAM.
@@ -141,7 +142,7 @@ int main(){
  a.setting_string=[](openrac_mod*,const char* k){assert(!strcmp(k,"pause_theme"));return theme_pref.c_str();};
  a.setting_set_string=[](openrac_mod*,const char* k,const char* v){assert(!strcmp(k,"pause_theme"));theme_pref=v;return 0;};
  a.on_settings=[](openrac_mod*,void(*fn)(void*),void*){settings_cb=fn;return 0;};
- a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"hover_sound")?hover_pref:!strcmp(k,"equipment_native_tint")?tint_pref:!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
+ a.setting_bool=[](openrac_mod*,const char*k){return int(!strcmp(k,"overhaul_hud")?hud_pref:!strcmp(k,"hud_edges")?hud_edges_pref:!strcmp(k,"hover_sound")?hover_pref:!strcmp(k,"equipment_native_tint")?tint_pref:!strcmp(k,"weapons_icon_outline")?true:!strcmp(k,"weapons_hd_icons")?hd_pref:!strcmp(k,"weapons_tinted_underlay_v2")?true:!strcmp(k,"custom_weapon_classic")?false:!strcmp(k,"custom_weapon_slots")?true:!strcmp(k,"custom_weapon_shift")?false:!strcmp(k,"weapons_custom_layout_v2")?custom_shell_pref:!strcmp(k,"extra_options")?extra_pref:!strcmp(k,"enhanced_hub")?hub_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref);};
  a.setting_set_bool=[](openrac_mod*,const char*k,int v){(!strcmp(k,"hover_sound")?hover_pref:!strcmp(k,"alphabetical")?sort_pref:!strcmp(k,"mark_defaults")?default_pref:!strcmp(k,"custom_renderer")?renderer_pref:!strcmp(k,"native_font_experiment")?font_pref:transparency_pref)=v;return 0;};
  a.mod_count=[](){return mod_total;};
  a.mod_entry=[](int i,openrac_mod_entry*e){static std::string name;name="Mod "+std::to_string(i);e->id=i==0?"rac2-native-plus":name.c_str();e->name=name.c_str();e->version="1.2.3";e->settings=19;return 0;};
@@ -158,7 +159,7 @@ int main(){
  a.play_status=[](openrac_play_status*s){s->phase=phase;s->level=level_now;s->loads=loads_now;return 0;};
  a.guest_text=[](openrac_mod*,const char* str){assert(std::string(str)==" ");std::strcpy(reinterpret_cast<char*>(ram+fake_blank),str);return fake_blank;};
  a.hook=[](openrac_mod*,const char* name,const char* sig,void* replacement,void** original){if(std::string(name)=="Item_Colors"){assert(std::string(sig)=="void(i32,u32,u32,u32)");item_colors_cb=reinterpret_cast<ItemColors>(replacement);*original=reinterpret_cast<void*>(&fake_item_colors);return OPENRAC_HOOK_OK;}assert(std::string(name)=="Text_ById"&&std::string(sig)=="i32(i32)");lookup_cb=reinterpret_cast<TextLookup>(replacement);*original=reinterpret_cast<void*>(&fake_lookup);return OPENRAC_HOOK_OK;};
- a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){if(refuse_title&&phases!=OPENRAC_OVERLAY_MENU)return -1;assert(phases==(refuse_title?OPENRAC_OVERLAY_MENU:(OPENRAC_OVERLAY_MENU|OPENRAC_OVERLAY_TITLE)));overlay_callback=f;return 0;};
+ a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){if(refuse_title&&phases!=OPENRAC_OVERLAY_MENU)return -1;assert(phases==(refuse_title?OPENRAC_OVERLAY_MENU:31u));overlay_callback=f;return 0;};
  openrac_overlay o{};o.size=sizeof o;o.phase=OPENRAC_OVERLAY_MENU;
  o.rect=[](void*,float x,float y,float w,float h,uint32_t){if(blend_now!=0)++wash_rects;assert(x>=0&&y>=0&&x+w<=512&&y+h<=448);if(checking_native_body){assert(!(x<390&&x+w>122&&y<280&&y+h>108));}if(checking_extent) { assert(!(y<43||y+h>403)); } ++drawn_rects;};
  o.set_blend=[](void*,uint32_t b){if(b>OPENRAC_OVERLAY_BLEND_SUBTRACT)return 0;blend_now=b;return 1;};
@@ -2774,6 +2775,85 @@ int main(){
   put(0x001A8CFC,old_gui);put(game_addr,old_game);phase=old_phase;level_now=old_level;extra_lookup=old_extra;a.function_at=old_function_at;
   weapon_theme_pref=old_theme;read_weapon_style();weapon_theme_index=old_index;pause_theme=old_pause;overlay_typeface=old_face;
   page_visible=old_visible;custom_renderer=old_custom;transparency_test=old_transparent;native_font_test=old_font;
+ }
+ // The HUD in play (0.3.3-dev.7): the game's own widgets, on each disc.
+ hud_pref=true;
+ for(const int which:{0,1,2}){
+  const auto old_gui=get(0x001A8CFC),old_game=get(game_addr);const auto old_phase=phase;const auto old_level=level_now;const auto old_theme=weapon_theme_pref;const auto old_pause=pause_theme;const auto old_face=overlay_typeface;
+  const bool old_custom=custom_renderer,old_font=native_font_test,old_hd=hd_pref;const auto old_disc=disc;const bool old_pal=pal_disc;const auto old_gui2=get(0x001A8DAC),old_gui3=get(0x001A8D04);
+  custom_renderer=true;native_font_test=false;weapon_theme_pref=2;pause_theme=PauseTheme::original;overlay_typeface=1;hd_pref=false;read_weapon_style();
+  pal_disc=which==1;disc=which==1?&pal::layout:which==2?&ntsc2::layout:&ntsc_layout;
+  phase=OPENRAC_PLAY_PLAYING;level_now=2;
+  constexpr uint32_t gui=0x00800000,records=0x00850000,pool=0x00860000;const auto& at=hud_places();
+  put(relocate(0x001A8CFC),gui);
+  const uint32_t ids[]={1,2,3,4,5,17,18,19,20,21,22,24,25,26,27,178,179};put(gui+0x8710+0x18,std::size(ids));
+  for(uint32_t i=0;i<std::size(ids);++i){put(gui+0x8710+0x1C+8*i,ids[i]);put(gui+0x8710+0x20+8*i,records+32*i);put(records+32*i+12,float_bits(4e-4f));}
+  const auto sprite_gone=[&](uint32_t i){return get(records+32*i+12)==0;};
+  uint32_t cells=0;
+  const auto cell=[&](std::initializer_list<uint32_t> v){const auto c=pool+16*cells++;uint32_t i=0;for(auto x:v)put(c+4*i++,x);return c;};
+  const auto widget=[&](uint32_t w,float size,uint32_t colour){put(w,cell({0,0}));put(w+4,cell({float_bits(size),float_bits(size)}));put(w+0xC,cell({colour,colour}));put(w+0x10,cell({float_bits(1.f)}));};
+  const uint32_t ammo=gui+at.hud,bolts_label=gui+at.bolt_label,meter=gui+at.meter;
+  for(uint32_t i=gui+0x36F28;i<gui+0x3FB00;i+=4)put(i,0);
+  widget(ammo+0x4C,1,0x55F0C070);widget(ammo+0x98,1,0x80001EFF);put(ammo+0x98+0x38,cell({float_bits(15.f)}));
+  widget(ammo+0x100,.9f,0x80F0F0F0);put(ammo+0x100+0x40,ammo+0xE4);std::strcpy(reinterpret_cast<char*>(ram+ammo+0xE4),"8/8");
+  widget(gui+at.weapon_icon,32,0x60F0F0B0);put(gui+at.weapon_icon+0x34,cell({float_bits(float(0x7001)),0}));
+  widget(gui+at.bolt_frame,1,0x55F0C070);widget(bolts_label,.9f,0x80F0F0F0);put(bolts_label+0x40,gui+at.bolt_text);std::strcpy(reinterpret_cast<char*>(ram+gui+at.bolt_text),"21230605");
+  widget(gui+at.bolt_icon,32,0x60F0F0B0);put(gui+at.bolt_icon+0x34,cell({float_bits(float(0x7567)),0}));
+  put(meter,19);put(meter+4,20);put(meter+0xC,1);widget(meter+0xA8,1,0x55F0C070);widget(meter+0xF4,3,0x8049C1FF);put(meter+0xF4+0x3C,146);put(get(meter+0xF4+4),float_bits(73.f));put(get(meter+0xF4+0xC)+4,0x80001EFF);put(meter+0x1C8,cell({0x80F0F0F0}));
+  const uint32_t times=relocate(0x001AE4C0)+0x248,change=0x001A8E00,rows=0x001B1928,factor=relocate(0x001A7A32);
+  const auto old_factor=ram[factor];const std::array<uint32_t,2> old_words{{get(times),get(change)}};
+  put(times,0x00642578);ram[factor]=5;if(!which){std::strcpy(reinterpret_cast<char*>(ram+change),"%d");for(uint32_t i=0;i<8;++i)put(rows+4*i,0);put(rows,uint32_t(-250));put(rows+4,3);put(rows+12,2u<<16);}
+  std::vector<uint8_t> untouched(ram+gui,ram+0x00870000);const auto same=[&]{return !std::memcmp(ram+gui,untouched.data(),untouched.size())&&get(times)==0x00642578u&&(which||get(change)==0x00006425u);};
+  // A picture for the weapon's icon; the bolt's is the game's until it has one.
+  const int slot=weapon_icon_slots+3,other=weapon_icon_slots+4;const auto keep_images=hd_weapon_images;const auto keep_ids=hd_weapon_ids;const auto keep_frames=hd_icon_frames;hd_weapon_images.fill(-1);
+  const auto give=[&](int i,unsigned id,int image){hd_weapon_images[size_t(i)]=image;hd_weapon_ids[size_t(i)]=id;hd_icon_frames[size_t(i)]=0;};give(slot,0x7001,9001);
+  hd_pref=true;
+  static std::vector<int> used;static std::vector<std::array<float,4>> places;
+  openrac_overlay ho=o;ho.aspect=16.f/9.f;ho.image_quad=[](void*,int image,const float* q,const float*,uint32_t c){assert(q[2]>=q[0]&&q[5]>=q[1]);if(c&255u){used.push_back(image);places.push_back({q[0],q[1],q[2],q[5]});}};
+  const auto play=[&](uint32_t ph,uint32_t layer){used.clear();places.clear();ho.phase=ph;ho.layer=layer;draw_hud(&ho);return used.size();};
+  const auto times_used=[&](int image){return std::count(used.begin(),used.end(),image);};
+  const auto tick=[&](bool game_draws=true){if(game_draws)put(gui+at.drawn,0);sync_hud();};
+  // Hidden at once, drawn once the game has drawn its own.
+  assert(hud_art_ready());tick();assert(!hud_now.shown&&!play(OPENRAC_OVERLAY_PLAYING,1));
+  for(uint32_t i=0;i<15;++i)assert(sprite_gone(i));assert(sprite_gone(15)==!which&&sprite_gone(16)==!which);
+  tick();assert(hud_now.shown&&hud_now.health==19&&hud_now.most==20&&hud_now.multiplier==5&&hud_now.ammo.text=="8/8"&&hud_now.bolts.text=="21,230,605"&&std::abs(hud_now.ammo_xp-.5f)<.01f&&std::abs(hud_now.xp-.5f)<.01f&&hud_now.low==0);
+  assert(hud_now.popups[0].alpha==(which?0.f:1.f)&&(which||hud_now.popups[0].value==-250));
+  assert(get(get(ammo+0x100+4))==0&&get(get(bolts_label+4))==0&&get(get(meter+0xF4+4)+4)==0&&get(get(meter+0xF4+4))==float_bits(73.f)&&(get(times)&255u)==0);
+  assert(get(get(gui+at.weapon_icon+4))==0&&get(get(gui+at.bolt_icon+4))==float_bits(32.f)&&hud_now.bolts.game_icon&&!hud_now.ammo.game_icon);
+  // In play under the game's 2D, in a vendor over it, never both.
+  assert(!play(OPENRAC_OVERLAY_PLAYING,0)&&!play(OPENRAC_OVERLAY_MENU,1));
+  assert(play(OPENRAC_OVERLAY_MENU,0)&&times_used(hud_art.side[0])==6);
+  // Over the vendor the game's own bolt (482.75 across) is left open, and only there.
+  const auto covered=[&]{for(size_t i=0;i<used.size();++i)if(used[i]==hud_art.side[0]&&places[i][0]<483&&places[i][2]>482)return true;return false;};
+  assert(!covered());
+  assert(play(OPENRAC_OVERLAY_PLAYING,1)&&covered()&&times_used(hud_art.side[0])==6&&times_used(9001)==1&&times_used(hud_art.ring)==20&&times_used(hud_art.meter[0][0])==1&&times_used(hud_art.popup[2])==(which?0:3));
+  for(const auto& q:places)assert(q[0]>=-1&&q[1]>=0&&q[2]<=513&&q[3]<=80);
+  // The bolt's picture arrives, then the weapon changes to one without.
+  give(other,0x7567,9002);tick();assert(!hud_now.bolts.game_icon&&get(get(gui+at.bolt_icon+4))==0&&play(OPENRAC_OVERLAY_PLAYING,1)&&times_used(9002)==1);
+  put(get(gui+at.weapon_icon+0x34),float_bits(float(0x7002)));tick();assert(hud_now.ammo.game_icon&&get(get(gui+at.weapon_icon+4))==float_bits(32.f));
+  put(get(gui+at.weapon_icon+0x34),float_bits(float(0x7001)));tick();assert(!hud_now.ammo.game_icon&&get(get(gui+at.weapon_icon+4)+4)==0);
+  // No weapon in the hand: no icon, and it comes back.
+  put(get(gui+at.weapon_icon+0x10),0);tick();assert(hud_now.ammo.icon<0&&!hud_now.ammo.game_icon);tick();put(get(gui+at.weapon_icon+0x10),float_bits(1.f));tick();assert(hud_now.ammo.icon==slot);
+  // Bigger health panels, fading, little ammo.
+  for(const int most:{24,40,44,80}){put(meter+4,uint32_t(most));tick();assert(play(OPENRAC_OVERLAY_PLAYING,1)&&times_used(hud_art.ring)==most&&times_used(hud_art.meter[most>40?2:1][0])==1);}
+  put(get(ammo+0x4C+0xC),0x2AF0C070);tick();assert(hud_now.ammo.alpha>.4f&&hud_now.ammo.alpha<.6f);
+  put(get(ammo+0x4C+0xC),0x00F0C070);put(get(meter+0xA8+0xC),0);tick();assert(play(OPENRAC_OVERLAY_PLAYING,1)&&!times_used(9001)&&!times_used(hud_art.ring)&&times_used(hud_art.side[0])==3);
+  put(get(ammo+0x4C+0xC),0x55F0C070);put(get(meter+0xA8+0xC),0x55F0C070);put(gui+at.low_ammo+0x28,1);tick();assert(hud_now.low==1.f);put(gui+at.low_ammo+0x28,0);
+  // The game does not draw it (a scene, the pause menu): nothing of Native+'s either.
+  tick(false);assert(!hud_now.shown&&!play(OPENRAC_OVERLAY_SCENE,1)&&sprite_gone(0));tick();assert(hud_now.shown);
+  phase=OPENRAC_PLAY_LOADING;tick();assert(!hud_now.shown);phase=OPENRAC_PLAY_PLAYING;tick();assert(hud_now.shown);
+  // Centred, both panels stand in the middle 4:3 picture.
+  hud_edges_pref=false;tick();play(OPENRAC_OVERLAY_PLAYING,1);for(const auto& q:places)assert(q[0]>=64&&q[2]<=448);hud_edges_pref=true;
+  // Off, or Default with Classic: every value is the game's again.
+  put(get(gui+at.weapon_icon+0x34),float_bits(float(0x7001)));put(meter+4,20);
+  hud_pref=false;sync_hud();put(gui+at.drawn,0);assert(!hud_now.shown&&same());hud_pref=true;
+  tick();tick();assert(hud_now.shown&&!same());weapon_theme_pref=0;read_weapon_style();sync_hud();assert(!hud_now.shown&&same());
+  weapon_theme_pref=2;read_weapon_style();tick();tick();assert(hud_now.shown);leave_hud();assert(same());
+  // A sprite missing leaves the whole HUD the game's.
+  put(gui+0x8710+0x1C,999);std::memcpy(untouched.data(),ram+gui,untouched.size());tick();assert(!hud_now.shown&&same());
+  hd_weapon_images=keep_images;hd_weapon_ids=keep_ids;hd_icon_frames=keep_frames;put(times,old_words[0]);put(change,old_words[1]);ram[factor]=old_factor;
+  put(0x001A8CFC,old_gui);put(0x001A8DAC,old_gui2);put(0x001A8D04,old_gui3);put(game_addr,old_game);phase=old_phase;level_now=old_level;weapon_theme_pref=old_theme;pause_theme=old_pause;overlay_typeface=old_face;
+  custom_renderer=old_custom;native_font_test=old_font;hd_pref=old_hd;disc=old_disc;pal_disc=old_pal;read_weapon_style();
  }
  openrac_mod_unload();
  assert(live_images.empty());
