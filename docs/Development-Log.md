@@ -2,6 +2,12 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
+## 2027-01-02 — 0.3.3-dev.11.1 The Weapons page's icons after changing planet
+
+- glawks: no icons in the Weapons grid. The HUD (dev.9 to dev.11) blanks the game's "x%d" each tick but kept the address of the level it was first found in. Most levels have it elsewhere; on level 19 the address from level 3 is `g_item_grid_icon_x`, so the game drew every icon millions of pixels to the right and Native+ refused the positions ("origin outside expected grid").
+- Both blanked texts ("x%d" and the bolt popup's "%d") now follow the level. Never keep a relocated address over a level change.
+- Tested: UBSan mock with the texts moving between levels on all three discs (fails without the fix), words and layout tests, Windows build. Not run in the game. glawks to check: load a save, fly to another planet, open Weapons.
+
 ## 2027-01-02 — 0.3.3-dev.11 Slim's Model Swap Framework 4.0.0
 
 - Slim added what glawks asked for: `highlight` in his service (his 3.8.0 on). The box behind the selected look is now a lighter shade of the theme in his stations too. Older versions keep his dark blue.
@@ -28,10 +34,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - The selected item's box is a lighter shade of the theme: in the weapon and mod shops through the `Item_VersionColor` hook, in the ship shop by drawing the box and the icons again after the game's list (`mark_ship_item`).
 - Includes 0.3.3-dev.7 (PR 36). The bolt counter and the ammo panel over the vendors are not part of this (HUD, 0.3.3-dev.9).
 - Tested: UBSan mock (buying, ammo count, maxed out, too poor, question, leaving), words and layout tests, renders over glawks's captures, Windows tests. Never run in the game. glawks to check: name, price and buying in each shop, the ammo count, the platinum bolts beside both mod lines, the ship icons in the lighter box.
-
-## 2027-01-02 — 0.3.3-dev.7 Bought weapon mods on the Weapons page
-
-- glawks: the rows of bought mods (Shock, Acid, Lock On) still had the game's look. The game's two sprites (+0x400, +0x44C) are hidden and its names blanked; Native+ draws each row in the theme (`classic_weapons::mod_row`). A weapon without mods has no rows, as in the game.
-- Which rows there are comes from the game's own draw: it looks up a mod's name (0x31CE to 0x31D0) only for a row it draws (`weapon_mod_text`). So no mod flags are read, and custom weapons work the same way.
-- The icon box was empty because the game draws the mod's icon in the colour of the last weapon in the grid, which Native+ makes see-through. Native+ now draws the upscaled icon, or lets the game's own show until that is ready.
-- Tested: UBSan mock (each mod, two, none, icon ready or not, both page looks, leaving the page), words and layout tests, renders, Windows tests. Never run in the game. glawks to check: a weapon with one, two and no mods, and the icons in the boxes.

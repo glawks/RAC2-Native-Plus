@@ -7419,7 +7419,7 @@ struct HudCell{uint32_t at=0,original=0;};
 struct HudState{
     bool armed=false;uint32_t gui=0;
     std::vector<HiddenSprite> sprites,popups;std::vector<HudCell> cells;
-    uint32_t multiplier=0,popup=0,multiplier_word=0,popup_word=0; // format strings
+    uint32_t multiplier=0,popup=0,multiplier_word=0,popup_word=0,texts=0; // format strings
 } hud_state;
 std::string hud_status;
 void hud_log(const std::string& msg){if(msg!=hud_status){hud_status=msg;log(OPENRAC_LOG_INFO,"Native+ HUD: "+msg);}}
@@ -7541,6 +7541,11 @@ void sync_hud(){
         if(!mine)return false;
         write_word(mine,word&~0xFFu);return true;
     };
+    // Each level has its own copy of them, often in another place. In the old
+    // place the new level may have anything: 0.3.3-dev.9 to dev.11 went on writing
+    // there, over the Weapons grid's g_item_grid_icon_x, and its icons were gone.
+    if(const auto texts=relocate(0x001AE4C0u);h.texts!=texts){h.texts=texts;h.multiplier=h.multiplier_word=0;}
+    if(h.popup&&h.popup!=relocate(0x001A8E00u))h.popup=h.popup_word=0;
     const bool own_multiplier=blank(h.multiplier?h.multiplier:find_hud_multiplier(),h.multiplier,h.multiplier_word);
     bool own_popups=false;
     if(disc==&ntsc_layout){
