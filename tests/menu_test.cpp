@@ -1262,6 +1262,42 @@ int main(){
  put(wo+0x40,0x00519900);frame_cb(nullptr);assert(!snapshot.weapons_shell&&get(wo+0x40)==0x00519900&&get(wo+0x4c+0x40)==sprite_data+0x140);
  frame_cb(nullptr);assert(!snapshot.weapons_shell&&get(wo+0x40)==0x00519900);
  custom_weapons_shell=false;frame_cb(nullptr);put(wo+0x40,sprite_data+0x40);custom_weapons_shell=true;frame_cb(nullptr);assert(snapshot.weapons_shell);
+ // Bought mods (0.3.3-dev.7): the game's two sprites are hidden, its names
+ // blanked, and each row it draws is drawn by Native+; no mods, no rows.
+ {const auto old_extra=extra_lookup;
+  constexpr uint32_t mod_data=0x0051A000,mod_colour=0x0051A400,icon_data=0x0051A500;
+  for(unsigned i=0;i<2;++i){auto sprite=wo+weapon_mod_offsets[i],data=mod_data+i*0x100;put(sprite,data);put(sprite+4,data+0x10);put(sprite+0xc,data+0x20);put(sprite+0x10,data+0x30);put(sprite+0x40,data+0x40);put(data,float_bits(250));put(data+4,float_bits(207));put(data+0x10,float_bits(1));put(data+0x14,float_bits(1));}
+  put(wo+0x378+0xc,mod_colour);
+  std::strcpy(reinterpret_cast<char*>(ram+icon_data),"Shock Mod");std::strcpy(reinterpret_cast<char*>(ram+icon_data+32),"Acid Mod");std::strcpy(reinterpret_cast<char*>(ram+icon_data+64),"Lock On Mod");
+  extra_lookup=[](int32_t id)->int32_t{return id==0x31CF?0x0051A500:id==0x31CE?0x0051A520:id==0x31D0?0x0051A540:0;};
+  const auto resources=[&](bool hidden){for(unsigned i=0;i<2;++i)assert(get(wo+weapon_mod_offsets[i]+0x40)==(hidden?0:mod_data+i*0x100+0x40));};
+  assert(lookup_cb(0x31CF)==0x0051A500); // not themed yet: the game's own row
+  frame_cb(nullptr);resources(true);assert(weapons.mods_themed&&snapshot.weapon_mods[0].name.empty()&&snapshot.weapon_mods[1].name.empty());
+  // The game's draw: the cells' colours first, then the rows.
+  const auto draw=[&](std::initializer_list<int32_t> mods){item_colors_cb(first_item,col_a,col_b,col_c);for(auto id:mods)assert(lookup_cb(id)==int32_t(fake_blank));frame_cb(nullptr);};
+  const auto texts=[&](const char* text){drawn_text.clear();overlay_callback(nullptr,&o);return std::count(drawn_text.begin(),drawn_text.end(),text);};
+  put(mod_colour,0);draw({0x31CF,0x31D0});
+  assert(snapshot.weapon_mods[0].name=="Shock Mod"&&snapshot.weapon_mods[1].name=="Lock On Mod"&&!snapshot.weapon_mods[0].icon&&get(mod_colour)==0x80F0F0F0u);
+  assert(texts("Shock Mod")==1&&texts("Lock On Mod")==1);
+  frame_cb(nullptr);assert(snapshot.weapon_mods[0].name=="Shock Mod"); // a tick without a draw keeps them
+  draw({0x31CE});assert(snapshot.weapon_mods[0].name=="Acid Mod"&&snapshot.weapon_mods[0].frame==1&&snapshot.weapon_mods[1].name.empty());
+  draw({});assert(snapshot.weapon_mods[0].name.empty()&&snapshot.weapon_mods[1].name.empty()&&texts("Shock Mod")==0&&texts("Acid Mod")==0);
+  // With its icons ready Native+ draws the icon too and the game's is see-through.
+  {const bool was=hd_weapon_icons;hd_weapon_icons=true;const auto image=hd_weapon_images[30];const auto id=hd_weapon_ids[30];const auto step=hd_icon_frames[30];
+   hd_weapon_images[30]=777;hd_weapon_ids[30]=mod_icon;hd_icon_frames[30]=2;
+   item_colors_cb(first_item,col_a,col_b,col_c);assert(lookup_cb(0x31D0)==int32_t(fake_blank));
+   assert((get(mod_colour)>>24)==0&&mod_rows_drawing[1].icon&&mod_rows_drawing[0].name.empty());
+   hd_weapon_images[30]=image;hd_weapon_ids[30]=id;hd_icon_frames[30]=step;hd_weapon_icons=was;}
+  // Both looks of the page, all shapes of screen.
+  for(bool classic:{false,true}){custom_weapon_classic=classic;draw({0x31CF,0x31D0});assert(snapshot.weapons_shell&&snapshot.weapons_classic==classic);resources(true);
+   for(float shape:{16.f/9.f,4.f/3.f,21.f/9.f}){aspect=shape;o.aspect=shape;assert(texts("Shock Mod")==1);}aspect=16.f/9.f;o.aspect=aspect;}
+  // Without its pictures the whole rows are the game's again.
+  const int saved=mod_row_images[0][1];mod_row_images[0][1]=-1;frame_cb(nullptr);resources(false);assert(!weapons.mods_themed&&snapshot.weapons_shell&&lookup_cb(0x31CF)==0x0051A500);
+  mod_row_images[0][1]=saved;frame_cb(nullptr);resources(true);custom_weapon_classic=false;frame_cb(nullptr);
+  // Leaving the page gives the sprites and the names back.
+  put(state_addr+0x18,wr);frame_cb(nullptr);assert(!weapons.source&&lookup_cb(0x31CF)==0x0051A500);resources(false);
+  put(state_addr+0x18,0);frame_cb(nullptr);assert(weapons.source==wp&&snapshot.weapon_mods[0].name.empty());
+  extra_lookup=old_extra;}
  // Leave the page with the custom shell active, then check restoration.
  put(state_addr+0x18,wr);frame_cb(nullptr);assert(!weapons.source&&!snapshot.visible);
  for(unsigned i=0;i<4;++i)assert(get(wo+weapon_shell_offsets[i]+0x40)==sprite_data+i*0x100+0x40);
@@ -1348,7 +1384,7 @@ int main(){
      put(0x1AE478,float_bits(54.f));put(0x1AE47C,float_bits(45.f));put(0x1AE480,float_bits(-158.f));put(0x1AE484,float_bits(148.f));
      const uint32_t scale=chrome+0x300;put(go+0x258+4,scale);put(scale,float_bits(1.f));put(scale+4,float_bits(1.f));
      ram[0x001A7AF8+17]=1;ram[weapon_records+3*0xE0+0x3c]=0x20;ram[weapon_records+3*0xE0+0x3d]=0xEA;
-     hd_pref=true;std::vector<PageIcon> keys;collect_page_icons(keys);assert(keys.size()==1&&keys[0].icon==0xEA20&&keys[0].item==17);
+     hd_pref=true;std::vector<PageIcon> keys;collect_page_icons(keys);assert(keys.size()==4&&keys[0].icon==mod_icon&&keys[2].frame==2&&keys[3].icon==0xEA20&&keys[3].item==17);
      frame_cb(nullptr);assert(get(scale)==float_bits(1.f)&&snapshot.icon_draws.empty());
      hd_weapon_images[30]=777;hd_weapon_ids[30]=0xEA20;hd_icon_frames[30]=0;
      frame_cb(nullptr);assert(get(scale)==0&&get(scale+4)==0&&snapshot.icon_draws.size()==1);
