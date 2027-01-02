@@ -8,6 +8,12 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - glawks's log: the weapon shop had no name for any custom weapon (`name=""`), and once "THANK YOU". OpenRAC or the weapon's mod answers those text ids before Native+ sees them. Names now come from the weapon's record, as the game takes them; only an upgrade of a weapon the player has still uses the text looked up.
 - Tested: UBSan mock (both pages, his 3.7.0 steps left alone, a name in OpenRAC's text slot), words and layout tests, renders, Windows tests. Never run in the game. glawks to check: the three wrench pages, and names on the RaC3 pages of the weapon shop.
 
+## 2027-01-02 — 0.3.3-dev.11.1 The Weapons page's icons after changing planet
+
+- glawks: no icons in the Weapons grid. The HUD (dev.9 to dev.11) blanks the game's "x%d" each tick but kept the address of the level it was first found in. Most levels have it elsewhere; on level 19 the address from level 3 is `g_item_grid_icon_x`, so the game drew every icon millions of pixels to the right and Native+ refused the positions ("origin outside expected grid").
+- Both blanked texts ("x%d" and the bolt popup's "%d") now follow the level. Never keep a relocated address over a level change.
+- Tested: UBSan mock with the texts moving between levels on all three discs (fails without the fix), words and layout tests, Windows build. Not run in the game. glawks to check: load a save, fly to another planet, open Weapons.
+
 ## 2027-01-02 — 0.3.3-dev.11 Slim's Model Swap Framework 4.0.0
 
 - Slim added what glawks asked for: `highlight` in his service (his 3.8.0 on). The box behind the selected look is now a lighter shade of the theme in his stations too. Older versions keep his dark blue.
@@ -27,10 +33,3 @@ Recent entries only (last five versions). Older entries: docs/Development-Log-Ar
 - An icon without a Native+ picture stays the game's. On PAL and v2.00 the small "+N bolts" panel stays the game's (its data is not located there), and so does the multiplier if its text is not found.
 - This branch holds PR 35 and PR 36, with the three shops of dev.8.
 - Tested: UBSan mock on all three discs (hide, restore, fades, sizes, low ammo, missing icon), layout and words tests, renders, Windows build. Never run in the game. glawks to check: a vendor, a scene, pausing, low ammo, spending bolts, a new health total, changing weapons, and 4:3.
-
-## 2027-01-02 — 0.3.3-dev.8 The weapon shop, the mod vendor and the ship shop
-
-- glawks asked for the other three vendors like the armour vendor. Their shell sprites (0x67-0x6A, 0x79-0x7B, 0x7C-0x7F) are hidden; Native+ draws the frames and every text (`vendor_shell.h`, `sync_shop`, `draw_shop`). Icons, models, bolts, raritanium and the controller stay the game's. Default with Classic stays native.
-- The selected item's box is a lighter shade of the theme: in the weapon and mod shops through the `Item_VersionColor` hook, in the ship shop by drawing the box and the icons again after the game's list (`mark_ship_item`).
-- Includes 0.3.3-dev.7 (PR 36). The bolt counter and the ammo panel over the vendors are not part of this (HUD, 0.3.3-dev.9).
-- Tested: UBSan mock (buying, ammo count, maxed out, too poor, question, leaving), words and layout tests, renders over glawks's captures, Windows tests. Never run in the game. glawks to check: name, price and buying in each shop, the ammo count, the platinum bolts beside both mod lines, the ship icons in the lighter box.

@@ -2993,6 +2993,19 @@ int main(){
   // The game does not draw it (a scene, the pause menu): nothing of Native+'s either.
   tick(false);assert(!hud_now.shown&&!play(OPENRAC_OVERLAY_SCENE,1)&&sprite_gone(0));tick();assert(hud_now.shown);
   phase=OPENRAC_PLAY_LOADING;tick();assert(!hud_now.shown);phase=OPENRAC_PLAY_PLAYING;tick();assert(hud_now.shown);
+  // The next level has the game's texts elsewhere, and other values in the old
+  // places (the Weapons grid's origin): those are left alone.
+  {static uint32_t text_at=0;text_at=times-0x248;const auto old_relocate=a.relocate_data;
+   const std::array<uint32_t,2> keep{{get(times-0x40),get(change+0x40)}};
+   phase=OPENRAC_PLAY_LOADING;tick();
+   a.relocate_data=[](uint32_t addr){return addr==text_at?addr-0x40u:addr==0x001A8E00u?addr+0x40u:addr;};
+   put(times,34);put(times-0x40,0x00642578);if(!which){put(change,35);put(change+0x40,0x00006425);}
+   phase=OPENRAC_PLAY_PLAYING;tick();tick();
+   assert(hud_now.shown&&hud_now.multiplier==5&&get(times)==34&&(get(times-0x40)&255u)==0);
+   assert(which||(get(change)==35&&(get(change+0x40)&255u)==0&&hud_now.popups[0].value==-250));
+   leave_hud();assert(get(times)==34&&get(times-0x40)==0x00642578u&&(which||(get(change)==35&&get(change+0x40)==0x00006425u)));
+   a.relocate_data=old_relocate;put(times,0x00642578);put(times-0x40,keep[0]);if(!which)put(change,0x00006425);put(change+0x40,keep[1]);
+   tick();tick();assert(hud_now.shown);}
   // Centred, both panels stand in the middle 4:3 picture.
   hud_edges_pref=false;tick();play(OPENRAC_OVERLAY_PLAYING,1);for(const auto& q:places)assert(q[0]>=64&&q[2]<=448);hud_edges_pref=true;
   // Off, or Default with Classic: every value is the game's again.
