@@ -96,7 +96,7 @@ struct openrac_ui_pause_item_info {uint32_t size;int32_t mod;const char* label;}
 struct openrac_menu_view {uint32_t size;int32_t rows,total,first;const char *title,*question;};
 struct openrac_menu_row {uint32_t size,kind,flags;int32_t item;const char *label,*value;float x,y,width,height;};
 struct openrac_mod_setting_info {uint32_t size,type,flags,choices;double minimum,maximum,step;uint32_t max_length,binds;const char *fallback,*description,*section;};
-struct openrac_api {uint16_t api_minor; const char* game; const char* version; uint8_t* memory; uint32_t(*relocate_data)(uint32_t); void*(*function_at)(uint32_t); int(*on_frame)(openrac_mod*,void(*)(void*),void*);
+struct openrac_api {uint16_t api_minor; const char* game; const char* version; uint8_t* memory; uint32_t(*relocate_data)(uint32_t); uint32_t(*relocate_level_data)(int,uint32_t); void*(*hook_entry)(const char*,const char*); void*(*function_at)(uint32_t); int(*on_frame)(openrac_mod*,void(*)(void*),void*);
 const char*(*setting_string)(openrac_mod*,const char*); int(*setting_set_string)(openrac_mod*,const char*,const char*);
 void(*log)(openrac_mod*,int,const char*); void(*fail)(openrac_mod*,const char*); int64_t(*setting_int)(openrac_mod*,const char*); int(*setting_set_int)(openrac_mod*,const char*,int64_t); int(*setting_bool)(openrac_mod*,const char*); int(*setting_set_bool)(openrac_mod*,const char*,int);
 int(*mod_count)(); int(*mod_entry)(int,openrac_mod_entry*); int(*mod_setting)(int,int,openrac_mod_setting*);

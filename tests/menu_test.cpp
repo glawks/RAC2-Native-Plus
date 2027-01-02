@@ -39,6 +39,7 @@ static bool checking_slot_margins=false; static int margin_calls=0;
 static openrac_overlay_fn overlay_callback;
 static TextLookup lookup_cb=nullptr;
 static ItemColors item_colors_cb=nullptr;
+static VersionColour version_colour_cb=nullptr;
 static uint32_t fake_icon_color=0x80F0F0B0u, fake_xp1=0x55F0C070u, fake_xp2=0x55F0C070u;
 static int(*framework_swaps)()=nullptr; // Custom Weapon Framework's hook, inside ours: gives the cell drawn another item
 static void fake_item_colors(int32_t,uint32_t a,uint32_t b,uint32_t c){if(framework_swaps)framework_swaps();put(a,fake_xp1);put(b,fake_xp2);put(c,fake_icon_color);}
@@ -158,8 +159,9 @@ int main(){
  a.game_data_dir=[](openrac_mod*,const char* game,char* out,uint32_t size){assert(!strcmp(game,"rac2"));if(icon_test_root.size()+1>size)return 0;std::memcpy(out,icon_test_root.c_str(),icon_test_root.size()+1);return int(icon_test_root.size());};
  a.play_status=[](openrac_play_status*s){s->phase=phase;s->level=level_now;s->loads=loads_now;return 0;};
  a.guest_text=[](openrac_mod*,const char* str){assert(std::string(str)==" ");std::strcpy(reinterpret_cast<char*>(ram+fake_blank),str);return fake_blank;};
- a.hook=[](openrac_mod*,const char* name,const char* sig,void* replacement,void** original){if(std::string(name)=="Item_Colors"){assert(std::string(sig)=="void(i32,u32,u32,u32)");item_colors_cb=reinterpret_cast<ItemColors>(replacement);*original=reinterpret_cast<void*>(&fake_item_colors);return OPENRAC_HOOK_OK;}assert(std::string(name)=="Text_ById"&&std::string(sig)=="i32(i32)");lookup_cb=reinterpret_cast<TextLookup>(replacement);*original=reinterpret_cast<void*>(&fake_lookup);return OPENRAC_HOOK_OK;};
  a.on_overlay_phases=[](openrac_mod*,openrac_overlay_fn f,void*,uint32_t phases){if(refuse_title&&phases!=OPENRAC_OVERLAY_MENU)return -1;assert(phases==(refuse_title?OPENRAC_OVERLAY_MENU:31u));overlay_callback=f;return 0;};
+ a.hook=[](openrac_mod*,const char* name,const char* sig,void* replacement,void** original){if(std::string(name)=="Item_Colors"){assert(std::string(sig)=="void(i32,u32,u32,u32)");item_colors_cb=reinterpret_cast<ItemColors>(replacement);*original=reinterpret_cast<void*>(&fake_item_colors);return OPENRAC_HOOK_OK;}if(std::string(name)=="Item_VersionColor"){assert(std::string(sig)=="u32(i32)");version_colour_cb=reinterpret_cast<VersionColour>(replacement);*original=reinterpret_cast<void*>(+[](int32_t kind)->uint32_t{return 0xF0F0B0u+uint32_t(kind);});return OPENRAC_HOOK_OK;}assert(std::string(name)=="Text_ById"&&std::string(sig)=="i32(i32)");lookup_cb=reinterpret_cast<TextLookup>(replacement);*original=reinterpret_cast<void*>(&fake_lookup);return OPENRAC_HOOK_OK;};
+ a.hook_entry=[](const char* name,const char*)->void*{return !strcmp(name,"Item_VersionColor")?reinterpret_cast<void*>(1):nullptr;};
  openrac_overlay o{};o.size=sizeof o;o.phase=OPENRAC_OVERLAY_MENU;
  o.rect=[](void*,float x,float y,float w,float h,uint32_t){if(blend_now!=0)++wash_rects;assert(x>=0&&y>=0&&x+w<=512&&y+h<=448);if(checking_native_body){assert(!(x<390&&x+w>122&&y<280&&y+h>108));}if(checking_extent) { assert(!(y<43||y+h>403)); } ++drawn_rects;};
  o.set_blend=[](void*,uint32_t b){if(b>OPENRAC_OVERLAY_BLEND_SUBTRACT)return 0;blend_now=b;return 1;};
@@ -2812,6 +2814,96 @@ int main(){
   weapon_theme_pref=old_theme;read_weapon_style();weapon_theme_index=old_index;pause_theme=old_pause;overlay_typeface=old_face;
   page_visible=old_visible;custom_renderer=old_custom;transparency_test=old_transparent;native_font_test=old_font;
  }
+ // The weapon shop, the weapon mods and the ship parts (0.3.3-dev.8).
+ {
+  struct Box{int l,t,r,b;uint32_t c;};struct Icon{int picture,x,y,w,h;uint32_t left,right;};
+  static std::vector<Box> boxes;static std::vector<Icon> icons;static std::vector<std::array<int,4>> limits;static int platinum=7,price_now=0;
+  static std::map<int32_t,std::string> words_now;
+  words_now={{0x114E,"Cost:"},{0x1125,"\x10 Buy"},{0x2D4F,"\x12 Exit"},{0x113B,"\x10 Yes"},{0x1138,"\x12 No"},{0x1124,"\x12 Back"},{0x1126,"You're maxed out!"},{0x1127,"How many?"},{0x1128,"You can't afford it."},{0x1129,"Purchase?"},{0x2DC9,"Ammo"},{0x3262,"Platinum"},{0x2F2D,"You've got:"},{0x318C,"Cost (Raritanium):"},{0x3212,"Rotate"},{0x3213,"Ship"},
+   {0x900,"Spiderbot Glove"},{0x901,"Plasma Coil"},{0x902,"Mega Lancer"},{0x910,"Lock On Mod"}};
+  const auto old_extra=extra_lookup;const auto old_function_at=a.function_at;const auto old_function=a.function;const auto old_phase=phase;const auto old_level=level_now;const auto old_level_data=a.relocate_level_data;
+  const auto old_theme=weapon_theme_pref;const auto old_index=weapon_theme_index;const auto old_pause=pause_theme;const auto old_face=overlay_typeface;overlay_typeface=0;const auto old_game=get(game_addr);
+  const bool old_visible=page_visible,old_custom=custom_renderer,old_transparent=transparency_test,old_font=native_font_test;
+  extra_lookup=[](int32_t id)->int32_t{const auto it=words_now.find(id);if(it==words_now.end())return 0;const uint32_t at=0xE0112000u+uint32_t(std::distance(words_now.begin(),it))*64;std::strcpy(reinterpret_cast<char*>(ram+at),it->second.c_str());return int32_t(at);};
+  a.function=[](const char* name)->void*{if(!strcmp(name,"Vendor_Price"))return reinterpret_cast<void*>(+[]()->int32_t{return price_now;});return nullptr;};
+  a.stack_push=[](uint32_t size,uint32_t* saved)->uint32_t{assert(size==16);++stack_depth;*saved=0xE00FE000u;return 0xE00FD000u;};a.stack_pop=[](uint32_t saved){assert(saved==0xE00FE000u);--stack_depth;};
+  a.relocate_level_data=[](int level,uint32_t at){assert(level==0&&at==0x0028E9F0u);return at;};
+  a.function_at=[](uint32_t addr)->void*{
+   if(addr==0x002F4A48u)return reinterpret_cast<void*>(+[](int32_t l,int32_t t,int32_t r,int32_t b,int32_t w,int32_t h,uint32_t c){assert(w==512&&h==416&&l>=0&&t>=0&&r<=w&&b<=h&&l<r&&t<b);boxes.push_back({l,t,r,b,c});});
+   if(addr==0x002FDFA8u)return reinterpret_cast<void*>(+[](int32_t set,int32_t frame)->int32_t{assert(set==0xEA97);return 100+frame;});
+   if(addr==0x002FE478u)return reinterpret_cast<void*>(+[](int32_t picture,int32_t x,int32_t y,int32_t w,int32_t h,uint32_t c){icons.push_back({picture,x,y,w,h,get(c),get(c+4)});assert(get(c)==get(c+8)&&get(c+4)==get(c+12));});
+   if(addr==0x00382D78u)return reinterpret_cast<void*>(+[](int32_t l,int32_t r,int32_t t,int32_t b){limits.push_back({l,r,t,b});});
+   if(addr==0x0032BA88u)return reinterpret_cast<void*>(+[]()->int32_t{return platinum;});
+   return nullptr;};
+  weapon_theme_pref=2;pause_theme=PauseTheme::original;page_visible=false;custom_renderer=transparency_test=true;native_font_test=false;read_weapon_style();
+  phase=OPENRAC_PLAY_MENU;level_now=2;
+  constexpr uint32_t v=0x0021F240,gui=0x00700000,records=0x00720000,about=0x00730000,table=0x00239BA0,map=0x00139568,held=0x00139688,glyphs=0x00263EF0;
+  std::vector<uint8_t> memory(ram+0x00100000,ram+0x00300000);
+  put(0x001A8CFC,gui);constexpr uint32_t ids[]={0x67,0x68,0x69,0x6A,0x79,0x7A,0x7B,0x7C,0x7D,0x7E,0x7F};put(gui+0x8710+0x18,11);
+  for(uint32_t i=0;i<11;++i){put(gui+0x8710+0x1C+8*i,ids[i]);put(gui+0x8710+0x20+8*i,records+32*i);put(records+32*i+12,float_bits(4e-4f));}
+  const auto hidden=[&](uint32_t id){for(uint32_t i=0;i<11;++i)if(ids[i]==id)return get(records+32*i+12)==0;assert(false);return false;};
+  const auto half=[&](uint32_t at,unsigned n){ram[at]=uint8_t(n);ram[at+1]=uint8_t(n>>8);};
+  for(uint32_t i=0;i<0x760;i+=4)put(v+i,0);
+  for(unsigned c=0;c<256;++c)put(glyphs+4*c,c>=' '?0x08000000u:0);
+  std::strcpy(reinterpret_cast<char*>(ram+about),"Megacorp: If we make it, you buy it");
+  ram[map+20]=40;ram[map+21]=41;put(table+0xE0*40+8,0x900);half(table+0xE0*40+0x88,50);half(table+0xE0*40+0x8E,8);put(table+0xE0*41+8,0x901);put(held+4*20,5);
+  put(game_addr,5);put(v,1);put(v+8,1);put(v+0x3C,about);put(v+0x64,100);put(0x001A79F8,21230605);put(0x001A79FC,12);put(0x001AD230,float_bits(1.f));
+  const auto texts=[&]{drawn_text.clear();overlay_callback(nullptr,&o);return drawn_text;};
+  const auto says=[&](const char* t){const auto all=texts();std::string whole;for(const auto& x:all)whole+=x;return whole.find(t)!=std::string::npos;};
+  const uint32_t fill=rgb_to_guest(weapon_palettes[2].classic_fill)|0x80000000u,lighter=rgb_to_guest(highlight_rgb())|0x80000000u;
+  // One drawing of the game's: its texts in order, then its list's icons.
+  const auto game=[&](std::initializer_list<int> looked){boxes.clear();icons.clear();limits.clear();for(const int id:looked)lookup_cb(id);if(get(v+0x50)<2)for(int i=0;i<3;++i)assert(version_colour_cb(i)==0xF0F0B0u+uint32_t(i));frame_cb(nullptr);};
+  // Weapons: a weapon, its ammo, and ammo that is full.
+  const auto item=[&](uint32_t i,uint32_t id,uint32_t ammo){put(v+0x140+24*i,id);put(v+0x144+24*i,ammo);};
+  item(0,21,0);item(1,20,1);put(v+0x740,2);price_now=100000;
+  frame_cb(nullptr);assert(shop.active&&hidden(0x67)&&hidden(0x68)&&hidden(0x69)&&hidden(0x6A)&&!hidden(0x79)&&snapshot.view==View::weapon_shop);
+  version_colour_cb(0);assert(boxes.empty()); // the HUD's ammo icon, before the page's texts
+  game({0x902,0x114E,0x1125,0x2D4F});
+  assert(boxes.size()==4&&boxes[0].c==fill&&boxes[2].c==fill&&boxes[3].c==lighter&&boxes[3].l==231&&boxes[3].t==327&&boxes[3].r==283&&boxes[3].b==379);
+  assert(snapshot.shop.name=="Mega Lancer"&&says("Mega Lancer")&&says("Cost:")&&says("100,000")&&says("Buy")&&says("Exit")&&says("Mega"));
+  for(const int id:{0x902,0x114E,0x1125,0x2D4F,0x2DC9})assert(lookup_cb(id)!=int32_t(fake_blank));
+  price_now=30000000;frame_cb(nullptr);assert(snapshot.shop.poor&&says("30,000,000")&&!says("Buy")&&says("Exit"));
+  put(v+0x84,2);game({0x902,0x114E,0x1124});assert(lookup_cb(0x1128)==int32_t(fake_blank)&&says("afford")&&says("Back")&&!says("Yes"));
+  price_now=100000;frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&says("No"));put(v+0x84,0);
+  put(v+0x80,1);frame_cb(nullptr);assert(snapshot.shop.name=="Spiderbot Glove-Ammo"&&snapshot.shop.price=="50");
+  game({0x900,0x2DC9,0x114E,0x1125,0x2D4F});assert(snapshot.shop.name=="Spiderbot Glove-Ammo"&&says("Buy"));
+  put(v+0x84,2);put(0x001B2248,3);frame_cb(nullptr);assert(snapshot.shop.counting&&says("How many?")&&says("3")&&says("150")&&says("Buy")&&says("Back"));put(v+0x84,0);
+  put(held+4*20,8);game({0x900,0x2DC9,0x1126,0x2D4F});assert(snapshot.shop.maxed&&boxes.size()==4&&says("maxed out")&&!says("Cost")&&!says("Buy")&&says("Exit"));
+  // A mod that answers every text itself: the game's dark fills come back.
+  for(int i=0;i<8;++i)frame_cb(nullptr);assert(shop_boxes_missing&&!hidden(0x67)&&hidden(0x69));game({0x1126});assert(!shop_boxes_missing&&hidden(0x67));
+  // The mods: both lines end where the game's do, its bolts show.
+  put(v+0x80,0);put(v+0x50,1);put(v+0x140,1);put(v+0x144,21);put(v+0x148,1);put(v+0x740,1);
+  frame_cb(nullptr);frame_cb(nullptr);assert(shop.active&&!hidden(0x67)&&!hidden(0x6A)&&hidden(0x79)&&hidden(0x7A)&&hidden(0x7B)&&snapshot.view==View::mod_shop);
+  for(const bool turned:{false,true}){if(turned)game({0x901,0x910,0x114E,0x3262,0x1125,0x2D4F});else game({0x910,0x901,0x114E,0x3262,0x1125,0x2D4F});assert(snapshot.shop.name=="Lock On Mod for Plasma Coil");}
+  assert(boxes.size()==5&&boxes[4].c==lighter&&boxes[4].l==229&&boxes[4].t==314&&boxes[4].r==285&&boxes[4].b==377);
+  assert(snapshot.shop.cost=="Cost: 1 Platinum"&&snapshot.shop.got=="You've got: 7 Platinum"&&snapshot.shop.cost_bolt==256+64+4&&snapshot.shop.got_bolt==250+88+4&&!snapshot.shop.poor);
+  assert(says("Lock On Mod for Plasma Coil")&&says("Cost: 1 Platinum")&&says("You've got: 7 Platinum")&&says("Buy"));
+  put(v+0x84,2);platinum=0;frame_cb(nullptr);assert(snapshot.shop.poor&&says("afford")&&says("Yes"));platinum=7;frame_cb(nullptr);assert(says("Purchase?")&&says("No"));put(v+0x84,0);
+  ram[0x001A7A80+21]=4;frame_cb(nullptr);assert(snapshot.shop.cost.empty()&&!says("Cost"));ram[0x001A7A80+21]=0;
+  // The ship: its list asks for nothing, so the box and the icons over it are
+  // drawn after it, at the price's label.
+  put(v+0x50,2);put(v+0x80,1);put(v+0x740,3);
+  for(uint32_t i=0;i<3;++i){put(v+0x140+28*i,i?4+i:0);put(v+0x144+28*i,10);put(v+0x154+28*i,about+0x100);put(v+0x158+28*i,0x3300+i);}
+  std::strcpy(reinterpret_cast<char*>(ram+about+0x100),"Torpedo Launcher");put(0x0028E9F0,0x3300);put(0x0028E9F4,0x112233);put(0x0028E9F8,0);
+  frame_cb(nullptr);frame_cb(nullptr);assert(shop.active&&!hidden(0x79)&&hidden(0x7C)&&hidden(0x7D)&&hidden(0x7E)&&hidden(0x7F)&&snapshot.view==View::ship_shop);
+  game({0x1125,0x2D4F,0x3212,0x3213,0x318C});
+  assert(boxes.size()==5&&boxes[0].c==fill&&boxes[4].c==lighter&&icons.size()==1&&icons[0].picture==105&&icons[0].x==235&&icons[0].y==332&&icons[0].w==40&&icons[0].h==40&&icons[0].left==((128u-15u)<<24|0xF0F0B0u)&&icons[0].right==((128u-12u)<<24|0xF0F0B0u));
+  assert(limits.size()==2&&(limits[0]==std::array<int,4>{231,282,327,378})&&(limits[1]==std::array<int,4>{0,511,0,415}));
+  assert(says("Torpedo Launcher")&&says("Cost (Raritanium):")&&says("10")&&says("12")&&says("Rotate")&&says("Ship")&&says("Buy")&&says("Exit"));
+  // Moving: both icons over the box. A paint has its own colour under its frame.
+  put(v+0x80,0);put(v+0x6C,uint32_t(-28));game({0x1125,0x2D4F,0x318C});
+  assert(icons.size()==3&&icons[0].picture==101&&(icons[0].left&0xFFFFFF)==0x112233&&icons[1].picture==100&&icons[1].x==207&&icons[2].picture==105&&icons[2].x==263);put(v+0x6C,0);
+  put(v+0x84,2);frame_cb(nullptr);assert(says("Purchase?")&&says("Yes")&&lookup_cb(0x1129)==int32_t(fake_blank));
+  put(0x001A79FC,2);frame_cb(nullptr);assert(snapshot.shop.poor&&says("afford")&&says("Back")&&!says("No"));put(v+0x84,0);
+  // Prompts a mod changed, Default with Classic, closing: the game's again.
+  words_now[0x2D4F]="Exit";frame_cb(nullptr);assert(!shop.active&&!hidden(0x7C)&&!hidden(0x7E)&&texts().empty());words_now[0x2D4F]="\x12 Exit";
+  frame_cb(nullptr);assert(hidden(0x7E));weapon_theme_pref=0;read_weapon_style();frame_cb(nullptr);assert(!shop.active&&!hidden(0x7E));
+  weapon_theme_pref=2;read_weapon_style();frame_cb(nullptr);assert(hidden(0x7E));put(v,2);frame_cb(nullptr);assert(!shop.active&&!hidden(0x7C)&&!hidden(0x7E)&&!shop_view(snapshot.view));
+  std::memcpy(ram+0x00100000,memory.data(),memory.size());
+  put(game_addr,old_game);phase=old_phase;level_now=old_level;extra_lookup=old_extra;a.function_at=old_function_at;a.function=old_function;a.relocate_level_data=old_level_data;assert(stack_depth==0);a.stack_push=nullptr;a.stack_pop=nullptr;
+  weapon_theme_pref=old_theme;read_weapon_style();weapon_theme_index=old_index;pause_theme=old_pause;overlay_typeface=old_face;
+  page_visible=old_visible;custom_renderer=old_custom;transparency_test=old_transparent;native_font_test=old_font;
+ }
  // The HUD in play (0.3.3-dev.9): the game's own widgets, on each disc.
  hud_pref=true;
  for(const int which:{0,1,2}){
@@ -2885,6 +2977,8 @@ int main(){
   hud_pref=false;sync_hud();put(gui+at.drawn,0);assert(!hud_now.shown&&same());hud_pref=true;
   tick();tick();assert(hud_now.shown&&!same());weapon_theme_pref=0;read_weapon_style();sync_hud();assert(!hud_now.shown&&same());
   weapon_theme_pref=2;read_weapon_style();tick();tick();assert(hud_now.shown);leave_hud();assert(same());
+  // The ship shop has plates of its own where the two stand, and the game shows neither.
+  {const auto shop_mode=relocate(vendor_state_at)+0x50;const auto old_mode=get(shop_mode);tick();tick();phase=OPENRAC_PLAY_MENU;put(relocate(0x001A8BB0),5);put(shop_mode,2);tick();assert(!hud_now.shown);put(shop_mode,1);tick();assert(hud_now.shown);put(shop_mode,old_mode);put(relocate(0x001A8BB0),0);phase=OPENRAC_PLAY_PLAYING;leave_hud();assert(same());}
   // A sprite missing leaves the whole HUD the game's.
   put(gui+0x8710+0x1C,999);std::memcpy(untouched.data(),ram+gui,untouched.size());tick();assert(!hud_now.shown&&same());
   hd_weapon_images=keep_images;hd_weapon_ids=keep_ids;hd_icon_frames=keep_frames;put(times,old_words[0]);put(change,old_words[1]);ram[factor]=old_factor;
