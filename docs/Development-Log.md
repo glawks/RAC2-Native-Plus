@@ -2,35 +2,34 @@
 
 Recent entries only (last five versions). Older entries: docs/Development-Log-Archive.md. Keep each entry to 3-5 lines: what changed, what was tested, what to check in game.
 
-## 2026-12-31 — 0.3.3-dev.2 Bolt totals past 9,999,999 on Save and Load
+## 2027-01-02 — 0.3.3-dev.12 Slim's wrench menu, and custom weapons' names in the shop
 
-- glawks: Native+ showed 9,999,999 on slots where OpenRAC shows 87.4M and 98.3M. Native+ had copied the game's own cap for the slot texts.
-- Past 9,999,999 a slot now shows millions cut to a tenth, as OpenRAC does (`bolt_totals.h`), up to 2147.4M. Smaller totals are unchanged. French, German, Spanish and Italian write a comma ("87,4M"). The saves were never affected, only the display.
-- Tested: UBSan mock (9,999,999, 10.0M, 87.4M, 98.3M and the largest total), words and layout tests, Windows cross-build. Never run in the game. glawks to check: the same four saves on Load, and the Save page.
+- Slim's wrench menu (Square at the ship, his 3.8.0 on) is on the page of his stations, so Native+ now claims it too: the Wrenches and Replacers tabs with their finishes (step 5) and Damage (step 8). The Damage page is from his source; glawks had no capture of it.
+- glawks's log: the weapon shop had no name for any custom weapon (`name=""`), and once "THANK YOU". OpenRAC or the weapon's mod answers those text ids before Native+ sees them. Names now come from the weapon's record, as the game takes them; only an upgrade of a weapon the player has still uses the text looked up.
+- Tested: UBSan mock (both pages, his 3.7.0 steps left alone, a name in OpenRAC's text slot), words and layout tests, renders, Windows tests. Never run in the game. glawks to check: the three wrench pages, and names on the RaC3 pages of the weapon shop.
 
-## 2026-12-31 — 0.3.3-dev.1 Monsterpedia's arrows without squares
+## 2027-01-02 — 0.3.3-dev.11.1 The Weapons page's icons after changing planet
 
-- glawks: a blank square by prev/next on Monsterpedia cut out part of the screen. The window had two square openings for the game's own arrows; the level showed through them and they cut into the name bar's border.
-- The openings are gone. Native+ draws the two arrows in the theme's colour at the same places; when they show, pulse and turn white (held) follows the game's own code (`monsterpedia_page_draw` in rac2-decomp).
-- Tested: UBSan mock (both arrows, last and unmet monster, held left and right), words and layout tests, a render, Windows cross-build. Never run in the game. glawks to check: Monsterpedia's arrows, also at the first and last monster. Waits in dev for a later release, as glawks asked.
+- glawks: no icons in the Weapons grid. The HUD (dev.9 to dev.11) blanks the game's "x%d" each tick but kept the address of the level it was first found in. Most levels have it elsewhere; on level 19 the address from level 3 is `g_item_grid_icon_x`, so the game drew every icon millions of pixels to the right and Native+ refused the positions ("origin outside expected grid").
+- Both blanked texts ("x%d" and the bolt popup's "%d") now follow the level. Never keep a relocated address over a level change.
+- Tested: UBSan mock with the texts moving between levels on all three discs (fails without the fix), words and layout tests, Windows build. Not run in the game. glawks to check: load a save, fly to another planet, open Weapons.
 
-## 2026-12-31 — 0.3.2 Fourth public release
+## 2027-01-02 — 0.3.3-dev.11 Slim's Model Swap Framework 4.0.0
 
-- glawks asked for the release. The code is 0.3.2-dev.9's; only the version, the README's "Works with" and docs/releases/v0.3.2.md are new. The stable OpenRAC is still 1.2.0.
-- Confirmed in game by glawks on v1.01 with the dev build: no flash when a page opens, WASD, the title's time-out and hints, the frames, the Challenge Mode question, Endgame's border on Weapons, NG++'s colours, Quick Select.
-- Not confirmed: mouse clicks on the title's Mods pages and on the Challenge Mode answers, v2.00 and PAL, the stable OpenRAC, Linux and macOS.
-- Tested: UBSan mock, words and layout tests; the workflow builds the five platforms.
+- Slim added what glawks asked for: `highlight` in his service (his 3.8.0 on). The box behind the selected look is now a lighter shade of the theme in his stations too. Older versions keep his dark blue.
+- His helmets have a grid of colours since 3.8.0; Native+ now draws it on the Helmet step, which showed none.
+- An armour his mod adds, bought before any other, has a row of armour 0. Native+ left that row to the game; now it is drawn, and its description is not blanked. In the ship shop, paints his mod sells for bolts are checked against the bolts, not the raritanium.
+- His wrench menu (Square at the ship) can be claimed too since 3.8.0. It stays his until glawks has sent captures.
+- Tested: UBSan mock of each of these, struct layout against his 4.0.0 header, words and layout tests, Windows tests. Never run in the game or with his mod. glawks to check: the box in a station, the Helmet step's colours, an imported armour in a vendor, Browse Customs at the Ship Shack.
 
-## 2026-12-31 — 0.3.2-dev.9 Endgame's names can be read
+## 2027-01-02 — 0.3.3-dev.10 The HUD with all four vendors
 
-- glawks on dev.8: still no border; the log said "tier borders: 0". A mod's own texts (`guest_text`) lie in the port's string literals (0xE0100000 to 0xE01FFFFF). Native+ only read text from the game's memory and the port's statics, so Endgame's "Platinum Hyper Heavy Lancer" came back empty. `text_range` allows reading text there, for every page.
-- The mock kept such texts in the game's memory, which hid this in dev.6 and dev.8. They now lie where OpenRAC puts them: with dev.8's reading the border test fails, with this one it passes.
-- glawks's Endgame is the release v1.1.0-EARLY, which calls itself 1.0.20; its code was read for this. The log line "tier borders" now lists the name Native+ gets for each weapon, or the address it could not read.
-- Tested: UBSan mock, words and layout tests, Windows cross-build. dev.8's steady name is confirmed by glawks's log. The border has never been seen in the game. glawks to check: Hyper on Weapons and Quick Select.
+- One test build of 0.3.3-dev.9 (the HUD) and 0.3.3-dev.8 (the three shops). The HUD is drawn before a vendor's page, so the banner lies over its lower edge where the two meet (4:3 and Centre). In the ship shop, where the game shows no HUD, Native+ draws none either.
+- Tested: UBSan mock, words and layout tests, the HUD rendered with each vendor's frames at 16:9 and 4:3, Windows build. Never run in the game. glawks to check: what dev.8 and dev.9 list.
 
-## 2026-12-31 — 0.3.2-dev.8 The Hyper border, and a weapon name that stays in place
+## 2027-01-02 — 0.3.3-dev.9 The HUD in play in Native+'s style
 
-- glawks on dev.7 with Endgame 1.0.20: no orange border on Hyper. dev.6 asked for the weapons' names by the text lookup's address, but inside a level other code is there, so it got the game's names without Endgame's tier. It now asks `api->function("Text_ById")`, which runs every mod's hook. The log says "Native+ tier borders: N" with the names.
-- The weapon name moved left and shrank each time the page was opened: Native+ hid the labels by clearing their text pointers, by which Endgame knows the page, so Endgame forgot that it had moved the name. The labels are now hidden by their own visibility float (`hide_label`).
-- A long name ran into "[Bksp] Exit". `weapon_name` keeps it centred while it fits, then moves it left, and shrinks it only when it is wider than the space.
-- Tested: UBSan mock (names only the outer hook knows, three visits, five name lengths), words and layout tests, Windows cross-build. Never run in the game. glawks to check: Hyper on Weapons and Quick Select, opening Weapons several times, a long name.
+- glawks asked for the HUD redrawn: the ammo, health and bolts panels are Native+'s (`hud_shell.h`, `sync_hud`, `draw_hud`), in play and over the vendors. The game's pictures, texts and icons are made invisible by their sizes; its fading, hiding and counting go on and are read each tick. Drawn under the game's other 2D in play, on top in the vendors. Two settings: HUD, and HUD at the screen's edges (off for OpenRAC's Centre). Default with Classic stays native.
+- An icon without a Native+ picture stays the game's. On PAL and v2.00 the small "+N bolts" panel stays the game's (its data is not located there), and so does the multiplier if its text is not found.
+- This branch holds PR 35 and PR 36, with the three shops of dev.8.
+- Tested: UBSan mock on all three discs (hide, restore, fades, sizes, low ammo, missing icon), layout and words tests, renders, Windows build. Never run in the game. glawks to check: a vendor, a scene, pausing, low ammo, spending bolts, a new health total, changing weapons, and 4:3.

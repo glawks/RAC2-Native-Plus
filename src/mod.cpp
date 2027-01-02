@@ -47,6 +47,9 @@
 #include "help_shell.h"
 #include "specials_shell.h"
 #include "save_shell.h"
+#include "vendor_shell.h"
+#include "hud_shell.h"
+#include "cosmetics_station.h"
 #include "native_menu.h"
 #include "port_menus.h"
 #include "openrac-weapons/service.h"
@@ -63,13 +66,13 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.2";
+constexpr char version[] = "0.3.3-dev.12";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
 constexpr int chunk = 8;
 constexpr uint32_t reset_tag = 1;
-enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves, help_controller, help_ship, help_monsterpedia, special_cheats, special_random, special_first_person, special_skill_points, special_movies, special_short_cuts, special_movie_list, shell_submenu, shell_save, title_menu, question };
+enum class View { list, detail, preferences, hub, appearance, diagnostics, help, options, camera, sound, controls, toggles, pause_root, weapons, gadgets, items, quick_select, native_page, help_items, help_log, help_moves, help_controller, help_ship, help_monsterpedia, special_cheats, special_random, special_first_person, special_skill_points, special_movies, special_short_cuts, special_movie_list, shell_submenu, shell_save, title_menu, question, armour_vendor, cosmetics, weapon_shop, mod_shop, ship_shop };
 // The Help sub-pages and the Specials sub-pages (dev.113) share one path.
 constexpr bool specials_list_view(View v){return v==View::special_skill_points||v==View::special_movies||v==View::special_short_cuts||v==View::special_movie_list;}
 constexpr bool specials_view(View v){return v==View::special_cheats||v==View::special_random||v==View::special_first_person||specials_list_view(v);}
@@ -105,7 +108,7 @@ std::atomic<uint32_t> hd_weapon_seen{0};
 // and frame (dev.90). Same generator, cache and PLKSR worker.
 // The last slots are quick xBRZ Detail icons for the Help and Specials rows,
 // used until PLKSR has made theirs (page_icon_slot finds the PLKSR one first).
-constexpr int weapon_icon_slots=24,standin_slot=72,standin_slots=13,icon_slots=standin_slot+standin_slots;
+constexpr int weapon_icon_slots=24,standin_slot=75,standin_slots=13,icon_slots=standin_slot+standin_slots;
 std::array<int,icon_slots> hd_weapon_images{};
 std::array<int,icon_slots> hd_weapon_items{};
 std::array<unsigned,icon_slots> hd_weapon_ids{};
@@ -205,6 +208,7 @@ float hd_grid_x=0.f,hd_grid_y=0.f;
 std::array<bool,128> hd_grid_reported{};
 void reset_hd_grid(){hd_weapon_seen.store(0);hd_grid_calibrated=false;hd_grid_reported.fill(false);}
 int classic_images[6]={-1,-1,-1,-1,-1,-1};
+int mod_row_images[2][4]={{-1,-1,-1,-1},{-1,-1,-1,-1}}; // the well closed and open; panel, trim, light, shadow
 int weapon_theme_index=2;
 // All Classic artwork colours are RGB (overlay packs RRGGBBAA; the game packs AABBGGRR).
 struct WeaponPalette { uint32_t fill,edge,classic_fill,classic_edge,light,shadow,slot,underlay,icon; };
@@ -292,6 +296,7 @@ uint32_t theme_guest_blue(uint32_t original,uint32_t rgb){
     const unsigned bb=((rgb&255u)*peak+target/2)/target;
     return (original&0xff000000u)|(bb<<16)|(gg<<8)|rr;
 }
+bool mod_rows_ready(){for(const auto& set:mod_row_images)for(int id:set)if(id<=0)return false;return true;}
 bool classic_ready(){return std::all_of(std::begin(classic_images),std::end(classic_images),[](int id){return id>0;});}
 uint32_t weapon_panel_rgb=0x092D3B, weapon_border_rgb=0x73D2CF;
 int weapon_panel_opacity=91;
@@ -463,8 +468,9 @@ constexpr float pal_scale=.9228f,pal_offset=1.3f;
 float pal_down(float y){return y*pal_scale+pal_offset;}
 // Proto's pause menu is Native+'s own and stands clear of the game's art; the
 // rest of Default and Proto, and every page over that art, is PAL's height.
+// The vendor's own code stretches it to PAL's height.
 bool pal_height(View v,bool default_page,bool proto){
-    return pal_disc&&((default_page&&!(proto&&v==View::pause_root))||v==View::weapons||v==View::gadgets||v==View::items||v==View::quick_select||help_page_view(v));
+    return pal_disc&&v!=View::armour_vendor&&v!=View::cosmetics&&v!=View::weapon_shop&&v!=View::mod_shop&&v!=View::ship_shop&&((default_page&&!(proto&&v==View::pause_root))||v==View::weapons||v==View::gadgets||v==View::items||v==View::quick_select||help_page_view(v));
 }
 // A pointer height (0..1 of the picture) in the NTSC layout.
 float pal_pointer(float y){return pal_disc?(y-pal_offset/448.f)/pal_scale:y;}
@@ -530,6 +536,7 @@ std::array<int,4> quick_select_images{};
 // Native-art washes: Gadgets, Items, Quick Select.
 // One Native+ slot border, drawn in place of the hidden native slot frame.
 int native_ring_image=-1;
+int station_image=-1; // the white marks of vendor_shell::station_marks
 int arrow_image=-1; // white triangle, point up, for the list scroll boxes
 int chamfer_image=-1; // white cut-corner box, tinted by Paint::chamfer
 uint32_t editor_source=0;
@@ -562,7 +569,16 @@ struct DescriptionDraw { bool on=false, centre_x=false, centre_y=false; float x=
 struct ListRowDraw { float y=0; int state=0; std::string text; };
 struct ListDraw { bool on=false; float x=0,top=0,bottom=0,size=19; std::vector<ListRowDraw> rows; };
 struct BarDraw { float x0=0,x1=0,y0=0,y1=0; bool over_rims=false; };
-struct Snapshot { bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+// The armour vendor's own texts. `scroll`: how far the game moved the line on top.
+struct VendorDraw { bool priced=false, poor=false, asking=false; float scroll=0; std::string name, cost, price, question, about; };
+// The weapon shop, the weapon mods and the ship parts. `cost_bolt` and `got_bolt`:
+// where the game puts the bolt after a line, in its own 512 across.
+struct ShopDraw { bool maxed=false, poor=false, asking=false, counting=false; float scroll=0, cost_bolt=0, got_bolt=0; std::string name, cost, price, got, question, count, total, about, rarity, rotate, ship; };
+// Slim's Cosmetics Station as its service told it this tick.
+struct StationDraw { float fade=0, age=0; bool tabs=false, grid=false, in_grid=false; int cells=0, cell=-1, worn=-1; std::array<int,cosmetics_station::max_cells> kind{}; std::array<std::array<uint32_t,2>,cosmetics_station::max_cells> colour{}; std::string title, prev, next, about, note, picked, name; std::vector<std::pair<int,std::string>> prompts; };
+// A bought mod of the weapon under the cursor; no name: that row stays empty.
+struct ModRow { std::string name; unsigned frame=0; bool icon=false; }; // icon: Native+ draws it
+struct Snapshot { std::array<ModRow,2> weapon_mods{}; ShopDraw shop; StationDraw station; VendorDraw vendor; bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
 // The words of the disc's language; null for English, where every text is
 // drawn as it is written here. Made on the game's thread (sync_words); a
 // Snapshot takes it along to the drawing.
@@ -1096,7 +1112,7 @@ void options_log(const std::string& msg) {
 // Weapons uses the native item-grid renderer and the separate preview widget.
 // Only the three text-label pointers are suppressed; never hide either widget.
 struct WeaponText {uint32_t field=0, original=0, position=0, gate=0, shown=0;}; // gate: see hide_label
-struct WeaponsState {uint32_t source=0, object=0, widget=0, update=0, draw=0, preview=0, preview_update=0, preview_draw=0, loads=0;int level=-1;std::array<WeaponText,3> labels{};std::array<WeaponText,4> shell{};std::array<WeaponText,2> slots{};uint32_t origin=0, underlay_color=0, underlay_original=0, underlay_written=0;bool shell_conflict=false,slots_conflict=false,shift_conflict=false, themed=false;};
+struct WeaponsState {uint32_t source=0, object=0, widget=0, update=0, draw=0, preview=0, preview_update=0, preview_draw=0, loads=0;int level=-1;std::array<WeaponText,3> labels{};std::array<WeaponText,4> shell{};std::array<WeaponText,2> slots{},mods{};uint32_t origin=0, underlay_color=0, underlay_original=0, underlay_written=0;bool shell_conflict=false,slots_conflict=false,shift_conflict=false,mods_conflict=false, themed=false,mods_themed=false;};
 WeaponsState weapons;
 using TextLookup=int32_t(*)(int32_t);
 TextLookup original_text_lookup=nullptr;
@@ -1163,6 +1179,20 @@ void restore_weapon_shell(const WeaponsState& w){
 constexpr uint32_t weapon_slot_offsets[]={0x98,0x3b4};
 void restore_weapon_slots(const WeaponsState& w){
     for(const auto& part:w.slots)if(part.field&&read_word(part.field-0x40)==part.position&&read_word(part.field)==0)write_word(part.field,part.original);
+}
+// The bought mods' rows: fill and rim, one pair of sprites that the game draws
+// once for each row. It also asks for a mod's name only when it draws the row,
+// so the name lookups of a draw tell which rows there are, on any disc and with
+// any mod's weapons. Item_Colors comes first in every draw and starts a new set.
+constexpr uint32_t weapon_mod_offsets[]={0x400,0x44c};
+constexpr unsigned mod_icon=0xea98; // frames: shock, acid, lock on
+struct ModText{int32_t text;unsigned row,frame;const char* name;};
+constexpr ModText mod_texts[]={{0x31CF,0,0,"Shock Mod"},{0x31CE,0,1,"Acid Mod"},{0x31D0,1,2,"Lock On Mod"}};
+std::array<ModRow,2> mod_rows_drawing{},mod_rows_shown{};
+bool mod_rows_drawn=false; // the game drew the page since the last frame
+std::string mod_rows_sample;
+void restore_weapon_mods(const WeaponsState& w){
+    for(const auto& part:w.mods)if(part.field&&read_word(part.field-0x40)==part.position&&read_word(part.field)==0)write_word(part.field,part.original);
 }
 void restore_weapon_shift(const WeaponsState& w){
     if(w.origin&&read_word(w.object+0x498)==w.origin&&guest_range(w.origin,8)&&guest_float(w.origin)==250.f+weapon_shift_guest&&guest_float(w.origin+4)==207.f)write_word(w.origin,float_bits(250.f));
@@ -1235,9 +1265,9 @@ void restore_weapons(){
     reset_hd_grid();hd_weapon_icons=false;
     if(!weapons.source)return;
     openrac_play_status st{};
-    if(status_now(st)&&weapon_identity(weapons,st)){restore_weapon_shift(weapons);restore_weapon_slots(weapons);restore_weapon_shell(weapons);for(const auto& l:weapons.labels)show_label(l);}
+    if(status_now(st)&&weapon_identity(weapons,st)){restore_weapon_shift(weapons);restore_weapon_slots(weapons);restore_weapon_mods(weapons);restore_weapon_shell(weapons);for(const auto& l:weapons.labels)show_label(l);}
     weapon_shell_status.clear();
-    weapons={};custom_glow={};weapons_sample.clear();weapon_exit_replaced=false;reset_pointer_input();
+    weapons={};mod_rows_drawing={};mod_rows_shown={};mod_rows_drawn=false;mod_rows_sample.clear();custom_glow={};weapons_sample.clear();weapon_exit_replaced=false;reset_pointer_input();
     std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::weapons)snapshot={};
     log(OPENRAC_LOG_INFO,"Native+ Weapons: restored native labels");
 }
@@ -1375,6 +1405,18 @@ void find_weapon_framework(){
         if(pages)weapon_framework=table;
         return;
     }
+}
+// Slim's Model Swap Framework from 3.7.0 tells what its stations show.
+const cosmetics_station::Table* station_service=nullptr;
+void find_station_service(){
+    station_service=nullptr;
+    if(!api->service_find)return;
+    openrac_service found{};found.size=sizeof found;
+    if(api->service_find(self,cosmetics_station::service,cosmetics_station::version,&found)!=OPENRAC_OK||!found.table)return;
+    const auto* table=static_cast<const cosmetics_station::Table*>(found.table);
+    const bool whole=table->size>=offsetof(cosmetics_station::Table,item)&&table->station&&table->claim&&table->state;
+    log(OPENRAC_LOG_INFO,std::string("Native+ Slim's Model Swap Framework: ")+(whole?"found; its Cosmetics Stations are drawn in the theme":"its station service is not one Native+ knows"));
+    if(whole)station_service=table;
 }
 bool endgame_loaded=false,asking_names=false;
 void find_endgame(){
@@ -1825,6 +1867,7 @@ void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t 
         const NoWeaponsIcon quiet;original_item_colors(item,first,second,tint);
     }else original_item_colors(item,first,second,tint);
     if(asking_item_colours)return;
+    if(weapons.mods_themed&&equipment_page_current(weapons.source)){mod_rows_drawing={};mod_rows_drawn=true;}
     if(item==33&&weapons.source&&equipment_page_current(weapons.source)){++custom_glow.calls;watch_custom_glow();}
     // With item_colours_entry this is only the first guess, until the next
     // refresh; writing it each tick would flicker against a later mod's colour.
@@ -1906,12 +1949,33 @@ bool gadget_text_id(uint32_t item,int32_t text_id){
 }
 bool editor_text_hook(int32_t text_id,int32_t result);
 bool help_text_blanked(int32_t text_id);
+bool armour_vendor_text(int32_t text_id);
+bool shop_text(int32_t text_id);
+void give_back_price();
+int page_icon_slot(unsigned icon,unsigned frame);
+// A bought mod's name on the Weapons page. The game draws its icon right after,
+// still in the colour of the last weapon in the grid: see-through when Native+
+// has drawn that weapon's icon itself.
+bool weapon_mod_text(int32_t text_id,uint32_t result){
+    if(!weapons.mods_themed)return false;
+    const auto* mod=std::find_if(std::begin(mod_texts),std::end(mod_texts),[&](const ModText& m){return disc_text(m.text)==text_id;});
+    if(mod==std::end(mod_texts)||!equipment_page_current(weapons.source))return false;
+    openrac_play_status st{};
+    if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!weapon_identity(weapons,st))return false;
+    ModRow row;row.frame=mod->frame;
+    if(!page_text(text_id,result,row.name))row.name=say(mod->name);
+    if(hd_weapon_icons){std::lock_guard<std::mutex> lock(runtime_icons_mutex);row.icon=page_icon_slot(mod_icon,mod->frame)>=0;}
+    write_word(read_word(weapons.object+0x378+0xc),row.icon?0x00F0F0F0u:0x80F0F0F0u);
+    mod_rows_drawing[mod->row]=std::move(row);mod_rows_drawn=true;
+    return true;
+}
 int32_t equipment_text_lookup(int32_t text_id){
+    give_back_price();
     if(!original_text_lookup)return 0;
     const auto result=original_text_lookup(text_id);
     if(asking_names||!blank_text||!result||uint32_t(result)==blank_text)return result;
     if(editor_text_hook(text_id,result))return int32_t(blank_text);
-    if(help_text_blanked(text_id))return int32_t(blank_text);
+    if(help_text_blanked(text_id)||armour_vendor_text(text_id)||shop_text(text_id)||weapon_mod_text(text_id,uint32_t(result)))return int32_t(blank_text);
     openrac_play_status st{};
     if(overhaul_weapons&&text_id==disc_text(0x2d4f)&&equipment_page_current(weapons.source)&&status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&weapon_identity(weapons,st)){
         const bool matched=prompt_ok(uint32_t(result),"Exit");
@@ -2460,8 +2524,10 @@ bool grid_geometry(const NativeGridSpec& g,GridGeometry& out){
     return true;
 }
 void collect_tab_icons(std::vector<PageIcon>& out);
+bool hud_wanted(){return !api->setting_bool||api->setting_bool(self,"overhaul_hud");}
 void collect_page_icons(std::vector<PageIcon>& out){
     out.clear();
+    for(const auto& mod:mod_texts)out.push_back({mod_icon,mod.frame,0});
     for(View v:{View::gadgets,View::items,View::quick_select}){
         if((v==View::gadgets&&!overhaul_gadgets)||(v==View::items&&!overhaul_items)||(v==View::quick_select&&!overhaul_quick_select))continue;
         const auto* layout=native_layout(v);if(!layout)continue;
@@ -2477,6 +2543,8 @@ void collect_page_icons(std::vector<PageIcon>& out){
         }
     }
     collect_tab_icons(out);
+    // The bolts of the HUD in play, and the platinum ones it counts in their place.
+    if(themed_pages()&&hud_wanted())for(unsigned icon:{0x7567u,0xEAA2u})if(const PageIcon k{icon,0u,0};std::find(out.begin(),out.end(),k)==out.end())out.push_back(k);
     // Weapons/Gadgets Help lists (dev.99): menu_list_build_ids keeps the owned
     // entries of g_menu_item_table_first/second (00259F58/00259CE0; 10-byte
     // entries, item at +6, ended by a negative item) and draws each record's
@@ -3690,6 +3758,16 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
         shell_log(std::string(next.weapons_classic?"active: Classic shell; slots=":"active: custom shell; slots=")+(next.weapons_slots?"custom":"native")+" underlay="+(next.weapons_underlay?"native":"off")+" shift="+(next.weapons_shift?"on":"off"));
     }else if(custom_weapons_shell)shell_log("fallback: shell resources invalid or changed");
     if(!next.weapons_slots&&existing)restore_weapon_slots(weapons);
+    candidate.mods_themed=next.weapons_shell&&blank_text&&original_text_lookup&&(!next.weapons_classic||mod_rows_ready())&&
+        capture_weapon_parts(obj,weapon_mod_offsets,candidate.mods,weapons.mods,existing,candidate.mods_conflict,weapons.mods_conflict);
+    if(candidate.mods_themed){
+        for(const auto& part:candidate.mods)write_word(part.field,0);
+        if(mod_rows_drawn||!original_item_colors)mod_rows_shown=mod_rows_drawing;
+        mod_rows_drawing={};mod_rows_drawn=false;
+        next.weapon_mods=mod_rows_shown;
+        std::string rows;for(const auto& row:mod_rows_shown)if(!row.name.empty())rows+=" \""+row.name+"\" icon="+(row.icon?"Native+":"native");
+        if(rows!=mod_rows_sample){mod_rows_sample=rows;log(OPENRAC_LOG_INFO,"Native+ Weapons mods:"+(rows.empty()?" none":rows));}
+    }else if(existing)restore_weapon_mods(weapons);
     if(!next.weapons_shift&&existing)restore_weapon_shift(weapons);
     const bool requested_hd=next.weapons_shell&&api->setting_bool&&api->setting_bool(self,"weapons_hd_icons")!=0;
     bool use_hd=false;
@@ -3906,9 +3984,9 @@ std::vector<HiddenSprite> help_hidden_sprites;
 // first byte is 0 (an empty string); put back on leaving, like the sprites.
 struct FormatPatch{uint32_t at=0,original=0;std::string text;};
 std::vector<FormatPatch> help_format_patches;
-void restore_hidden_sprites(){
-    for(const auto& h:help_hidden_sprites)if(guest_range(h.scale,4)&&read_word(h.scale)==float_bits(0.f))write_word(h.scale,h.original);
-    help_hidden_sprites.clear();
+void restore_hidden_sprites(std::vector<HiddenSprite>& hidden=help_hidden_sprites){
+    for(const auto& h:hidden)if(guest_range(h.scale,4)&&read_word(h.scale)==float_bits(0.f))write_word(h.scale,h.original);
+    hidden.clear();
 }
 uint32_t help_frame_logged=0;
 void restore_help_formats(){
@@ -3949,7 +4027,7 @@ bool help_sprintf(const std::string& format,int number,const std::string& text,s
     }
     return true;
 }
-bool hide_help_sprites(uint32_t gui,std::initializer_list<uint32_t> ids,std::string& sample){
+bool hide_help_sprites(uint32_t gui,std::initializer_list<uint32_t> ids,std::string& sample,std::vector<HiddenSprite>& hidden=help_hidden_sprites){
     const auto table=gui+0x8710u;
     const auto count=guest_range(table,0x1C)?read_word(table+0x18):0u;
     if(!count||count>1024||!guest_range(table+0x1C,8u*count)){sample="sprite table count="+std::to_string(count);return false;}
@@ -3959,14 +4037,14 @@ bool hide_help_sprites(uint32_t gui,std::initializer_list<uint32_t> ids,std::str
         for(uint32_t i=0;i<count;++i)if(read_word(table+0x1C+8*i)==id){record=read_word(table+0x1C+8*i+4);break;}
         if(!guest_range(record,0x10)){sample="sprite "+std::to_string(id)+" missing";return false;}
         const auto at=record+12;
-        const auto mine=std::find_if(help_hidden_sprites.begin(),help_hidden_sprites.end(),[&](const HiddenSprite& h){return h.scale==at;});
-        if(mine!=help_hidden_sprites.end()){found.push_back(*mine);continue;}
+        const auto mine=std::find_if(hidden.begin(),hidden.end(),[&](const HiddenSprite& h){return h.scale==at;});
+        if(mine!=hidden.end()){found.push_back(*mine);continue;}
         float scale;const auto bits=read_word(at);std::memcpy(&scale,&bits,4);
         if(!std::isfinite(scale)||scale<=0.f||scale>100.f){sample="sprite "+std::to_string(id)+" scale "+std::to_string(bits);return false;}
         found.push_back({at,bits});
     }
     for(const auto& h:found)write_word(h.scale,float_bits(0.f));
-    help_hidden_sprites=std::move(found);
+    hidden=std::move(found);
     return true;
 }
 bool help_text_blanked(int32_t text_id){
@@ -4565,6 +4643,14 @@ constexpr LevelFunction level_functions[]={
     {"func_002CC6B0",0x002CC6B0u,{0x00345B10,0x0033BEE8,0x0034CA88,0x003471E8,0x00369560,0x00358068,0x00386F90,0x0033BBF0,0x00354048,0x00342E78,0x00359E78,0x0035A428,0x0034B560,0x0034F5B8,0x00350238,0x0035E7D8,0x0033D9F0,0x00349120,0x00361E18,0x00343B40,0x0035BB90,0,0x003494A0,0x0034DBB8,0x0033D178,0x003520A8,0x00345500,0,0,0,0x00346518}},
     // snd_play_from_global_bank, for the mouse.
     {"func_002E5E58",0x002E5E58u,{0x0035F508,0x003558E0,0x00366C90,0x00360BE0,0x00382F58,0x00371A60,0x003A0AA8,0x003555E8,0x0036DA40,0x0035C990,0x00373870,0x00373E20,0x00364F58,0x00368FB0,0x00369C30,0x003781D0,0x003573E8,0x00362B18,0x0037B810,0x0035D538,0x003755E0,0,0x00362E98,0x003675B0,0x00356B70,0x0036BAA0,0x0035EEF8,0,0,0,0x0035FF10}},
+    // DrawFramebufferRect: a plain box among the game's own 2D, for the vendor.
+    {"func_00285548",0x00285548u,{0x002F0B40,0x002E5EA8,0x002F4A48,0x002F1A48,0x00311888,0x00309068,0x00330018,0x002E6D60,0x002FC828,0x002ECEC0,0x0030B580,0x00302FF0,0x002F4398,0x002FB190,0x002F86C8,0x00309668,0x002E9F38,0x002F19B0,0x0030B348,0x002EE378,0x00304CB8,0,0x002F64D0,0x002FABF0,0x002EF280,0x00303638,0x002F0DA0,0,0,0,0x002F78A0}},
+    // The vendors: an icon of a set, an icon drawn with four corner colours, the
+    // drawing's limits, and the platinum bolts left to spend.
+    {"func_0028E588",0x0028E588u,{0x002F9E78,0x002EF408,0x002FDFA8,0x002FAFA8,0x0031ABC0,0x003123B8,0x00339350,0x002F0098,0x00305E10,0x002F61F8,0x003148D0,0x0030C550,0x002FD6D0,0x003044C8,0x00301A00,0x003129B8,0x002F3270,0x002FACE8,0x00314680,0x002F7738,0x0030DFF0,0,0x002FF808,0x00303F28,0x002F85B8,0x0030C988,0x002FA0D8,0,0,0,0x00300BD8}},
+    {"func_0028EA58",0x0028EA58u,{0x002FA348,0x002EF8D8,0x002FE478,0x002FB478,0x0031B090,0x00312888,0x00339820,0x002F0568,0x003062E0,0x002F66C8,0x00314DA0,0x0030CA20,0x002FDBA0,0x00304998,0x00301ED0,0x00312E88,0x002F3740,0x002FB1B8,0x00314B50,0x002F7C08,0x0030E4C0,0,0x002FFCD8,0x003043F8,0x002F8A88,0x0030CE58,0x002FA5A8,0,0,0,0x003010A8}},
+    {"func_002FC620",0x002FC620u,{0x0037B5C8,0x00371888,0x00382D78,0x0037CB38,0x0039F060,0x003907B8,0x003BCA20,0x003716A0,0x00389C78,0x00378AF0,0x00392498,0x0038FE30,0x00380E40,0x00384F28,0x00385D78,0x00397120,0x00373290,0x0037EBF0,0x00397770,0x00379720,0x00391470,0,0x0037ED48,0x00383460,0x00372850,0x0038A660,0x0037AD70,0,0,0,0x0037BCF8}},
+    {"func_002B0D70",0x002B0D70u,{0x003269A8,0x0031C698,0x0032BA88,0x003275D0,0x00348F70,0x0033D238,0x00366D10,0x0031D0A0,0x00335680,0x003231D8,0x0033EF98,0x00338DA8,0x0032A308,0x0032F818,0x0032E7E0,0x0033E938,0x0031EF70,0x00328C58,0x003411F0,0x00323E40,0x0033BDC8,0,0x0032B358,0x0032FA70,0x003224B0,0x003373E0,0x00325DE0,0,0,0,0x0032B2F0}},
 };
 const LevelFunction* level_function_entry(const char* name){
     const auto first=first_disc()?std::begin(level_functions):disc->level_functions;
@@ -5592,6 +5678,519 @@ void sync_pages() {
     if(expanded&&(selected>mods_index||virtual_selected))++next.cursor;
     std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
 }
+// ---- The armour vendor (0.3.3-dev.3) ----
+// Game mode 5 with vendor mode 3 (rac2-decomp, VendorState). Native+ hides the
+// four shell sprites and draws frames and texts; the icons, the highlight, the
+// model, the bolt and every button stay the game's. Other mods can change what it
+// sells and says, so every text is asked for as they leave it. The level shows through where the sprites were:
+// plain boxes in the theme's fill go in under the game's icons and model, from
+// the first text the game looks up for the page.
+struct ArmourVendor{
+    bool active=false,shown=false,filled=false;uint32_t loads=0;int level=-1,missed=0;
+    std::vector<HiddenSprite> rims,fills;std::vector<int32_t> blanked;
+};
+ArmourVendor armour_vendor;
+// Set when the boxes never came: a mod loaded later answered the page's texts
+// itself. The game's two dark fills then stay, behind Native+'s frames.
+bool armour_boxes_missing=false;
+// Tetrafiber to Carbonox. Their descriptions are others, from 0x2FD2. An armour a
+// mod adds has the row of the armour worn, which can be none.
+constexpr int32_t armour_names=0xAAD,no_armour_name=0xAB2;
+constexpr uint32_t vendor_state_at=0x0021F240u,vendor_mode=5,vendor_armour=3;
+std::string armour_vendor_status;
+void armour_vendor_log(const std::string& msg){if(msg!=armour_vendor_status){armour_vendor_status=msg;log(OPENRAC_LOG_INFO,"Native+ armour vendor: "+msg);}}
+// Opening or open (not closing), by the game's own state.
+bool armour_vendor_open(){
+    if(!api->relocate_data||!api->memory)return false;
+    const auto game=relocate(0x001A8BB0u),state=relocate(vendor_state_at);
+    return guest_range(game,4)&&read_word(game)==vendor_mode&&guest_range(state,0x760)&&read_word(state+0x50)==vendor_armour&&read_word(state)<2u;
+}
+// The game draws texts, icons and model once its frame has faded in.
+bool armour_vendor_shown(){
+    const auto fade=relocate(0x001AD230u);
+    return armour_vendor_open()&&guest_range(fade,4)&&guest_float(fade)>=1.f&&read_word(relocate(vendor_state_at)+8)!=0;
+}
+void leave_armour_vendor(){
+    if(!armour_vendor.active)return;
+    openrac_play_status st{};
+    if(status_now(st)&&st.loads==armour_vendor.loads){restore_hidden_sprites(armour_vendor.rims);restore_hidden_sprites(armour_vendor.fills);}
+    armour_vendor={};
+    std::lock_guard<std::mutex> lock(snapshot_mutex);
+    if(snapshot.view==View::armour_vendor)snapshot={};
+}
+void fill_armour_vendor(){
+    const auto at=level_function_address(armour_vendor.level,"func_00285548");
+    void* const f=at&&api->function_at?api->function_at(at):nullptr;
+    if(!f)return;
+    const auto colour=rgb_to_guest(weapon_palettes[weapon_theme_index].classic_fill)|0x80000000u;
+    const float lines=hud_lines();
+    for(const auto& w:{vendor_shell::icons,vendor_shell::model,vendor_shell::bolt})
+        reinterpret_cast<void(*)(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,uint32_t)>(f)(
+            int32_t(std::floor(w.l/1.5f))-1,int32_t(std::floor(w.t/672.f*lines))-1,int32_t(std::ceil(w.r/1.5f))+1,int32_t(std::ceil(w.b/672.f*lines))+1,512,int32_t(lines),colour);
+    armour_vendor.filled=true;
+}
+// The box behind the selected armour (0.3.3-dev.5): glawks wants it lighter, in
+// the theme's colour. Its dark blue is fixed in the game's code, which draws the
+// box only for a row with a price. So after the last text that needs the price,
+// Native+ draws the box itself and takes the price out of the row: the game then
+// draws just the icons, on top. The price is back before the game's next update
+// (after this tick, or at its next text), so nothing is ever sold without it.
+uint32_t lent_price_at=0,lent_price=0;
+void give_back_price(){
+    if(!lent_price_at)return;
+    if(guest_range(lent_price_at,4)&&read_word(lent_price_at)==0)write_word(lent_price_at,lent_price);
+    lent_price_at=0;
+}
+uint32_t highlight_rgb(){const auto& p=weapon_palettes[weapon_theme_index];return mix_rgb(p.classic_fill,p.light,2,5);}
+void draw_armour_highlight(int32_t text_id){
+    const auto state=relocate(vendor_state_at);
+    const auto selected=read_word(state+0x80),step=read_word(state+0x84);
+    const auto price_at=state+0x144u+12u*selected;
+    if(selected>=128u||selected>=read_word(state+0x740)||int32_t(read_word(price_at))<=0)return;
+    if(step?text_id!=disc_text(0x1129)&&text_id!=disc_text(0x1128):text_id!=disc_text(0x2D4F))return;
+    const auto at=level_function_address(armour_vendor.level,"func_00285548");
+    void* const f=at&&api->function_at?api->function_at(at):nullptr;
+    if(!f)return;
+    // The game's own places and pulse (shop_draw_item_icon_strip).
+    const float lines=hud_lines();
+    const auto box=[&](int l,int t,int r,int b,uint32_t colour){
+        const auto y=[&](int v){return int32_t(float(v)*lines/416.f+.5f)+(pal_disc?4:0);};
+        reinterpret_cast<void(*)(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,uint32_t)>(f)(l,y(t),r,y(b),512,int32_t(lines),colour|0x80000000u);};
+    const int wave=int((read_word(state+4)*4u)&63u)-32;
+    box(101,123,157,179,uint32_t(std::abs(wave)+64)*0x10202u);
+    box(103,125,155,177,rgb_to_guest(highlight_rgb()));
+    lent_price=read_word(price_at);lent_price_at=price_at;write_word(price_at,0);
+}
+bool armour_vendor_text(int32_t text_id){
+    auto& v=armour_vendor;
+    if(!v.active||std::find(v.blanked.begin(),v.blanked.end(),text_id)==v.blanked.end()||!armour_vendor_shown())return false;
+    // The first text of the page: the cost, or the name of a row without one.
+    if(text_id==v.blanked[0]||text_id==v.blanked[1])fill_armour_vendor();
+    draw_armour_highlight(text_id);
+    return true;
+}
+std::string separated_number(int value){
+    auto number=std::to_string(value);
+    const int language=disc_words?int(api->memory[pal_language]):0;
+    if(language!=words::french)for(int i=int(number.size())-3;i>0;i-=3)number.insert(size_t(i),language?".":",");
+    return number;
+}
+// ---- Slim's Cosmetics Station (0.3.3-dev.4) ----
+// His mod opens the armour vendor and draws a page of its own over it. Asked each
+// tick (claim), it leaves out its frames, texts and colour grid, and fills the
+// strip and the model's window with the theme's colour under its icons and the
+// game's model. A tick without the call brings his own page back, so Native+ asks
+// only once everything it needs is there.
+struct Station{bool active=false;std::string key;float age=0;} station;
+std::string station_status;
+void station_log(const std::string& msg){if(msg!=station_status){station_status=msg;log(OPENRAC_LOG_INFO,"Native+ cosmetics station: "+msg);}}
+void leave_station(){
+    if(!station.active)return;
+    station={};
+    std::lock_guard<std::mutex> lock(snapshot_mutex);
+    if(snapshot.view==View::cosmetics)snapshot={};
+}
+// The vendor is still on screen, by the game's own state (also while it closes).
+bool station_on_screen(){
+    if(!api->relocate_data||!api->memory)return false;
+    const auto game=relocate(0x001A8BB0u),state=relocate(vendor_state_at);
+    return guest_range(game,4)&&read_word(game)==vendor_mode&&guest_range(state,0x760)&&read_word(state+0x50)==vendor_armour;
+}
+// True while a station has the vendor: its rows are not the game's then.
+bool sync_station(){
+    namespace cs=cosmetics_station;
+    if(!station_service||station_service->station()==cs::none){leave_station();return false;}
+    leave_armour_vendor();
+    openrac_play_status st{};
+    cs::State s{};s.size=sizeof s;
+    if(!custom_renderer||!transparency_test||!overlay_registered||native_font_test||!themed_pages()||page_visible||
+       !status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level<0||!station_on_screen()){leave_station();return true;}
+    const auto step=station_service->state(&s);
+    if(!cs::drawn(step)||!s.shown){leave_station();return true;}
+    const auto refuse=[](const std::string& why){leave_station();station_log("native: "+why);return true;};
+    Snapshot next=menu_snapshot();next.view=View::cosmetics;next.visible=next.transparent=true;next.typeface=overlay_typeface;
+    auto& d=next.station;
+    const auto plain=[](const char* t){return t?plain_text(t):std::string();};
+    d.fade=std::isfinite(s.fade)?std::clamp(s.fade,0.f,1.f):0.f;
+    d.tabs=cs::tabbed(step);
+    d.title=plain(d.tabs?s.tab_current:s.title);
+    if(d.tabs){d.prev=plain(s.tab_prev);d.next=plain(s.tab_next);}
+    d.name=plain(s.name);d.note=plain(s.note);
+    if(s.about)d.about=s.about;
+    for(const char* text:s.prompt){
+        if(!text||!*text)continue;
+        std::string body;std::vector<PromptChoice> some;
+        if(!split_prompt("a"+std::string(text),body,some)||some.empty()||body!="a")return refuse("prompt \""+plain(text)+"\"");
+        for(const auto& c:some)d.prompts.push_back({c.kind,c.word});
+    }
+    d.grid=d.tabs||s.cells>0;
+    if(d.grid){
+        d.in_grid=s.grid!=0;d.cells=std::clamp(s.cells,0,cs::max_cells);d.cell=s.cell;d.worn=s.cell_worn;
+        for(int i=0;i<d.cells;++i){d.kind[size_t(i)]=s.cell_kind[i];d.colour[size_t(i)]={s.cell_colour[i][0]&0xFFFFFFu,s.cell_colour[i][1]&0xFFFFFFu};}
+    }else{
+        constexpr const char* labels[]={"","Protection: ","Helmet: "};
+        for(int i=0;i<3;++i)if(const auto picked=plain(s.picked[i]);!picked.empty())d.picked+=(d.picked.empty()?"":"\x01\x01")+std::string(labels[i])+picked;
+    }
+    ensure_custom_art();read_weapon_style();
+    next.weapon_theme=weapon_theme_index;next.custom_rgb=custom_rgb;
+    if(station_image<=0||!ensure_help_images(View::cosmetics))return refuse("window images");
+    next.help_images=help_page_images;
+    if(!station_service->claim(self,(weapon_palettes[weapon_theme_index].classic_fill<<8)|255u))return refuse("not handed over");
+    const bool lighter=station_service->size>=offsetof(cs::Table,highlight)+sizeof station_service->highlight&&station_service->highlight&&
+        station_service->highlight(self,(highlight_rgb()<<8)|255u);
+    // A new text starts at the top, as his own does.
+    const auto key=std::to_string(step)+"/"+std::to_string(s.tab)+"/"+d.about;
+    if(key!=station.key){station.key=key;station.age=0;}else station.age+=1;
+    d.age=station.age;station.active=true;
+    if(d.fade>=1.f)station_log("Native+ step="+std::to_string(step)+" tab="+std::to_string(s.tab)+" cells="+std::to_string(d.cells)+" items="+std::to_string(s.items)+(lighter?"":" his highlight"));
+    std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
+    return true;
+}
+void sync_armour_vendor(){
+    if(sync_station())return;
+    openrac_play_status st{};
+    auto& v=armour_vendor;
+    if(!custom_renderer||!transparency_test||!overlay_registered||native_font_test||!themed_pages()||page_visible||!original_text_lookup||!blank_text||
+       !status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level<0||(pal_disc&&api->memory[pal_language]>words::italian)||!armour_vendor_open()||
+       (v.active&&(v.loads!=st.loads||v.level!=st.level))){leave_armour_vendor();return;}
+    const auto refuse=[](const std::string& why){leave_armour_vendor();armour_vendor_log("native: "+why);};
+    const auto state=relocate(vendor_state_at),bolts_at=relocate(0x001A79F8u),gui_at=relocate(0x001A8CFCu);
+    const auto selected=read_word(state+0x80),count=read_word(state+0x740),step=read_word(state+0x84);
+    if(!guest_range(bolts_at,4)||!guest_range(gui_at,4)||selected>=128u||count>128u){refuse("state selected="+std::to_string(selected)+" rows="+std::to_string(count));return;}
+    const auto row=state+0x140u+12u*selected;
+    const auto price=int32_t(read_word(row+4)),armour=int32_t(read_word(row+8)),bolts=int32_t(read_word(bolts_at));
+    // Everything the game sells has a price. Rows without one are another mod's,
+    // with a page of its own: Slim's stations before their service (3.7.0).
+    if(selected<count&&price<=0){leave_armour_vendor();armour_vendor_log("native: another mod's rows, without a price");return;}
+    const int32_t cost_id=disc_text(0x114E),none_id=disc_text(0x3188),name_id=price<=0?none_id:armour?disc_text(armour_names)+armour-1:disc_text(no_armour_name);
+    if(price>0&&(armour<0||armour>4)){refuse("armour "+std::to_string(armour));return;}
+    const auto ask=text_entry();
+    const auto raw=[&](int32_t id){asking_names=true;const auto at=uint32_t(ask(id));asking_names=false;return raw_game_text(at,512);};
+    Snapshot next=menu_snapshot();next.view=View::armour_vendor;next.visible=next.transparent=true;next.typeface=overlay_typeface;
+    auto& d=next.vendor;
+    d.priced=price>0;d.poor=price>bolts;d.asking=step!=0;
+    d.name=plain_text(raw(name_id));
+    if(d.name.empty()){refuse("no name for text "+std::to_string(name_id));return;}
+    if(d.priced){d.cost=plain_text(raw(cost_id));d.price=separated_number(price);}
+    // The prompts, each with the button's picture before its word.
+    std::vector<int32_t> prompts;
+    if(d.asking){if(d.poor)prompts={0x1124};else prompts={0x113B,0x1138};}
+    else if(d.priced)prompts={0x1125,0x2D4F};
+    else prompts={0x2D4F};
+    std::vector<PromptChoice> choices;
+    for(const auto id:prompts){
+        std::string body;std::vector<PromptChoice> some;
+        const auto text=raw(disc_text(id));
+        if(!split_prompt("a"+text,body,some)||some.empty()||body!="a"){refuse("prompt "+std::to_string(id)+" \""+plain_text(text)+"\"");return;}
+        choices.insert(choices.end(),some.begin(),some.end());
+    }
+    const size_t places=std::max<size_t>(2,choices.size());
+    for(size_t i=0;i<choices.size();++i){
+        const float step_x=209.f/float(places),x=84.5f+step_x*(float(places-choices.size()+i)+.5f);
+        next.editor_texts.push_back({x,vendor_shell::prompt_y,18.f,step_x-8.f,choices[i].kind,choices[i].word});
+    }
+    if(d.asking)d.question=plain_text(raw(disc_text(d.poor?0x1128:0x1129)));
+    if(const auto about=read_word(state+0x3C))d.about=raw_game_text(about,1024);
+    d.scroll=float(int32_t(read_word(state+0x64)));
+    ensure_custom_art();read_weapon_style();
+    next.weapon_theme=weapon_theme_index;next.custom_rgb=custom_rgb;
+    if(!ensure_help_images(View::armour_vendor)){refuse("window images");return;}
+    next.help_images=help_page_images;
+    // Whether the boxes came since the last tick.
+    const bool shown=armour_vendor_shown();
+    if(v.filled)armour_boxes_missing=false;
+    if(!shown||v.filled)v.missed=0;
+    else if(v.shown&&++v.missed==6)armour_boxes_missing=true;
+    v.filled=false;v.shown=shown;
+    std::string why;const auto gui=read_word(gui_at);
+    if(!hide_help_sprites(gui,{0x77u,0x78u},why,v.rims)||(!armour_boxes_missing&&!hide_help_sprites(gui,{0x75u,0x76u},why,v.fills))){
+        v.active=true;v.loads=st.loads;refuse(why);return;
+    }
+    if(armour_boxes_missing)restore_hidden_sprites(v.fills);
+    v.active=true;v.loads=st.loads;v.level=st.level;
+    // none_id is also such a row's description: blank only when it is the name.
+    v.blanked={cost_id,price>0?cost_id:none_id,disc_text(no_armour_name),disc_text(0x1125),disc_text(0x2D4F),disc_text(0x1124),disc_text(0x113B),disc_text(0x1138),disc_text(0x1128),disc_text(0x1129)};
+    for(int i=0;i<4;++i)v.blanked.push_back(disc_text(armour_names)+i);
+    if(shown)armour_vendor_log("Native+ rows="+std::to_string(count)+" price="+std::to_string(price)+" name=\""+d.name+"\" prompts="+std::to_string(choices.size())+(armour_boxes_missing?" game's fill":""));
+    std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
+}
+// ---- The weapon shop, the weapon mods and the ship parts (0.3.3-dev.8) ----
+// The same screen with vendor modes 0, 1 and 2 (rac2-decomp). As on the armour
+// vendor the shell sprites go, plain boxes come in under what the game still
+// draws, and Native+'s frames and texts cover the game's texts. Only a question
+// over the open window is blanked. The names are those the game itself looked up.
+enum : uint32_t {shop_weapons=0,shop_mods=1,shop_ship=2};
+struct Shop{
+    bool active=false,shown=false,filled=false,marked=false;uint32_t mode=0,loads=0;int level=-1,missed=0;
+    std::vector<HiddenSprite> rims,fills;std::vector<int32_t> first,blanked,seen;int32_t name=0,second=0;int row=-1;
+};
+Shop shop;
+bool shop_boxes_missing=false;
+std::string shop_status;
+void shop_log(const std::string& msg){if(msg!=shop_status){shop_status=msg;log(OPENRAC_LOG_INFO,"Native+ shop: "+msg);}}
+bool shop_open(uint32_t& mode){
+    if(!api->relocate_data||!api->memory)return false;
+    const auto game=relocate(0x001A8BB0u),state=relocate(vendor_state_at);
+    if(!guest_range(game,4)||read_word(game)!=vendor_mode||!guest_range(state,0x760)||read_word(state)>=2u)return false;
+    mode=read_word(state+0x50);return mode<vendor_armour;
+}
+bool shop_shown(){
+    uint32_t mode=0;const auto fade=relocate(0x001AD230u);
+    return shop_open(mode)&&mode==shop.mode&&guest_range(fade,4)&&guest_float(fade)>=1.f&&read_word(relocate(vendor_state_at)+8)!=0;
+}
+bool shop_view(View v){return v==View::weapon_shop||v==View::mod_shop||v==View::ship_shop;}
+void leave_shop(){
+    if(!shop.active)return;
+    openrac_play_status st{};
+    if(status_now(st)&&st.loads==shop.loads){restore_hidden_sprites(shop.rims);restore_hidden_sprites(shop.fills);}
+    shop={};
+    std::lock_guard<std::mutex> lock(snapshot_mutex);
+    if(shop_view(snapshot.view))snapshot={};
+}
+using GuestRect=void(*)(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,uint32_t);
+template<class F> F shop_function(const char* name){
+    const auto at=level_function_address(shop.level,name);
+    return at&&api->function_at?reinterpret_cast<F>(api->function_at(at)):nullptr;
+}
+void fill_shop(){
+    const auto f=shop_function<GuestRect>("func_00285548");
+    if(!f)return;
+    const auto colour=rgb_to_guest(weapon_palettes[weapon_theme_index].classic_fill)|0x80000000u;
+    const float lines=hud_lines();
+    const auto box=[&](const vendor_shell::Window& w){
+        f(int32_t(std::floor(w.l/1.5f))-1,int32_t(std::floor(w.t/672.f*lines))-1,int32_t(std::ceil(w.r/1.5f))+1,int32_t(std::ceil(w.b/672.f*lines))+1,512,int32_t(lines),colour);};
+    if(shop.mode==shop_weapons)for(const auto& w:{vendor_shell::shop_icons,vendor_shell::shop_model,vendor_shell::shop_bolt})box(w);
+    else if(shop.mode==shop_mods)for(const auto& w:{vendor_shell::mod_icons,vendor_shell::mod_model,vendor_shell::mod_cost,vendor_shell::mod_got})box(w);
+    else for(const auto& w:{vendor_shell::ship_icons,vendor_shell::ship_model,vendor_shell::ship_pad,vendor_shell::ship_rarity})box(w);
+    shop.filled=true;
+}
+// The game's own rounding of a line, for the strip (MY in its code).
+int32_t strip_line(int v){return int32_t(float(v)*hud_lines()/416.f+.5f)+(pal_disc?4:0);}
+// The lighter box behind the selected item. The game's pulsing edge stays; its
+// dark blue middle is covered before the icons go on.
+using VersionColour=uint32_t(*)(int32_t);
+VersionColour original_version_colour=nullptr;
+void mark_shop_item(){
+    if(!shop.active||!shop.filled||shop.marked||shop.mode>shop_mods||!shop_shown())return;
+    const auto f=shop_function<GuestRect>("func_00285548");
+    if(!f)return;
+    shop.marked=true;
+    const auto colour=rgb_to_guest(highlight_rgb())|0x80000000u;
+    if(shop.mode==shop_weapons)f(231,strip_line(327),283,strip_line(379),512,int32_t(hud_lines()),colour);
+    else f(229,strip_line(314),285,strip_line(377),512,int32_t(hud_lines()),colour);
+}
+uint32_t vendor_version_colour(int32_t kind){
+    mark_shop_item();
+    return original_version_colour?original_version_colour(kind):0;
+}
+// The ship's list asks no mod for anything. Its box is covered after the list,
+// at the next text the game looks up, and the icons over it are drawn again as
+// the game drew them (shop_draw_vendor_item_list), kept inside the box.
+void mark_ship_item(){
+    if(shop.marked||!api->stack_push||!api->stack_pop)return;
+    const auto f=shop_function<GuestRect>("func_00285548");
+    const auto icon=shop_function<int32_t(*)(int32_t,int32_t)>("func_0028E588");
+    const auto draw=shop_function<void(*)(int32_t,int32_t,int32_t,int32_t,int32_t,uint32_t)>("func_0028EA58");
+    const auto limits=shop_function<void(*)(int32_t,int32_t,int32_t,int32_t)>("func_002FC620");
+    const auto state=relocate(vendor_state_at);
+    if(!f||!icon||!draw||!limits)return;
+    const int count=int(read_word(state+0x740)),selected=int(read_word(state+0x80)),scroll=int(read_word(state+0x6C));
+    if(count<0||count>54||selected<0||selected>54||std::abs(scroll)>112)return;
+    uint32_t saved=0;const auto colours=api->stack_push(16,&saved);
+    if(!item_color_output(colours)||!item_color_output(colours+12)){api->stack_pop(saved);return;}
+    shop.marked=true;
+    const int lines=int(hud_lines());
+    limits(231,282,strip_line(327),strip_line(379)-1);
+    f(231,strip_line(327),283,strip_line(379),512,lines,rgb_to_guest(highlight_rgb())|0x80000000u);
+    // The paints' colours, by the text each row has.
+    const auto paints=api->relocate_level_data?api->relocate_level_data(0,pal_disc?0x0028E770u:first_disc()?0x0028E9F0u:0x0028E9B0u):0;
+    const int size=int(40.f*hud_lines()/416.f+.5f);
+    for(int i=-5;i<7;++i){
+        const int at=i+selected,x=scroll-47+56*(i+5)+2;
+        if(at<0||at>=count||x+40<=231||x>=283)continue;
+        const auto row=state+0x140u+28u*uint32_t(at);
+        const auto frame=int32_t(read_word(row));
+        const auto put=[&](int32_t picture,uint32_t rgb){
+            const auto shade=[](int from){return uint32_t(std::max(0,128-int(std::abs(256.0-from)*.75)))<<24;};
+            const uint32_t left=shade(x)|rgb,right=shade(x+38)|rgb;
+            const uint32_t corners[]={left,right,left,right};std::memcpy(api->memory+colours,corners,16);
+            draw(icon(0xEA97,picture),x,strip_line(332),40,size,colours);
+        };
+        if(frame==0){
+            uint32_t rgb=0xF0F0B0u;
+            if(guest_range(paints,18*8))for(unsigned k=0;k<18&&read_word(paints+8*k);++k)if(read_word(paints+8*k)==read_word(row+0x18)){rgb=read_word(paints+8*k+4)&0xFFFFFFu;break;}
+            put(1,rgb);
+        }
+        put(frame,0xF0F0B0u);
+    }
+    limits(0,511,0,lines-1);
+    api->stack_pop(saved);
+}
+bool shop_text(int32_t text_id){
+    auto& v=shop;
+    if(!v.active||!shop_shown())return false;
+    if(v.seen.size()<24)v.seen.push_back(text_id);
+    if(!v.filled&&std::find(v.first.begin(),v.first.end(),text_id)!=v.first.end())fill_shop();
+    if(v.mode==shop_ship&&v.filled&&text_id==disc_text(0x318C))mark_ship_item();
+    return std::find(v.blanked.begin(),v.blanked.end(),text_id)!=v.blanked.end();
+}
+// As the game measures its middle font (measure_text_width).
+int game_text_width(const std::string& raw){
+    const auto glyphs=relocate(0x00263EF0u);
+    if(!guest_range(glyphs,1024))return -1;
+    int width=0;for(unsigned char c:raw)width+=int8_t(api->memory[glyphs+4u*c+3u]);
+    return width;
+}
+void sync_shop(){
+    openrac_play_status st{};
+    auto& v=shop;uint32_t mode=0;
+    if(!custom_renderer||!transparency_test||!overlay_registered||native_font_test||!themed_pages()||page_visible||!original_text_lookup||!blank_text||
+       !status_now(st)||st.phase!=OPENRAC_PLAY_MENU||st.level<0||(pal_disc&&api->memory[pal_language]>words::italian)||!shop_open(mode)||
+       (v.active&&(v.loads!=st.loads||v.level!=st.level||v.mode!=mode))){leave_shop();return;}
+    constexpr const char* titles[]={"weapons","weapon mods","ship parts"};
+    const auto refuse=[&](const std::string& why){leave_shop();shop_log(std::string(titles[mode])+" native: "+why);};
+    const auto state=relocate(vendor_state_at),bolts_at=relocate(0x001A79F8u),gui_at=relocate(0x001A8CFCu);
+    const auto selected=read_word(state+0x80),count=read_word(state+0x740),step=read_word(state+0x84);
+    constexpr uint32_t row_sizes[]={24,16,28},row_limits[]={64,96,54};
+    if(!guest_range(bolts_at,8)||!guest_range(gui_at,4)||selected>=row_limits[mode]||count>row_limits[mode]){refuse("state selected="+std::to_string(selected)+" rows="+std::to_string(count));return;}
+    const auto row=state+0x140u+row_sizes[mode]*selected;
+    const auto bolts=int32_t(read_word(bolts_at));
+    const auto ask=text_entry();
+    const auto raw=[&](int32_t id){asking_names=true;const auto at=uint32_t(ask(id));asking_names=false;return raw_game_text(at,512);};
+    const auto text=[&](int32_t ntsc){return plain_text(raw(disc_text(ntsc)));};
+    Snapshot next=menu_snapshot();next.view=mode==shop_weapons?View::weapon_shop:mode==shop_mods?View::mod_shop:View::ship_shop;
+    next.visible=next.transparent=true;next.typeface=overlay_typeface;
+    auto& d=next.shop;
+    d.asking=step!=0;
+    // What the game looked up for the name since the last tick.
+    const auto place=[&](int32_t ntsc){return std::find(v.seen.begin(),v.seen.end(),disc_text(ntsc));};
+    // The prompts: {text, left or right; above or below for the ship}.
+    std::vector<std::pair<int32_t,bool>> prompts;
+    std::string key;
+    if(mode==shop_weapons){
+        const auto item=read_word(row),ammo=read_word(row+4);
+        const auto map=relocate(0x00139568u),table=relocate(0x00239BA0u),held=relocate(0x00139688u);
+        if(item>=256u||!guest_range(map,256)||!guest_range(held,1024)){refuse("item "+std::to_string(item));return;}
+        const auto record=table+0xE0u*api->memory[map+item];
+        if(!guest_range(record,0xE0)){refuse("record of item "+std::to_string(item));return;}
+        const auto half=[&](uint32_t at){return int(api->memory[at])|int(api->memory[at+1])<<8;};
+        int price=0;
+        if(ammo==1){price=half(record+0x88);d.maxed=int32_t(read_word(held+4*item))>=half(record+0x8E);}
+        else{
+            static const openrac_api* asked=nullptr;static int32_t(*entry)()=nullptr;
+            if(asked!=api){asked=api;entry=api->function?reinterpret_cast<int32_t(*)()>(api->function("Vendor_Price")):nullptr;}
+            if(!entry){refuse("no price");return;}
+            price=entry();
+        }
+        d.poor=price>bolts;
+        // As the game names a row (DrawVendorPurchasePrompt): by the weapon's record,
+        // but for the next version of a weapon the player has, by the text it looks up
+        // before the price. A custom weapon's is never seen in the lookups: OpenRAC or
+        // its mod answers for it.
+        if(ammo==1||!read_word(row+20)){
+            d.name=plain_text(raw(int32_t(read_word(record+8))));
+            if(ammo==1)d.name+="-"+text(0x2DC9);
+        }else{
+            const auto end=std::min(place(0x114E),place(0x1126));
+            if(end!=v.seen.end()&&end!=v.seen.begin()){v.name=*(end-1);v.row=int(selected);}
+            if(v.row==int(selected)&&v.name)d.name=plain_text(raw(v.name));
+        }
+        d.cost=text(d.maxed?0x1126:0x114E);
+        if(!d.maxed)d.price=separated_number(price);
+        const bool can=!d.maxed&&!d.poor;
+        if(!d.asking){if(can)prompts.push_back({0x1125,false});prompts.push_back({0x2D4F,true});}
+        else if(!can)prompts.push_back({0x1124,true});
+        else if(ammo==1)prompts={{0x1125,false},{0x1124,true}};
+        else prompts={{0x113B,false},{0x1138,true}};
+        if(d.asking){
+            d.question=text(d.poor?0x1128:ammo==1?0x1127:0x1129);
+            if(const auto at=relocate(0x001B2248u);ammo==1&&!d.poor&&guest_range(at,4)){
+                const auto number=int32_t(read_word(at));
+                d.counting=true;d.count=std::to_string(number);d.total=separated_number(number*price);
+            }
+        }
+        key="price="+std::to_string(price)+(d.maxed?" full":"")+(d.name.empty()?" no name for text "+std::to_string(read_word(record+8)):"");
+    }else if(mode==shop_mods){
+        const auto item=read_word(row+4);const auto price=int32_t(read_word(row+8));
+        const auto map=relocate(0x00139568u),table=relocate(0x00239BA0u);
+        const auto left=shop_function<int32_t(*)()>("func_002B0D70");
+        v.level=v.active?v.level:st.level;
+        const auto counted=left?left:[&]{const auto at=level_function_address(st.level,"func_002B0D70");return at&&api->function_at?reinterpret_cast<int32_t(*)()>(api->function_at(at)):nullptr;}();
+        if(item>=256u||!guest_range(map,256)||!counted){refuse(counted?"item "+std::to_string(item):"no count of platinum bolts");return;}
+        const auto record=table+0xE0u*api->memory[map+item];
+        if(!guest_range(record,0xE0)){refuse("record of item "+std::to_string(item));return;}
+        const int have=counted();
+        d.poor=price>have;
+        const auto weapon=int32_t(read_word(record+8));
+        const auto end=place(0x114E);
+        if(item&&end-v.seen.begin()>=2&&end!=v.seen.end()){
+            // In either order, as the compiler left it.
+            const auto a=*(end-2),b=*(end-1);
+            v.name=a==weapon?b:a;v.second=weapon;v.row=int(selected);
+        }
+        if(item&&v.row==int(selected)&&v.name)d.name=plain_text(raw(v.name))+" for "+plain_text(raw(v.second));
+        // The game's own lines, for where its bolts end up.
+        const auto platinum=raw(disc_text(0x3262));
+        const auto cost=raw(disc_text(0x114E))+" "+separated_number(price)+" "+platinum,got=raw(disc_text(0x2F2D))+" "+std::to_string(have)+" "+platinum;
+        const int cost_wide=game_text_width(cost),got_wide=game_text_width(got);
+        if(cost_wide<=0||got_wide<=0){refuse("font widths");return;}
+        d.cost=plain_text(cost);d.got=plain_text(got);
+        d.cost_bolt=float(256+(cost_wide>>1)+4);d.got_bolt=float(250+(got_wide>>1)+4);
+        const auto owned=relocate(0x001A7AF8u)-0x78u,which=read_word(row);
+        if(guest_range(owned,256)&&which<3u&&(api->memory[owned+item]&(1u<<(2*which)))){d.cost.clear();d.got.clear();d.name.clear();}
+        if(!d.asking)prompts={{0x1125,false},{0x2D4F,true}};
+        else if(price<=bolts)prompts={{0x113B,false},{0x1138,true}};
+        else prompts={{0x1124,true}};
+        if(d.asking)d.question=text(d.poor?0x1128:0x1129);
+        key="price="+std::to_string(price)+" have="+std::to_string(have)+" bolts at "+std::to_string(int(d.cost_bolt))+","+std::to_string(int(d.got_bolt));
+    }else{
+        const auto have=int32_t(read_word(bolts_at+4));
+        if(const auto at=read_word(row+0x14);selected<count&&at)d.name=plain_text(raw_game_text(at,128));
+        // Slim's mod can sell paints for bolts: its label says so, and puts the price in.
+        d.cost=text(0x318C);
+        const auto price=int32_t(read_word(row+4));
+        const bool in_bolts=d.cost.find("Bolts")!=std::string::npos;
+        d.poor=price>(in_bolts?bolts:have);
+        d.price=separated_number(price);d.rarity=separated_number(have);
+        d.rotate=text(0x3212);d.ship=text(0x3213);
+        if(!d.asking)prompts={{0x1125,false},{0x2D4F,true}};
+        else if(d.poor)prompts={{0x1124,true}};
+        else prompts={{0x113B,false},{0x1138,true}};
+        if(d.asking)d.question=text(d.poor?0x1128:0x1129);
+        key="price="+std::to_string(price)+(in_bolts?" bolts":"");
+    }
+    for(const auto& [id,second]:prompts){
+        std::string body;std::vector<PromptChoice> some;
+        const auto said=raw(disc_text(id));
+        if(!split_prompt("a"+said,body,some)||some.size()!=1||body!="a"){refuse("prompt "+std::to_string(id)+" \""+plain_text(said)+"\"");return;}
+        if(mode==shop_ship)next.editor_texts.push_back({399.f,(second?361.f:327.f)/1.5f,18.f,62.f,some[0].kind,some[0].word});
+        else next.editor_texts.push_back({second?390.f:122.f,278.f/1.5f,18.f,74.f,some[0].kind,some[0].word});
+    }
+    if(const auto about=read_word(state+0x3C))d.about=raw_game_text(about,1024);
+    d.scroll=float(int32_t(read_word(state+0x64)));
+    ensure_custom_art();read_weapon_style();
+    next.weapon_theme=weapon_theme_index;next.custom_rgb=custom_rgb;
+    if(!ensure_help_images(next.view)){refuse("window images");return;}
+    next.help_images=help_page_images;
+    v.mode=mode;
+    const bool shown=shop_shown();
+    if(v.filled)shop_boxes_missing=false;
+    if(!shown||v.filled)v.missed=0;
+    else if(v.shown&&++v.missed==6)shop_boxes_missing=true;
+    v.filled=v.marked=false;v.shown=shown;v.seen.clear();
+    std::string why;const auto gui=read_word(gui_at);
+    const auto sprites=mode==shop_weapons?std::array<uint32_t,4>{0x67,0x68,0x69,0x6A}:mode==shop_mods?std::array<uint32_t,4>{0x79,0x7A,0x7B,0x7B}:std::array<uint32_t,4>{0x7C,0x7D,0x7E,0x7F};
+    const bool rims=mode==shop_mods?hide_help_sprites(gui,{sprites[2]},why,v.rims):hide_help_sprites(gui,{sprites[2],sprites[3]},why,v.rims);
+    if(!rims||(!shop_boxes_missing&&!hide_help_sprites(gui,{sprites[0],sprites[1]},why,v.fills))){
+        v.active=true;v.loads=st.loads;refuse(why);return;
+    }
+    if(shop_boxes_missing)restore_hidden_sprites(v.fills);
+    v.active=true;v.loads=st.loads;v.level=st.level;
+    v.first.clear();for(const auto id:{0x114E,0x1126,0x1125,0x2D4F,0x1124,0x113B,0x1138})v.first.push_back(disc_text(id));
+    v.blanked={disc_text(0x1127),disc_text(0x1128),disc_text(0x1129)};
+    if(shown)shop_log(std::string(titles[mode])+" Native+ rows="+std::to_string(count)+" "+key+" name=\""+d.name+"\" prompts="+std::to_string(next.editor_texts.size())+(shop_boxes_missing?" game's fill":""));
+    std::lock_guard<std::mutex> lock(snapshot_mutex);snapshot=std::move(next);
+}
 void publish() {
     if(page_visible)ensure_custom_art();
     sync_suppression();
@@ -5928,6 +6527,12 @@ void create_classic_images(){
         openrac_overlay_image img{};img.size=sizeof img;img.width=width;img.height=height;img.rgba=data.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
         classic_images[i]=api->overlay_image_create(self,&img);
     }
+    for(int open=0;open<2;++open){const auto cover=coverage(mod_row::mask(open!=0));
+        for(int i=0;i<4;++i){const auto data=rgba(cover,mod_row::w,mod_row::h,Ink(i+1),over[i]);
+            openrac_overlay_image img{};img.size=sizeof img;img.width=mod_row::w;img.height=mod_row::h;img.rgba=data.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
+            mod_row_images[open][i]=api->overlay_image_create(self,&img);
+        }
+    }
 }
 template<size_t N> void equipment_pixels(const classic_weapons::Mask& mask,bool under_rims,std::array<std::vector<uint8_t>,N>& out);
 // Draw order of a page's panel, trim, light and shadow images.
@@ -5941,7 +6546,7 @@ struct WindowRun{uint32_t count=0,pixel=0;};
 using WindowLayers=std::array<std::vector<WindowRun>,4>;
 View window_set(View view){return view==View::special_short_cuts||view==View::special_movie_list?View::special_movies:view;}
 constexpr View window_sets[]={View::help_items,View::help_log,View::help_moves,View::help_controller,View::help_ship,View::help_monsterpedia,
-    View::special_cheats,View::special_random,View::special_first_person,View::special_skill_points,View::special_movies,View::shell_submenu,View::shell_save};
+    View::special_cheats,View::special_random,View::special_first_person,View::special_skill_points,View::special_movies,View::shell_submenu,View::shell_save,View::armour_vendor,View::cosmetics,View::weapon_shop,View::mod_shop,View::ship_shop};
 bool draw_window(View view,WindowLayers& out){
     const auto make=[&](const classic_weapons::Mask& mask,bool under_rims=true){
         std::array<std::vector<uint8_t>,4> pixels;
@@ -5971,6 +6576,11 @@ bool draw_window(View view,WindowLayers& out){
         case View::special_movies:return make(specials_shell::preview(false));
         case View::shell_submenu:return make(save_shell::submenu());
         case View::shell_save:return make(save_shell::save(),false);
+        case View::armour_vendor:return make(vendor_shell::armour());
+        case View::cosmetics:return make(vendor_shell::station());
+        case View::weapon_shop:return make(vendor_shell::weapon_shop());
+        case View::mod_shop:return make(vendor_shell::mod_shop());
+        case View::ship_shop:return make(vendor_shell::ship_shop());
         default:return false;
     }
 }
@@ -6075,6 +6685,12 @@ int make_arrow_image(){
     img.size=sizeof img;img.width=w;img.height=h;img.rgba=pixels.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
     return api->overlay_image_create(self,&img);
 }
+int make_station_image(){
+    if(!api->overlay_image_create)return -1;
+    using namespace classic_weapons;
+    const Mask mask=vendor_shell::station_marks();
+    return upload_rgba(rgba(coverage(mask),mask.w,mask.h,trim),mask.w,mask.h);
+}
 // A white box with cut corners for Paint::chamfer: each cut fills the outer
 // quarter of a side, so the nine-slice renderer can scale it to any size.
 int make_chamfer_image(){
@@ -6094,7 +6710,7 @@ template<class Images> void release_images(Images& images){
     for(auto& image:images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
 }
 void release_equipment_art(){
-    release_images(classic_images);release_images(gadget_images);release_images(items_images);
+    release_images(classic_images);for(auto& set:mod_row_images)release_images(set);release_images(gadget_images);release_images(items_images);
     release_images(quick_select_images);release_images(help_page_images);
     help_page_images_view=View::list;
 }
@@ -6434,6 +7050,17 @@ struct Paint {
             x+=game_char_width(c,h);
         }
     }
+    // The vendor's line, moving from right to left: each letter shows by how
+    // near the middle it is, as the game's own do (gone 171 of 512 away).
+    void vendor_line(const std::string& s,float x,float cy,float h,float middle,float reach,uint32_t rgba) const {
+        const float y=cy-ink_midpoint("x",h);
+        for(unsigned char c:s){
+            if(!game_letter(c))continue;
+            const float w=game_char_width(c,h),off=std::abs(x+w*.5f-middle)/reach;
+            if(off<1.f)draw_string(x,y,h,(rgba&~255u)|uint32_t(float(rgba&255u)*(1.f-off)),std::string(1,char(c)));
+            x+=w;
+        }
+    }
     bool has_images() const {return o->size>=offsetof(openrac_overlay,image_quad)+sizeof(o->image_quad)&&o->image_quad;}
     // A whole image over (l,t)-(r,b); `flip` turns it upside down.
     bool quad(int id,float l,float t,float r,float b,uint32_t c=0xFFFFFFFFu,bool flip=false) const {
@@ -6535,6 +7162,181 @@ void default_popup(const Paint& p,float l,float t,float r,float b,float mid,floa
     constexpr float half=popup_shell::prompt_w*.25f,lift=popup_shell::prompt_lift/1.5f,down=popup_shell::prompt_h/1.5f;
     if(!p.quad(art.prompt,mid-half*u,b+8.8f-lift,mid+half*u,b+8.8f+down))p.default_panel(mid-half*u,b+8.8f,2*half*u,down);
 }
+// The weapon shop, the weapon mods and the ship parts on their vendor_shell
+// masks. Solid where the game's own texts are; its icons, models, bolts and the
+// controller show through.
+void draw_shop(const Paint& p,const Snapshot& s,const openrac_overlay* o){
+    constexpr uint32_t white=0xFFFFFFFFu;
+    const float native_scale=std::min(1.f,(4.f/3.f)/p.aspect)/.75f;
+    const auto nx=[&](float x){return 256.f+(x-256.f)*native_scale;};
+    const auto hx=[&](float x){return nx(64.f+.75f*x);};
+    const auto cx=[&](float x){return nx(64.f+.5f*x);};
+    const auto& palette=weapon_palettes[s.weapon_theme];
+    const auto& d=s.shop;
+    const uint32_t colours[]={(palette.classic_fill<<8)|255u,(palette.classic_edge<<8)|255u,(palette.light<<8)|255u,(palette.shadow<<8)|255u};
+    // Closes a part of an opening, under the frames.
+    const auto close=[&](float l,float t,float r,float b){if(r>l&&b>t)o->rect(o->context,cx(l),t/1.5f,cx(r)-cx(l),(b-t)/1.5f,colours[0]);};
+    const auto close_round=[&](const vendor_shell::Window& w,float l,float t,float r,float b){
+        close(w.l-1,w.t-1,w.r+1,t);close(w.l-1,b,w.r+1,w.b+1);close(w.l-1,t,l,b);close(r,t,w.r+1,b);};
+    const auto shut=[&](const vendor_shell::Window& w){close(w.l-1,w.t-1,w.r+1,w.b+1);};
+    const bool mods=s.view==View::mod_shop,ship=s.view==View::ship_shop;
+    if(!ship){
+        if(mods){
+            // Each row open from the end of its text to its right end.
+            const auto bolt=[&](const vendor_shell::Window& w,float x,bool on){if(on)close_round(w,x*1.5f-2,w.t,x*1.5f+26,w.b);else shut(w);};
+            bolt(vendor_shell::mod_cost,d.cost_bolt,!d.cost.empty());bolt(vendor_shell::mod_got,d.got_bolt,!d.got.empty());
+            if(d.asking)shut(vendor_shell::mod_model);
+        }else{
+            if(d.maxed)shut(vendor_shell::shop_bolt);
+            if(d.asking){
+                if(d.counting)close_round(vendor_shell::shop_model,388.5f,vendor_shell::game_y(179.5f),415.5f,vendor_shell::game_y(196.5f));
+                else shut(vendor_shell::shop_model);
+            }
+        }
+    }
+    const float xy[]={nx(64),0,nx(448),0,nx(64),448,nx(448),448};
+    constexpr float uv[]={0,0,1,0,0,1,1,1};
+    for(unsigned i:equipment_layers)o->image_quad(o->context,s.help_images[i],xy,uv,colours[i]);
+    const auto shrink=[&](const std::string& t,float size,float room){const float w=p.width(t,size);return w>room?size*room/w:size;};
+    const auto label=[&](float x,float y,float size,const std::string& t,float room,uint32_t c=0xFFFFFFFFu){if(!t.empty())p.equipment_label(x,y,shrink(t,size,room),c,t);};
+    constexpr uint32_t red=0xF03030FFu;
+    namespace vs=vendor_shell;
+    if(ship)p.vendor_line(d.about,hx(-d.scroll),vs::banner_y(vs::ship_title_t,vs::ship_title_b),17.5f,hx(215),96.f*native_scale,(palette.light<<8)|255u);
+    else p.vendor_line(d.about,hx(-d.scroll),vs::banner_y(vs::title_t,vs::title_b),26.f,256.f,128.f*native_scale,(palette.light<<8)|255u);
+    const float name_t=ship?vs::ship_name_t:mods?vs::mod_name_t:vs::shop_name_t,name_b=ship?vs::ship_name_b:mods?vs::mod_name_b:vs::shop_name_b;
+    label(256,vs::banner_y(name_t,name_b),20,d.name,200*native_scale);
+    for(const auto& t:s.editor_texts)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,white,t.kind==editor_prompt_exit,t.text,t.kind==editor_prompt_circle);
+    const auto lines=[&](float x,float y,float room){
+        const auto parts=p.wrap_game_text(d.question,18.f,room*native_scale);
+        for(size_t i=0;i<parts.size();++i)p.equipment_center(x,y+(float(i)-float(parts.size()-1)*.5f)*21.6f,18.f,white,parts[i]);
+    };
+    if(ship){
+        // The label, then the price, together in the middle of their plate.
+        const float size=shrink(d.cost+" "+d.price,18,250*native_scale),gap=p.width(" ",size),a=p.width(d.cost,size),b=p.width(d.price,size),left=cx(311)-(a+gap+b)*.5f;
+        p.equipment_label(left+a*.5f,368/1.5f,size,white,d.cost);
+        p.equipment_label(left+a+gap+b*.5f,368/1.5f,size,d.poor?red:white,d.price);
+        const float wide=p.width(d.rarity,18);
+        p.equipment_label(hx(444)-std::min(wide,40*native_scale)*.5f,50/1.5f,shrink(d.rarity,18,40*native_scale),white,d.rarity);
+        label(cx(666),222/1.5f,18,d.rotate,62*native_scale);label(cx(666),254/1.5f,18,d.ship,62*native_scale);
+        if(!d.question.empty())lines(hx(209),vs::game_y(112)/1.5f,220);
+        return;
+    }
+    if(mods){
+        // Each line ends at its bolt, where the game's own does.
+        const auto line=[&](float y,const std::string& t,float bolt,uint32_t c){
+            if(t.empty())return;
+            const float end=hx(bolt-5),size=shrink(t,18,end-cx(218));
+            p.equipment_label(end-p.width(t,size)*.5f,vs::game_y(y)/1.5f,size,c,t);
+        };
+        line(120,d.cost,d.cost_bolt,d.poor?red:white);line(213,d.got,d.got_bolt,white);
+        if(!d.question.empty())lines(256,vs::game_y(167)/1.5f,140);
+        return;
+    }
+    if(d.maxed)label(256,vs::shop_price_y,18,d.cost,150*native_scale);
+    else{
+        const float size=shrink(d.cost,18,56*native_scale);
+        p.equipment_label(hx(230)-p.width(d.cost,size)*.5f,vs::shop_price_y,size,white,d.cost);
+        const float size2=shrink(d.price,18,70*native_scale);
+        p.equipment_label(hx(258)+p.width(d.price,size2)*.5f,vs::shop_price_y,size2,d.poor?red:white,d.price);
+    }
+    if(d.counting){
+        label(256,vs::game_y(133)/1.5f,18,d.question,150*native_scale);
+        label(256,vs::game_y(159)/1.5f,26,d.count,100*native_scale);
+        const float size=shrink(d.total,18,68*native_scale);
+        p.equipment_label(hx(255)-p.width(d.total,size)*.5f,vs::game_y(188)/1.5f,size,white,d.total);
+    }else if(!d.question.empty())lines(256,vs::game_y(160)/1.5f,140);
+}
+// Slim's Cosmetics Station on vendor_shell::station; his icons and the game's
+// model show through its openings.
+void draw_station(const Paint& p,const Snapshot& s,const openrac_overlay* o){
+    constexpr uint32_t white=0xE3F5FFFF;
+    const float across=std::min(1.f,(4.f/3.f)/p.aspect);
+    const auto nx=[&](float x){return 256.f+(x-384.f)*across*512.f/768.f;};
+    const auto room=[&](float w){return w*across*512.f/768.f;};
+    const auto& palette=weapon_palettes[s.weapon_theme];const auto& d=s.station;
+    const uint32_t alpha=uint32_t(d.fade*255.f+.5f),light=palette.light<<8;
+    const uint32_t inks[]={(palette.classic_fill<<8)|alpha,(palette.classic_edge<<8)|alpha,light|alpha,(palette.shadow<<8)|alpha};
+    const float xy[]={nx(0),0,nx(768),0,nx(0),448,nx(768),448};
+    constexpr float uv[]={0,0,1,0,0,1,1,1};
+    for(unsigned i:equipment_layers)o->image_quad(o->context,s.help_images[i],xy,uv,inks[i]);
+    // As his own page: everything in the frames comes once they have faded in.
+    if(d.fade<1.f)return;
+    // The largest size up to h at which the text has room.
+    const auto fit=[&](const std::string& t,float h,float wide){
+        for(int i=0;i<12;++i){const float w=p.width(t,h);if(w<=wide||wide<=0)break;h*=std::min(.98f,wide/w);}
+        return h;};
+    const auto from_left=[&](float l,float cy,float h,uint32_t c,const std::string& t){p.equipment_label(l+p.width(t,h)*.5f,cy,h,c,t);return l+p.width(t,h);};
+    const auto from_right=[&](float r,float cy,float h,uint32_t c,const std::string& t){p.equipment_label(r-p.width(t,h)*.5f,cy,h,c,t);return r-p.width(t,h);};
+    const float left=nx(vendor_shell::bar_l),right=nx(vendor_shell::bar_r),gap=room(12);
+    // The tabs: a neighbour's button goes round past the ends, where none is named.
+    const float tabs=vendor_shell::banner_y(vendor_shell::tabs_t,vendor_shell::tabs_b);
+    const float title=fit(d.title,20,room(190)),half=p.width(d.title,title)*.5f;
+    p.equipment_label(256,tabs,title,white,d.title);
+    if(d.tabs){
+        const uint32_t soft=light|190u,dim=light|90u;
+        const auto l1=Paint::input_label(OPENRAC_PAD_L1,OPENRAC_UI_L1),r1=Paint::input_label(OPENRAC_PAD_R1,OPENRAC_UI_R1);
+        const float l=from_left(left,tabs,fit(l1,13,room(70)),d.prev.empty()?dim:white,l1)+room(7);
+        const float r=from_right(right,tabs,fit(r1,13,room(70)),d.next.empty()?dim:white,r1)-room(7);
+        if(!d.prev.empty())from_left(l,tabs,fit(d.prev,15,256-half-gap-l),soft,d.prev);
+        if(!d.next.empty())from_right(r,tabs,fit(d.next,15,r-256-half-gap),soft,d.next);
+    }
+    // The name between its buttons. They keep their size; the name gives way.
+    const float bar=vendor_shell::banner_y(vendor_shell::bar_t,vendor_shell::bar_b);
+    float name_l=left,name_r=right;
+    for(size_t i=0;i<d.prompts.size()&&i<2;++i){
+        const int kind=d.prompts[i].first;const std::string word=p.say(d.prompts[i].second);
+        const auto key=kind==editor_prompt_equip?Paint::input_label(OPENRAC_PAD_CROSS,OPENRAC_UI_CROSS):kind==editor_prompt_circle?Paint::input_label(OPENRAC_PAD_CIRCLE,OPENRAC_UI_CIRCLE):Paint::input_label(OPENRAC_PAD_TRIANGLE,OPENRAC_UI_TRIANGLE);
+        const float most=room(150),whole=p.width(key,13)+room(6)+p.width(word,16),k=whole>most?most/whole:1.f;
+        if(i==0)name_l=from_left(from_left(left,bar,13*k,white,key)+room(6),bar,16*k,white,word)+gap;
+        else name_r=from_right(from_right(right,bar,16*k,white,word)-room(6),bar,13*k,white,key)-gap;
+    }
+    const float name=fit(d.name,20,name_r-name_l),name_half=p.width(d.name,name)*.5f;
+    p.equipment_label(std::max(name_l+name_half,std::min(256.f,name_r-name_half)),bar,name,white,d.name);
+    // Texts of more lines, cut to their panel.
+    const auto paragraph=[&](const std::string& text,float l,float t,float r,float b,float size,uint32_t ink,bool moving){
+        const float pitch=size*1.18f;const auto lines=p.wrap_game_text(text,size,nx(r)-nx(l));
+        float y=t/1.5f;
+        // His timing is in lines of 416, the overlay's are of 448.
+        if(moving)y+=cosmetics_station::scroll(d.age,float(lines.size())*pitch/hud_down(),(b-t)/1.5f/hud_down())*hud_down();
+        constexpr std::array<uint32_t,8> plain{};int colour=0;
+        for(const auto& line:lines){if(y<b/1.5f&&y+pitch*1.5f>t/1.5f)p.game_line(nx(l),y,size,plain,menu_colour(ink,p.theme),colour,line,t/1.5f,b/1.5f);y+=pitch;}
+    };
+    if(!d.about.empty())paragraph(d.about,30,176,214,373,16,white,true);
+    if(!d.grid){if(!d.picked.empty())paragraph(d.picked,559,176,742,373,16,light|255u,false);return;}
+    // The colours of the look: one cell each, 4 in a row.
+    using namespace cosmetics_station;
+    const auto mark=[&](int which,float l,float t,float r,float b,uint32_t ink){
+        const float u=(float(which)+.008f)/vendor_shell::marks,v=(float(which)+.992f)/vendor_shell::marks;
+        const float at[]={l,t,r,t,l,b,r,b},tex[]={u,.008f,v,.008f,u,.992f,v,.992f};
+        o->image_quad(o->context,station_image,at,tex,ink);
+    };
+    const auto cell=[&](int i,float grow){const float x=579.f+36.f*float(i%columns)-grow,y=190.6f+45.2f*float(i/columns)-grow;
+        return std::array<float,4>{nx(x),y/1.5f,nx(x+27.f+2*grow),(y+32.3f+2*grow)/1.5f};};
+    const auto box=[&](const std::array<float,4>& q,uint32_t ink){o->rect(o->context,q[0],q[1],q[2]-q[0],q[3]-q[1],ink);};
+    // His note about looks an older OpenRAC leaves out stands under the cells.
+    const int shown=d.note.empty()?max_cells:std::max(d.cells,2*columns);
+    for(int i=0;i<shown;++i){
+        const auto q=cell(i,0);
+        if(i==d.cell){
+            // The cursor: thicker and white while the player is in the grid.
+            const float w=d.in_grid?4.5f:2.5f;
+            box(cell(i,w+1.5f),d.in_grid?white:light|255u);box(cell(i,1.5f),(palette.classic_fill<<8)|255u);
+        }
+        const int kind=i<d.cells?d.kind[size_t(i)]:int(empty);
+        if(kind==colours){
+            const auto& c=d.colour[size_t(i)];
+            box(q,(c[0]<<8)|255u);mark(0,q[0],q[1],q[2],q[3],(c[1]<<8)|255u);
+        }else{
+            box(q,light|38u);
+            if(kind==as_is)mark(1,q[0],q[1],q[2],q[3],light|255u);
+        }
+        if(i==d.worn){
+            const auto t=cell(i,0);const float w=room(20),h=20/1.5f,x=t[0]-room(9),y=t[1]-9/1.5f;
+            mark(2,x+room(1.5f),y+1,x+w+room(1.5f),y+h+1,0x000000C0u);mark(2,x,y,x+w,y+h,white);
+        }
+    }
+    if(!d.note.empty()&&shown<=2*columns)paragraph(d.note,559,284,742,373,12,light|200u,false);
+}
 // Native+'s bar along the bottom of the root, Options, Help and Specials.
 void plus_footer(const Paint& p,float l,float t,float r,const char* back){
     const float w=r-l;
@@ -6603,13 +7405,319 @@ void draw_port_rows(const Paint& p,const Snapshot& s,float across){
     if(menu.first+int(menu.rows.size())<menu.total)p.quad(arrow_image,x-half,end.y+end.h*.5f-4,x+half,end.y+end.h*.5f+4,ink,true);
 }
 // SDK 1.43 has a phase for the title screen's menus; 0 with an older one.
+// ---- The HUD in play (0.3.3-dev.9) ----
+// The ammo, health and bolts panels (rac2-decomp: UiHud, hud_draw, meter_draw).
+// Their pictures, texts and icons are made invisible where the game sets them
+// once: a sprite by its record's own scale, a label, icon or bar by its widget's.
+// The game's own fading, counting and hiding go on, and are read each tick.
+struct HudPart{float alpha=0;std::string text;int icon=-1;bool game_icon=false;uint32_t tint=0;}; // game_icon: the game draws it
+struct HudPopup{float alpha=0;int value=0;};
+struct HudDraw{
+    bool shown=false,edges=true;int theme=0,typeface=0;float opacity=0;
+    HudPart ammo,bolts;float ammo_xp=0,low=0;int multiplier=0;std::array<HudPopup,2> popups{};
+    float meter=0;int health=0,most=0,old_most=0,flash=0;uint32_t ring=0;
+    float xp=-1;std::array<uint32_t,2> xp_colours{};
+};
+std::mutex hud_mutex;
+HudDraw hud_now;
+struct HudArt{std::array<int,3> side{{-1,-1,-1}},popup{{-1,-1,-1}};std::array<std::array<int,3>,3> meter{{{{-1,-1,-1}},{{-1,-1,-1}},{{-1,-1,-1}}}};int ring=-1,ramp=-1;} hud_art;
+bool hud_overlay=false;
+struct HudCell{uint32_t at=0,original=0;};
+struct HudState{
+    bool armed=false;uint32_t gui=0;
+    std::vector<HiddenSprite> sprites,popups;std::vector<HudCell> cells;
+    uint32_t multiplier=0,popup=0,multiplier_word=0,popup_word=0,texts=0; // format strings
+} hud_state;
+std::string hud_status;
+void hud_log(const std::string& msg){if(msg!=hud_status){hud_status=msg;log(OPENRAC_LOG_INFO,"Native+ HUD: "+msg);}}
+// Where a part of the gui block is on this disc: PAL and v2.00 have longer labels.
+struct HudPlaces{uint32_t hud,weapon_icon,bolt_panel,bolt_frame,bolt_text,bolt_label,bolt_icon,meter,low_ammo,drawn;};
+constexpr HudPlaces hud_ntsc{0x376C8,0x37810,0x3784C,0x37898,0x378E4,0x37900,0x37948,0x37EB0,0x38B14,0x3F358},
+    hud_pal{0x376C8,0x37820,0x3785C,0x378A8,0x378F4,0x37910,0x37968,0x37ED0,0x38B34,0x3FA90},
+    hud_ntsc2{0x376C8,0x37820,0x3785C,0x378A8,0x378F4,0x37910,0x37968,0x37ED0,0x38B34,0x3F9E0};
+const HudPlaces& hud_places(){return pal_disc?hud_pal:disc==&ntsc_layout?hud_ntsc:hud_ntsc2;}
+constexpr uint32_t hud_drawn_mark=0x4E2B;
+void create_hud_art(){
+    if(!api->overlay_image_create)return;
+    using namespace classic_weapons;
+    const auto layers=[](const Mask& mask,std::array<int,3>& out){
+        const auto cover=coverage(mask);
+        out[0]=upload_rgba(rgba(cover,mask.w,mask.h,panel,bit(trim)|bit(shadow)),mask.w,mask.h);
+        out[1]=upload_rgba(rgba(cover,mask.w,mask.h,shadow,bit(trim)),mask.w,mask.h);
+        out[2]=upload_rgba(rgba(cover,mask.w,mask.h,trim),mask.w,mask.h);
+    };
+    layers(hud_shell::side(),hud_art.side);layers(hud_shell::popup(),hud_art.popup);
+    for(int i=0;i<3;++i)layers(hud_shell::meter(i),hud_art.meter[size_t(i)]);
+    const auto ring=hud_shell::ring();hud_art.ring=upload_rgba(rgba(coverage(ring),ring.w,ring.h,trim),ring.w,ring.h);
+    hud_art.ramp=upload_rgba(hud_shell::ramp(),hud_shell::ramp_w,hud_shell::ramp_h);
+}
+void release_hud_art(){
+    release_images(hud_art.side);release_images(hud_art.popup);
+    for(auto& images:hud_art.meter)release_images(images);
+    std::array<int,2> rest{{hud_art.ring,hud_art.ramp}};release_images(rest);hud_art.ring=hud_art.ramp=-1;
+}
+bool hud_art_ready(){
+    const auto ok=[](const std::array<int,3>& a){return std::all_of(a.begin(),a.end(),[](int i){return i>0;});};
+    return ok(hud_art.side)&&ok(hud_art.popup)&&std::all_of(hud_art.meter.begin(),hud_art.meter.end(),ok)&&hud_art.ring>0&&hud_art.ramp>0;
+}
+// Everything back as the game had it, where it still is as Native+ left it.
+void leave_hud(){
+    auto& h=hud_state;
+    restore_hidden_sprites(h.sprites);restore_hidden_sprites(h.popups);
+    for(const auto& c:h.cells)if(guest_range(c.at,4)&&!read_word(c.at))write_word(c.at,c.original);
+    for(const auto& f:{std::pair{h.multiplier,h.multiplier_word},std::pair{h.popup,h.popup_word}})
+        if(f.first&&guest_range(f.first,4)&&read_word(f.first)==(f.second&~0xFFu))write_word(f.first,f.second);
+    if(h.armed&&guest_range(h.gui+hud_places().drawn,4)&&read_word(h.gui+hud_places().drawn)==hud_drawn_mark)write_word(h.gui+hud_places().drawn,0);
+    h={};
+    std::lock_guard<std::mutex> lock(hud_mutex);hud_now={};
+}
+// The executable's "x%d". Its place is known on v1.01 only; the strings round it
+// moved together on the other discs, so it is looked for there, and must be alone.
+uint32_t find_hud_multiplier(){
+    constexpr uint32_t word=0x00642578u; // "x%d"
+    const auto known=relocate(0x001AE4C0u);if(!known)return 0;
+    const auto place=known+0x248u;uint32_t found=0;
+    if(guest_range(place,4)&&read_word(place)==word)return place;
+    for(uint32_t at=place-0x80;at<=place+0x80;at+=8)if(guest_range(at,4)&&read_word(at)==word){if(found)return 0;found=at;}
+    return found;
+}
+// Makes one value of a widget 0 and keeps what it was. False: not as expected.
+bool hold_hud_cell(uint32_t at,std::vector<HudCell>& held){
+    if(!guest_range(at,4))return false;
+    const auto value=read_word(at);
+    const auto old=std::find_if(hud_state.cells.begin(),hud_state.cells.end(),[&](const HudCell& c){return c.at==at;});
+    if(!value){
+        if(old==hud_state.cells.end())return false;
+        held.push_back(*old);return true;
+    }
+    const float f=guest_float(at);
+    if(!std::isfinite(f)||f<=0.f||f>256.f)return false;
+    held.push_back({at,value});return true;
+}
+float hud_alpha(uint32_t colour,float full){return std::clamp(float(colour>>24)/full,0.f,1.f);}
+void sync_hud(){
+    auto& h=hud_state;
+    openrac_play_status st{};
+    const bool on=hud_overlay&&custom_renderer&&!native_font_test&&themed_pages()&&api->relocate_data&&hud_wanted()&&hud_art_ready();
+    if(!on||!status_now(st)||st.level<0||st.phase<OPENRAC_PLAY_PLAYING){
+        if(on&&st.phase==OPENRAC_PLAY_LOADING){std::lock_guard<std::mutex> lock(hud_mutex);hud_now.shown=false;return;}
+        if(h.armed||!h.cells.empty()||!h.sprites.empty())leave_hud();
+        return;
+    }
+    const auto refuse=[](const std::string& why){leave_hud();hud_log("native: "+why);};
+    const auto& at=hud_places();
+    const auto gui_at=relocate(0x001A8CFCu),gui=guest_range(gui_at,4)?read_word(gui_at):0u;
+    if(!guest_range(gui,at.drawn+4)){refuse("no gui");return;}
+    if(h.gui&&h.gui!=gui)h={}; // another level's: nothing of the old one is left
+    const auto ammo_frame=gui+at.hud+0x4C,ammo_bar=gui+at.hud+0x98,ammo_label=gui+at.hud+0x100,meter=gui+at.meter;
+    const auto colour=[](uint32_t widget,uint32_t& out){const auto c=read_word(widget+0xC);if(!guest_range(c,4))return false;out=read_word(c);return true;};
+    const auto scale=[](uint32_t widget,uint32_t i){return read_word(widget+4)+4*i;};
+    // Read everything before anything is changed.
+    HudDraw next;uint32_t ammo_c=0,bolt_c=0,weapon_c=0,bolt_icon_c=0,bar_c=0,meter_c=0;
+    if(!colour(ammo_frame,ammo_c)||!colour(gui+at.bolt_frame,bolt_c)||!colour(gui+at.weapon_icon,weapon_c)||!colour(gui+at.bolt_icon,bolt_icon_c)||!colour(ammo_bar,bar_c)||!colour(meter+0xA8,meter_c)){refuse("widgets");return;}
+    std::vector<HudCell> held;
+    if(!hold_hud_cell(scale(ammo_label,0),held)||!hold_hud_cell(scale(gui+at.bolt_label,0),held)||!hold_hud_cell(scale(meter+0xF4,1),held)){refuse("label sizes");return;}
+    // An icon Native+ has no picture for (a custom weapon's own) stays the game's.
+    const bool pictures=!api->setting_bool||api->setting_bool(self,"weapons_hd_icons");
+    const auto icon=[&](uint32_t widget,uint32_t value,HudPart& part){
+        const auto pair=read_word(widget+0x34);part.game_icon=false;
+        if(!guest_range(pair,8))return false;
+        const float id=guest_float(pair),frame=guest_float(pair+4);
+        if(pictures&&std::isfinite(id)&&std::isfinite(frame)&&id>0&&id<65536&&frame>=0&&frame<16){
+            std::lock_guard<std::mutex> lock(runtime_icons_mutex);part.icon=page_icon_slot(unsigned(id),unsigned(frame));
+        }
+        part.tint=guest_to_overlay((value&0xFFFFFFu)|0x80000000u)|0xFFu;
+        const auto visible=read_word(widget+0x10);
+        const bool gone=guest_range(visible,4)&&guest_float(visible)==0.f;
+        if(part.icon<0){
+            // Back to the game's, if it was hidden.
+            for(const auto& c:h.cells)if((c.at==scale(widget,0)||c.at==scale(widget,1))&&!read_word(c.at))write_word(c.at,c.original);
+            part.game_icon=!gone;return true;
+        }
+        if(gone)part.icon=-1;
+        return hold_hud_cell(scale(widget,0),held)&&hold_hud_cell(scale(widget,1),held);
+    };
+    if(!icon(gui+at.weapon_icon,weapon_c,next.ammo)||!icon(gui+at.bolt_icon,bolt_icon_c,next.bolts)){refuse("icons");return;}
+    std::string why;
+    if(!hide_help_sprites(gui,{1,2,3,4,5,17,18,19,20,21,22,24,25,26,27},why,h.sprites)){refuse(why);return;}
+    for(const auto& c:held)write_word(c.at,0);
+    h.cells=std::move(held);h.gui=gui;
+    // The two texts the game prints itself.
+    const auto blank=[](uint32_t place,uint32_t& mine,uint32_t& word){
+        if(!mine&&place&&guest_range(place,4)&&(read_word(place)&0xFFu)){mine=place;word=read_word(place);}
+        if(!mine)return false;
+        write_word(mine,word&~0xFFu);return true;
+    };
+    // Each level has its own copy of them, often in another place. In the old
+    // place the new level may have anything: 0.3.3-dev.9 to dev.11 went on writing
+    // there, over the Weapons grid's g_item_grid_icon_x, and its icons were gone.
+    if(const auto texts=relocate(0x001AE4C0u);h.texts!=texts){h.texts=texts;h.multiplier=h.multiplier_word=0;}
+    if(h.popup&&h.popup!=relocate(0x001A8E00u))h.popup=h.popup_word=0;
+    const bool own_multiplier=blank(h.multiplier?h.multiplier:find_hud_multiplier(),h.multiplier,h.multiplier_word);
+    bool own_popups=false;
+    if(disc==&ntsc_layout){
+        const auto format=relocate(0x001A8E00u);std::string text;
+        if(!h.popup&&weapon_text(format,8,text)&&text.find("%d")==std::string::npos)hud_log("popup text \""+text+"\"");
+        else own_popups=hide_help_sprites(gui,{178,179},why,h.popups)&&blank(format,h.popup,h.popup_word);
+    }
+    // Whether the game drew its HUD this tick: hud_draw makes this word 0.
+    const bool drawn=h.armed&&read_word(gui+at.drawn)==0;
+    write_word(gui+at.drawn,hud_drawn_mark);h.armed=true;
+    // The ship shop has its own plates in those places; the game shows no HUD there.
+    const auto mode=relocate(0x001A8BB0u),vendor=relocate(vendor_state_at);
+    const bool ship_shop=st.phase==OPENRAC_PLAY_MENU&&guest_range(mode,4)&&read_word(mode)==5&&guest_range(vendor+0x50,4)&&read_word(vendor+0x50)==2;
+    next.shown=drawn&&!ship_shop;next.edges=!api->setting_bool||api->setting_bool(self,"hud_edges");
+    read_weapon_style();
+    next.theme=weapon_theme_index;next.typeface=overlay_typeface;next.opacity=float(weapon_panel_opacity)/100.f;
+    const auto label=[](uint32_t widget){
+        const auto visible=read_word(widget+0x10);std::string out;
+        if(guest_range(visible,4)&&guest_float(visible)==0.f)return out;
+        if(!weapon_text(read_word(widget+0x40),28,out))out.clear();
+        return out;
+    };
+    next.ammo.alpha=hud_alpha(ammo_c,0x55);next.ammo.text=label(ammo_label);
+    const auto frame_at=read_word(ammo_bar+0x38);
+    if(guest_range(frame_at,4))next.ammo_xp=std::clamp(finite_or(guest_float(frame_at),0.f)/30.f,0.f,1.f);
+    next.ammo_xp*=float(bar_c>>24)>0?1.f:0.f;
+    if(read_word(gui+at.low_ammo+0x28))next.low=1.f-.75f*std::clamp(finite_or(guest_float(gui+at.low_ammo+0x18),0.f),0.f,1.f);
+    next.bolts.alpha=hud_alpha(bolt_c,0x55);next.bolts.text=label(gui+at.bolt_label);
+    if(const auto& t=next.bolts.text;!t.empty()&&t.size()<10&&std::all_of(t.begin(),t.end(),[](char c){return c>='0'&&c<='9';}))next.bolts.text=separated_number(std::stoi(t));
+    if(own_multiplier){const auto m=relocate(0x001A7A32u);if(m&&guest_range(m&~3u,4)&&api->memory[m]>=2)next.multiplier=api->memory[m];}
+    if(own_popups)for(uint32_t i=0;i<2;++i){
+        const auto row=relocate(0x001B1928u)+16*i;if(!guest_range(row,16))break;
+        const int timer=int(read_word(row+4)),age=int(read_word(row+8)),state=int(read_word(row+12)>>16);
+        auto& p=next.popups[i];p.value=int(read_word(row));
+        p.alpha=state==1?float(age)/14.f:state==2?1.f:state==3?(timer<7?1.f:1.f-float(timer-7)/7.f):0.f;
+        p.alpha=std::clamp(p.alpha,0.f,1.f);
+    }
+    next.health=int(read_word(meter));next.most=int(read_word(meter+4));
+    if(read_word(meter+0xC)&&next.most>0&&next.most<=80)next.meter=hud_alpha(meter_c,0x55);
+    next.health=std::clamp(next.health,0,std::max(0,next.most));
+    next.flash=int(read_word(meter+0x3F8));next.old_most=int(read_word(meter+0x3FC));
+    const auto ring_at=read_word(meter+0x1C8);next.ring=guest_range(ring_at,4)?guest_to_overlay(read_word(ring_at)):0xF3F3F4FFu;
+    const auto bar=meter+0xF4,bar_visible=read_word(bar+0x10),fill=read_word(bar+0xC);
+    const int room=int(read_word(bar+0x3C));
+    if(guest_range(bar_visible,4)&&guest_float(bar_visible)!=0.f&&guest_range(fill,8)&&room>0){
+        next.xp=std::clamp(finite_or(guest_float(scale(bar,0)),0.f)/float(room),0.f,1.f);
+        next.xp_colours={{guest_to_overlay(read_word(fill)),guest_to_overlay(read_word(fill+4))}};
+    }
+    hud_log(std::string("Native+; multiplier=")+(own_multiplier?"own":"game's")+" bolt changes="+(own_popups?"own":"game's")+" icons="+(next.ammo.game_icon?"game's":"own")+"/"+(next.bolts.game_icon?"game's":"own"));
+    std::lock_guard<std::mutex> lock(hud_mutex);hud_now=std::move(next);
+}
+// Under the game's own 2D in play, over everything in the vendors: there the
+// picture behind the HUD is drawn late, and would cover it.
+void draw_hud(const openrac_overlay* o){
+    const bool under=o->size>=offsetof(openrac_overlay,layer)+sizeof(o->layer)&&o->layer==OPENRAC_OVERLAY_LAYER_UNDER_HUD;
+    const bool vendor=o->phase==OPENRAC_OVERLAY_MENU;
+    if(under==vendor)return;
+    HudDraw d;{std::lock_guard<std::mutex> lock(hud_mutex);if(!hud_now.shown)return;d=hud_now;}
+    using namespace hud_shell;
+    Paint p{o};if(!p.has_images())return;
+    p.aspect=o->size>=offsetof(openrac_overlay,aspect)+sizeof(o->aspect)&&o->aspect>.1f?o->aspect:16.f/9.f;
+    if(d.typeface>=1&&d.typeface<=2){p.atlas=d.typeface==1?&npfonts::oxanium:&npfonts::rajdhani;p.font_image=font_images[d.typeface-1];}
+    const auto& c=weapon_palettes[d.theme];
+    const float ux=(4.f/3.f)/p.aspect,uy=448.f/416.f;
+    const auto ink=[](uint32_t rgb,float alpha){return (rgb<<8)|uint32_t(std::clamp(alpha,0.f,1.f)*255.f+.5f);};
+    const auto faded=[](uint32_t rgba,float alpha){return (rgba&~255u)|uint32_t(float(rgba&255u)*std::clamp(alpha,0.f,1.f)+.5f);};
+    // One picture's columns u0..u1 over l..r, mirrored if l is the right side.
+    const auto slice=[&](int image,float l,float t,float r,float b,float u0,float u1,float v0,float v1,uint32_t colour){
+        if(l>r){std::swap(l,r);std::swap(u0,u1);}
+        if(image<=0||r-l<.01f||b-t<.01f)return;
+        const float xy[]={l,t,r,t,l,b,r,b},uv[]={u0,v0,u1,v0,u0,v1,u1,v1};
+        o->image_quad(o->context,image,xy,uv,colour);
+    };
+    // A three-part panel `w` units long from `x`, towards the right (way 1) or left (-1).
+    const auto panel_art=[&](const std::array<int,3>& images,float x,float y,float way,float w,float art_w,float art_h,float sl,float sr,const std::array<uint32_t,3>& colours,bool cell_open){
+        const float at[]={-pad,sl,w-(art_w-sr),w+pad},tex[]={-pad,sl,sr,art_w+pad};
+        for(size_t i=0;i<3;++i)for(int part=0;part<3;++part){
+            float l=at[part],u=tex[part];
+            if(!i&&!part&&cell_open)l=u=divider; // the game's icon is below: leave it open
+            const auto map=[&](float v){return (v+pad)/(art_w+2*pad);};
+            slice(images[i],x+way*l*ux,(y-pad)*uy,x+way*at[part+1]*ux,(y+art_h+pad)*uy,map(u),map(tex[part+1]),0,1,colours[i]);
+        }
+    };
+    const auto bar=[&](float l,float t,float r,float b,float part,uint32_t from,uint32_t to,float alpha){
+        o->rect(o->context,l,t,r-l,b-t,ink(c.shadow,alpha));
+        const float e=l+(r-l)*part;if(part<=0||e-l<.2f)return;
+        slice(hud_art.ramp,l,t,e,b,1,1,0,1,faded(from,alpha));slice(hud_art.ramp,l,t,e,b,0,1,0,1,faded(to,alpha));
+    };
+    const auto glyphs=[&](float x,float cy,float h,uint32_t colour,const std::string& s){p.draw_string(x,cy-p.ink_midpoint("0",h),h,colour,s);};
+    const auto icon=[&](const HudPart& part,float x){
+        if(part.icon<0||part.alpha<=0)return;
+        std::lock_guard<std::mutex> lock(runtime_icons_mutex);
+        const int image=hd_weapon_images[size_t(part.icon)];if(image<=0)return;
+        const float hw=icon_size/2*ux,hh=icon_size/2*uy,y=(top+icon_y)*uy;
+        const float q[]={x-hw,y-hh,x+hw,y-hh,x-hw,y+hh,x+hw,y+hh},uv[]={0,0,1,0,0,1,1,1};
+        draw_icon(o,image,q,uv,faded(part.tint,part.alpha),0);
+    };
+    const float fill=d.opacity*.88f;
+    const auto inks=[&](float alpha,uint32_t back,uint32_t edge){return std::array<uint32_t,3>{{ink(back,fill*alpha),ink(c.shadow,alpha),ink(edge,alpha)}};};
+    float ammo_h=17.5f,bolts_h=17.5f;
+    // The panel grows with its text in steps, so that it does not tremble as the number rolls.
+    // It ends before the health panel: a longer number gets smaller (`h`).
+    const auto length=[&](const std::string& s,float& h,float most){
+        constexpr float around=text_l+5.f+end_w-4.f;
+        const float need=around+p.width(s,h)/ux;
+        if(need>most){h*=(most-around)/(need-around);return most;}
+        return std::min(most,need<=least_w?least_w:least_w+std::ceil((need-least_w)/6.f)*6.f);
+    };
+    const float left=d.edges?10.f*ux:256.f-246.f*ux,right=d.edges?512.f-10.f*ux:256.f+246.f*ux;
+    if(d.ammo.alpha>0){
+        const float a=d.ammo.alpha,w=length(d.ammo.text,ammo_h,(256.f-left)/ux-tier_half(tiers[2])-1.f);
+        const uint32_t back=mix_rgb(c.classic_fill,0x8C1A1A,unsigned(d.low*200),256),edge=mix_rgb(c.classic_edge,0xFF6A5C,unsigned(d.low*220),256);
+        panel_art(hud_art.side,left,top,1,w,side_w,side_h,stretch_l,stretch_r,inks(a,back,edge),vendor&&d.ammo.game_icon);
+        icon(d.ammo,left+icon_x*ux);
+        glyphs(left+text_l*ux,(top+14.f)*uy,ammo_h,ink(d.low>0?mix_rgb(0xF3F3F4,0xFF9C8C,unsigned(d.low*256),256):0xF3F3F4u,a),d.ammo.text);
+        bar(left+(text_l)*ux,(top+25.2f)*uy,left+(w-tip-2.f)*ux,(top+28.8f)*uy,d.ammo_xp,0xFFB43CFFu,0xFF2A12FFu,a);
+    }
+    if(d.bolts.alpha>0){
+        const float a=d.bolts.alpha,w=length(d.bolts.text,bolts_h,(right-256.f)/ux-tier_half(tiers[2])-1.f);
+        panel_art(hud_art.side,right,top,-1,w,side_w,side_h,stretch_l,stretch_r,inks(a,c.classic_fill,c.classic_edge),vendor&&d.bolts.game_icon);
+        icon(d.bolts,right-icon_x*ux);
+        glyphs(right-text_l*ux-p.width(d.bolts.text,bolts_h),(top+bar_h/2)*uy,bolts_h,ink(0xF3F3F4,a),d.bolts.text);
+        if(d.multiplier>=2){
+            const std::string s="x"+std::to_string(d.multiplier);constexpr float h=20.f;
+            const float x=right-icon_x*ux-p.width(s,h)/2,y=(top+side_h-4.f)*uy;
+            constexpr float way[][2]={{-1,0},{1,0},{0,-1},{0,1},{-.7f,-.7f},{.7f,-.7f},{-.7f,.7f},{.7f,.7f}};
+            for(const auto& v:way)glyphs(x+v[0]*1.5f*ux,y+v[1]*1.5f,h,ink(c.shadow,a),s);
+            glyphs(x,y,h,ink(0xFFC34A,a),s);
+        }
+    }
+    for(const auto& pop:d.popups)if(pop.alpha>0){
+        constexpr float h=13.f;const bool less=pop.value<0;
+        const std::string s=(less?"-":"+")+separated_number(std::abs(pop.value));
+        const float w=std::max(popup_w,p.width(s,h)/ux+14.f),x=right-(divider+12.f)*ux,y=top+bar_h+3.f;
+        // Its art is drawn with the point to the left.
+        panel_art(hud_art.popup,x-w*ux,y,1,w,popup_w,popup_h,popup_l,popup_r,inks(pop.alpha,c.classic_fill,c.classic_edge),false);
+        glyphs(x-5.f*ux-p.width(s,h),(y+popup_h/2)*uy,h,ink(less?0xFF6A5C:0xFFC34A,pop.alpha),s);
+    }
+    if(d.meter>0){
+        const int size=tier_of(d.most);const Tier& t=tiers[size];
+        const float a=d.meter,half=tier_half(t);
+        const auto colours=inks(a,c.classic_fill,c.classic_edge);
+        for(size_t i=0;i<3;++i)slice(hud_art.meter[size_t(size)][i],256.f-(half+pad)*ux,(top-pad)*uy,256.f+(half+pad)*ux,(top+t.height+pad)*uy,0,1,0,1,colours[i]);
+        const float drop=d.xp<0?(t.height-float(t.rows)*ring_h)/2+ring_h/2-ring_y:0.f;
+        const float rw=(ring_r+.4f)/ax*ux,rh=(ring_r+.4f)*uy;
+        for(int i=0;i<d.most;++i){
+            const int ring=i/4,quarter_of=i%4; // top left, bottom left, top right, bottom right
+            const float x=256.f+(float(ring%t.columns)-float(t.columns-1)/2)*ring_w*ux,y=(top+ring_y+drop+float(ring/t.columns)*ring_h)*uy;
+            const bool across=quarter_of>=2,below=quarter_of&1;
+            uint32_t colour=i<d.health?faded(d.ring|0xFFu,a):ink(c.classic_edge,.32f*a);
+            if(i<d.health&&d.flash>0&&i>=d.old_most)colour=ink((d.flash/5)%2?c.classic_edge:0xFFFFFFu,a);
+            slice(hud_art.ring,across?x+rw:x-rw,below?y:y-rh,x,below?y+rh:y,0,1,below?1:0,below?0:1,colour);
+        }
+        if(d.xp>=0){const float y=top+t.height-xp_up;bar(256.f-(t.half-3.f)*ux,y*uy,256.f+(t.half-3.f)*ux,(y+xp_h)*uy,d.xp,d.xp_colours[0],d.xp_colours[1],a);}
+    }
+}
 #ifdef OPENRAC_OVERLAY_TITLE
 constexpr uint32_t title_phase=OPENRAC_OVERLAY_TITLE;
 #else
 constexpr uint32_t title_phase=0;
 #endif
 void draw(void*,const openrac_overlay* o) {
-    if(!o || o->size<offsetof(openrac_overlay,phase)+sizeof(o->phase) || (o->phase!=OPENRAC_OVERLAY_MENU&&(!title_phase||o->phase!=title_phase)) || !o->rect || !o->text || !o->text_width)return;
+    if(!o || o->size<offsetof(openrac_overlay,phase)+sizeof(o->phase))return;
+    if(hud_overlay&&o->rect&&o->text&&o->text_width&&(!title_phase||o->phase!=title_phase))draw_hud(o);
+    if((o->phase!=OPENRAC_OVERLAY_MENU&&(!title_phase||o->phase!=title_phase)) || !o->rect || !o->text || !o->text_width)return;
     Snapshot s; {std::lock_guard<std::mutex> lock(snapshot_mutex);s=snapshot;}
     if(s.title_screen!=(o->phase!=OPENRAC_OVERLAY_MENU))return;
     if(!s.visible || s.native_font)return; // Fully native: no custom text or artwork, even in confirmation dialogs.
@@ -6732,11 +7840,84 @@ void draw(void*,const openrac_overlay* o) {
                 draw_icon(o,hd_weapon_images[i],q,uv,hd_weapon_tints[i],hd_weapon_outlines[i]);
             }
         }
+        for(int i=0;i<2;++i)if(const auto& mod=s.weapon_mods[i];!mod.name.empty()){
+            namespace row=classic_weapons::mod_row;
+            constexpr float kx=512.f/1649.f,ky=448.f/928.f;
+            const float top=row::rows[i]*ky,bottom=(row::rows[i]+row::height)*ky,cy=(top+bottom)*.5f;
+            const auto& palette=weapon_palettes[s.weapon_theme];
+            if(s.weapons_classic){
+                const float l=nx((row::left-row::pad)*kx),r=nx((row::right+row::pad)*kx),t=top-row::pad*ky,b=bottom+row::pad*ky;
+                const uint32_t colours[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),(palette.classic_edge<<8)|0xE8u,(palette.light<<8)|255u,(palette.shadow<<8)|255u};
+                for(int k=0;k<4;++k)p.quad(mod_row_images[mod.icon?0:1][k],l,t,r,b,colours[k]);
+            }else{
+                const float l=nx(row::left*kx),m=nx((row::left+row::well)*kx),r=nx(row::right*kx);
+                if(mod.icon)p.rect(l,top,m-l,bottom-top,s.weapon_fill);
+                p.rect(m,top,r-m,bottom-top,s.weapon_fill);
+                p.rect(l,top,r-l,1.5f,s.weapon_edge);p.rect(l,bottom-1.5f,r-l,1.5f,s.weapon_edge);
+                for(float x:{l,m,r-1.4f*native_scale})p.rect(x,top+1.5f,1.4f*native_scale,bottom-top-3,s.weapon_edge);
+            }
+            if(mod.icon&&p.has_images()){
+                std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);
+                if(const int slot=page_icon_slot(mod_icon,mod.frame);slot>=0)
+                    p.quad(hd_weapon_images[slot],nx((row::icon_x-36)*kx),cy-36*ky,nx((row::icon_x+36)*kx),cy+36*ky,white);
+            }
+            const float room=(row::text_r-row::text_l)*kx*native_scale,wide=p.width(mod.name,20);
+            p.equipment_label(nx((row::text_l+row::text_r)*.5f*kx),cy,wide>room?20*room/wide:20,white,mod.name);
+        }
         p.equipment_label(nx(157+shift-(s.page_line.empty()?0:page_line_room)),35.5f,20,white,s.title,(s.page_line.empty()?145.f:92.f)*native_scale);
         page_line(nx(157+shift+page_line_offset),35.5f,page_line_width*native_scale);
         if(!s.hint.empty())p.equipment_center(nx(334),358.f,20,white,s.hint,170*native_scale);
         if(!s.version.empty())p.weapon_name(nx(296),395.f,nx(184),nx(366),white,s.version);
         if(weapon_exit_replaced&&equipment_page_current(weapons.source))p.equipment_prompt(nx(394),398.5f,18,52*native_scale,white,OPENRAC_UI_TRIANGLE,"Exit");
+        return;
+    }
+    if(s.view==View::cosmetics){
+        if(!station_on_screen()||!p.has_images()||station_image<=0||!std::all_of(s.help_images.begin(),s.help_images.end(),[](int i){return i>0;}))return;
+        draw_station(p,s,o);
+        return;
+    }
+    if(shop_view(s.view)){
+        if(!shop_shown()||!p.has_images()||!std::all_of(s.help_images.begin(),s.help_images.end(),[](int i){return i>0;}))return;
+        draw_shop(p,s,o);
+        return;
+    }
+    if(s.view==View::armour_vendor){
+        if(!armour_vendor_shown()||!p.has_images()||!std::all_of(s.help_images.begin(),s.help_images.end(),[](int i){return i>0;}))return;
+        const float native_scale=std::min(1.f,(4.f/3.f)/aspect)/.75f;
+        const auto nx=[&](float x){return 256.f+(x-256.f)*native_scale;};
+        const auto hx=[&](float x){return nx(64.f+.75f*x);};
+        const auto& palette=weapon_palettes[s.weapon_theme];
+        const auto& d=s.vendor;
+        // Solid: the game still prints the price, the bolt and its line under it.
+        const uint32_t colours[]={(palette.classic_fill<<8)|255u,(palette.classic_edge<<8)|255u,(palette.light<<8)|255u,(palette.shadow<<8)|255u};
+        const float xy[]={nx(64),0,nx(448),0,nx(64),448,nx(448),448};
+        constexpr float uv[]={0,0,1,0,0,1,1,1};
+        if(!d.priced){
+            // No bolt without a price: the panel goes on over its opening.
+            constexpr auto b=vendor_shell::bolt;
+            const float l=nx(64.f+b.l*.5f),r=nx(64.f+b.r*.5f);
+            o->rect(o->context,l-1,b.t/1.5f-1,r-l+2,(b.b-b.t)/1.5f+2,colours[0]);
+        }
+        for(unsigned i:equipment_layers)o->image_quad(o->context,s.help_images[i],xy,uv,colours[i]);
+        const float title_y=vendor_shell::banner_y(vendor_shell::title_t,vendor_shell::title_b);
+        p.vendor_line(d.about,hx(-d.scroll),title_y,26.f,256.f,128.f*native_scale,(palette.light<<8)|255u);
+        // A name longer than its banner gets smaller, in any language.
+        const float name_room=200*native_scale,name_wide=p.width(d.name,20);
+        p.equipment_label(256,vendor_shell::banner_y(vendor_shell::name_t,vendor_shell::name_b),name_wide>name_room?20*name_room/name_wide:20,white,d.name);
+        if(d.priced){
+            const float y=vendor_shell::cost_y,end=nx(290);
+            const float label=p.fitted(d.cost,18,80*native_scale);
+            p.equipment_label(hx(146)-p.width(d.cost,label)*.5f,y,label,white,d.cost);
+            const float left=hx(178),size=p.fitted(d.price,18,end-left),wide=p.width(d.price,size);
+            p.equipment_label(left+wide*.5f,y,size,d.poor?0xF03030FFu:white,d.price);
+        }
+        for(const auto& t:s.editor_texts)p.gadget_prompt(nx(t.x),t.y,t.maxw*native_scale,white,t.kind==editor_prompt_exit,t.text,t.kind==editor_prompt_circle);
+        if(!d.question.empty()){
+            const float size=18.f,pitch=size*1.2f;
+            const auto lines=p.wrap_game_text(d.question,size,116*native_scale);
+            constexpr float middle=64.f+(vendor_shell::model.l+vendor_shell::model.r)*.25f,y=(vendor_shell::model.t+vendor_shell::model.b)/3.f;
+            for(size_t i=0;i<lines.size();++i)p.equipment_center(nx(middle),y+(float(i)-float(lines.size()-1)*.5f)*pitch,size,white,lines[i]);
+        }
         return;
     }
     if(s.view==View::gadgets||s.view==View::items||s.view==View::quick_select||help_page_view(s.view)){
@@ -7190,7 +8371,7 @@ void draw(void*,const openrac_overlay* o) {
 extern "C" {
 OPENRAC_MOD_DEFINE(id,version)
 OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
-    api=a; self=m;first_draw={};page_looks={};reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
+    api=a; self=m;hud_state={};hud_now={};hud_status.clear();hud_overlay=false;first_draw={};armour_vendor={};armour_vendor_status.clear();shop={};shop_status.clear();original_version_colour=nullptr;station={};station_status.clear();station_service=nullptr;lent_price_at=0;page_looks={};reset_pointer_input();weapons={};weapons_sample.clear();weapons_probe_sample.clear();weapon_shell_status.clear();gadgets={};gadget_sample.clear();gadget_rejection.clear();
     if(safe(a->game)!="rac2" || (safe(a->version)!="ntsc"&&safe(a->version)!="ntsc2"&&safe(a->version)!="pal")) {a->fail(m,(std::string("Native+ ")+version+" is for RAC2 NTSC-U v1.01 and v2.00 and PAL").c_str()); return 1;}
     pal_disc=safe(a->version)=="pal";
     disc=pal_disc?&pal::layout:safe(a->version)=="ntsc2"?&ntsc2::layout:&ntsc_layout;
@@ -7211,12 +8392,18 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     log(OPENRAC_LOG_INFO,"Native+ virtual Options: pad="+std::to_string(pad_registered));
     // An OpenRAC without the title screen's phase refuses it.
     title_page=title_sync=false;title_list={};question={};
-    title_overlay=title_phase&&a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU|title_phase)==OPENRAC_HOOK_OK;
-    overlay_registered=title_overlay||a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU)==OPENRAC_HOOK_OK;
+    constexpr uint32_t hud_phases=OPENRAC_OVERLAY_PLAYING|OPENRAC_OVERLAY_SCENE|OPENRAC_OVERLAY_UNDER_HUD;
+    title_overlay=title_phase&&a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU|title_phase|hud_phases)==OPENRAC_HOOK_OK;
+    hud_overlay=title_overlay||a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU|hud_phases)==OPENRAC_HOOK_OK;
+    overlay_registered=hud_overlay||a->on_overlay_phases(m,draw,nullptr,OPENRAC_OVERLAY_MENU)==OPENRAC_HOOK_OK;
     log(OPENRAC_LOG_INFO,std::string("Native+ title screen menus: ")+(title_overlay?"available":"not available"));
     frame_registered=a->on_frame && a->on_frame(m,[](void*){
+        give_back_price();
         if(sync_words()){render();if(page_visible)publish();}
         sync_options();
+        sync_armour_vendor();
+        sync_shop();
+        sync_hud();
         settle_page_line();
         preload_runtime_icons();
         if(hidden_panels.empty())return;
@@ -7234,8 +8421,9 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
     if(!overlay_registered) log(OPENRAC_LOG_WARN,"Custom renderer unavailable; using native page");
     if(overlay_registered) {
         read_pause_theme();create_equipment_art();start_window_art();
-        native_ring_image=make_native_ring();arrow_image=make_arrow_image();
+        native_ring_image=make_native_ring();arrow_image=make_arrow_image();station_image=make_station_image();
         chamfer_image=make_chamfer_image();
+        create_hud_art();
         for(int i=0;i<custom_theme;++i)make_menu_art(i);
         create_default_art();
         {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();}
@@ -7263,10 +8451,16 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
         if(result==OPENRAC_HOOK_OK&&previous)original_item_colors=reinterpret_cast<ItemColors>(previous);
         log(OPENRAC_LOG_INFO,"Native+ Weapons item colour hook: "+std::to_string(result));
     }
+    // The vendors' lists ask it for each icon, after their dark blue box.
+    if(original_text_lookup&&a->hook_entry&&a->hook_entry("Item_VersionColor","u32(i32)")){
+        void* previous=nullptr;
+        if(a->hook(m,"Item_VersionColor","u32(i32)",reinterpret_cast<void*>(&vendor_version_colour),&previous)==OPENRAC_HOOK_OK&&previous)
+            original_version_colour=reinterpret_cast<VersionColour>(previous);
+    }
     // Resolve only, do not call native drawing functions outside their render pass.
     if(a->function) for(const char* name:{"func_0027F538","func_0027F5B8","func_00336320","func_0033C738"})
         log(OPENRAC_LOG_INFO,std::string("Native+ symbol ")+name+(a->function(name)?" available":" unavailable"));
-    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){find_weapon_framework();find_endgame();refresh();render();},nullptr);
+    if(a->on_mods_loaded) a->on_mods_loaded(m,[](void*){find_weapon_framework();find_station_service();find_endgame();refresh();render();},nullptr);
     if(a->on_settings){
         const int result=a->on_settings(m,[](void*){
             read_pause_theme();
@@ -7283,7 +8477,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* a, openrac_mod* m) {
 }
 OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(!api||!self)return;
-    release_first_draw();restore_options();restore_panels();stop_window_art();
+    give_back_price();leave_hud();release_hud_art();release_first_draw();leave_station();leave_armour_vendor();leave_shop();restore_options();restore_panels();stop_window_art();
     if(api->overlay_image_destroy){for(int image:{font_images[0],font_images[1]})if(image>0)api->overlay_image_destroy(self,image);}
     {std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);clear_runtime_icons();plksr_net.reset();}
     reset_hd_grid();hd_weapon_icons=false;
@@ -7291,7 +8485,8 @@ OPENRAC_MOD_EXPORT void openrac_mod_unload() {
     if(native_ring_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,native_ring_image);
     if(arrow_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,arrow_image);
     if(chamfer_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,chamfer_image);
-    native_ring_image=arrow_image=chamfer_image=-1;
+    if(station_image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,station_image);
+    station_image=native_ring_image=arrow_image=chamfer_image=-1;
     for(auto& art:default_art)release_default_art(art);
     for(auto& image:default_icons){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=0;}
     for(auto& art:menu_art)release_menu_art(art);
