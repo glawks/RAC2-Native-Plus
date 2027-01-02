@@ -121,6 +121,24 @@ inline Mask slots(){
     }
     return m;
 }
+// One bought weapon mod: its icon in a dark well, its name beside it. The two
+// rows stand where the game has them, between the preview and the ammo plate,
+// with the same gap to the page's outline and to each other. `open` leaves the
+// well clear for the game's own icon.
+namespace mod_row {
+constexpr float left=801,right=1393,rows[]={487,589},height=93,pad=2; // on the page's canvas
+constexpr int w=int(right-left+2*pad),h=int(height+2*pad);
+constexpr float well=112,icon_x=left+well*.5f+2,text_l=left+well+12,text_r=right-22;
+inline Mask mask(bool open){
+    Mask m(w,h);
+    const Frame frame{m,1.f,1.38f};
+    constexpr float l=pad,r=w-pad,t=pad,b=h-pad,c=20;
+    frame.rim({{l+c,t},{r-c,t},{r,t+c},{r,b-c},{r-c,b},{l+c,b},{l,b-c},{l,t+c}},5.5f);
+    polygon_on(m,w,h,{{l+well,t+3},{l+well+5,t+3},{l+well+5,b-3},{l+well,b-3}},trim);
+    polygon_on(m,w,h,{{l+c+2,t+5.5f},{l+well,t+5.5f},{l+well,b-5.5f},{l+c+2,b-5.5f},{l+5.5f,b-c-2},{l+5.5f,t+c+2}},open?clear:shadow);
+    return m;
+}
+}
 // Shade only the empty side/corner margins of unselected cells. This is
 // a separate translucent layer; the icon envelope and meter stay clear.
 // The selected slot is omitted at draw time to preserve its animated cursor.

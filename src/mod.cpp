@@ -66,7 +66,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.6";
+constexpr char version[] = "0.3.3-dev.7";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -108,7 +108,7 @@ std::atomic<uint32_t> hd_weapon_seen{0};
 // and frame (dev.90). Same generator, cache and PLKSR worker.
 // The last slots are quick xBRZ Detail icons for the Help and Specials rows,
 // used until PLKSR has made theirs (page_icon_slot finds the PLKSR one first).
-constexpr int weapon_icon_slots=24,standin_slot=72,standin_slots=13,icon_slots=standin_slot+standin_slots;
+constexpr int weapon_icon_slots=24,standin_slot=75,standin_slots=13,icon_slots=standin_slot+standin_slots;
 std::array<int,icon_slots> hd_weapon_images{};
 std::array<int,icon_slots> hd_weapon_items{};
 std::array<unsigned,icon_slots> hd_weapon_ids{};
@@ -208,6 +208,7 @@ float hd_grid_x=0.f,hd_grid_y=0.f;
 std::array<bool,128> hd_grid_reported{};
 void reset_hd_grid(){hd_weapon_seen.store(0);hd_grid_calibrated=false;hd_grid_reported.fill(false);}
 int classic_images[6]={-1,-1,-1,-1,-1,-1};
+int mod_row_images[2][4]={{-1,-1,-1,-1},{-1,-1,-1,-1}}; // the well closed and open; panel, trim, light, shadow
 int weapon_theme_index=2;
 // All Classic artwork colours are RGB (overlay packs RRGGBBAA; the game packs AABBGGRR).
 struct WeaponPalette { uint32_t fill,edge,classic_fill,classic_edge,light,shadow,slot,underlay,icon; };
@@ -295,6 +296,7 @@ uint32_t theme_guest_blue(uint32_t original,uint32_t rgb){
     const unsigned bb=((rgb&255u)*peak+target/2)/target;
     return (original&0xff000000u)|(bb<<16)|(gg<<8)|rr;
 }
+bool mod_rows_ready(){for(const auto& set:mod_row_images)for(int id:set)if(id<=0)return false;return true;}
 bool classic_ready(){return std::all_of(std::begin(classic_images),std::end(classic_images),[](int id){return id>0;});}
 uint32_t weapon_panel_rgb=0x092D3B, weapon_border_rgb=0x73D2CF;
 int weapon_panel_opacity=91;
@@ -571,7 +573,9 @@ struct BarDraw { float x0=0,x1=0,y0=0,y1=0; bool over_rims=false; };
 struct VendorDraw { bool priced=false, poor=false, asking=false; float scroll=0; std::string name, cost, price, question, about; };
 // Slim's Cosmetics Station as its service told it this tick.
 struct StationDraw { float fade=0, age=0; bool tabs=false, in_grid=false; int cells=0, cell=-1, worn=-1; std::array<int,cosmetics_station::max_cells> kind{}; std::array<std::array<uint32_t,2>,cosmetics_station::max_cells> colour{}; std::string title, prev, next, about, note, picked, name; std::vector<std::pair<int,std::string>> prompts; };
-struct Snapshot { StationDraw station; VendorDraw vendor; bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
+// A bought mod of the weapon under the cursor; no name: that row stays empty.
+struct ModRow { std::string name; unsigned frame=0; bool icon=false; }; // icon: Native+ draws it
+struct Snapshot { std::array<ModRow,2> weapon_mods{}; StationDraw station; VendorDraw vendor; bool title_screen=false, long_question=false; std::string note; bool help_desk=false; std::shared_ptr<const words::Words> words; uint32_t custom_rgb=0; int save_slot=-1; int weapon_equipped=-1; uint32_t port_rows=0; std::vector<BarDraw> fills; int scroll_held=-1; std::array<int,2> page_arrows{}; std::vector<BarDraw> help_bars; std::array<int,4> help_images{}; ListDraw help_list; std::vector<SlotMark> slot_marks; std::vector<IconDraw> icon_draws; std::vector<EditorDraw> editor_texts; DescriptionDraw description, paragraph; bool proto=false; uint32_t equipment_source=0; bool visible=false, asking=false, transparent=false, native_font=false, native_body_fill=false, weapons_shell=false, weapons_slots=false, weapons_shift=false, weapons_classic=false, weapons_underlay=false; uint32_t weapon_fill=0x092D3BE8, weapon_edge=0x73D2CFFF; int weapon_theme=0; bool native_layout=false, plus=false; View view=View::list; int cursor=0; int typeface=0; std::string title,hint,version,page_line; std::vector<Row> rows; };
 // The words of the disc's language; null for English, where every text is
 // drawn as it is written here. Made on the game's thread (sync_words); a
 // Snapshot takes it along to the drawing.
@@ -1105,7 +1109,7 @@ void options_log(const std::string& msg) {
 // Weapons uses the native item-grid renderer and the separate preview widget.
 // Only the three text-label pointers are suppressed; never hide either widget.
 struct WeaponText {uint32_t field=0, original=0, position=0, gate=0, shown=0;}; // gate: see hide_label
-struct WeaponsState {uint32_t source=0, object=0, widget=0, update=0, draw=0, preview=0, preview_update=0, preview_draw=0, loads=0;int level=-1;std::array<WeaponText,3> labels{};std::array<WeaponText,4> shell{};std::array<WeaponText,2> slots{};uint32_t origin=0, underlay_color=0, underlay_original=0, underlay_written=0;bool shell_conflict=false,slots_conflict=false,shift_conflict=false, themed=false;};
+struct WeaponsState {uint32_t source=0, object=0, widget=0, update=0, draw=0, preview=0, preview_update=0, preview_draw=0, loads=0;int level=-1;std::array<WeaponText,3> labels{};std::array<WeaponText,4> shell{};std::array<WeaponText,2> slots{},mods{};uint32_t origin=0, underlay_color=0, underlay_original=0, underlay_written=0;bool shell_conflict=false,slots_conflict=false,shift_conflict=false,mods_conflict=false, themed=false,mods_themed=false;};
 WeaponsState weapons;
 using TextLookup=int32_t(*)(int32_t);
 TextLookup original_text_lookup=nullptr;
@@ -1172,6 +1176,20 @@ void restore_weapon_shell(const WeaponsState& w){
 constexpr uint32_t weapon_slot_offsets[]={0x98,0x3b4};
 void restore_weapon_slots(const WeaponsState& w){
     for(const auto& part:w.slots)if(part.field&&read_word(part.field-0x40)==part.position&&read_word(part.field)==0)write_word(part.field,part.original);
+}
+// The bought mods' rows: fill and rim, one pair of sprites that the game draws
+// once for each row. It also asks for a mod's name only when it draws the row,
+// so the name lookups of a draw tell which rows there are, on any disc and with
+// any mod's weapons. Item_Colors comes first in every draw and starts a new set.
+constexpr uint32_t weapon_mod_offsets[]={0x400,0x44c};
+constexpr unsigned mod_icon=0xea98; // frames: shock, acid, lock on
+struct ModText{int32_t text;unsigned row,frame;const char* name;};
+constexpr ModText mod_texts[]={{0x31CF,0,0,"Shock Mod"},{0x31CE,0,1,"Acid Mod"},{0x31D0,1,2,"Lock On Mod"}};
+std::array<ModRow,2> mod_rows_drawing{},mod_rows_shown{};
+bool mod_rows_drawn=false; // the game drew the page since the last frame
+std::string mod_rows_sample;
+void restore_weapon_mods(const WeaponsState& w){
+    for(const auto& part:w.mods)if(part.field&&read_word(part.field-0x40)==part.position&&read_word(part.field)==0)write_word(part.field,part.original);
 }
 void restore_weapon_shift(const WeaponsState& w){
     if(w.origin&&read_word(w.object+0x498)==w.origin&&guest_range(w.origin,8)&&guest_float(w.origin)==250.f+weapon_shift_guest&&guest_float(w.origin+4)==207.f)write_word(w.origin,float_bits(250.f));
@@ -1244,9 +1262,9 @@ void restore_weapons(){
     reset_hd_grid();hd_weapon_icons=false;
     if(!weapons.source)return;
     openrac_play_status st{};
-    if(status_now(st)&&weapon_identity(weapons,st)){restore_weapon_shift(weapons);restore_weapon_slots(weapons);restore_weapon_shell(weapons);for(const auto& l:weapons.labels)show_label(l);}
+    if(status_now(st)&&weapon_identity(weapons,st)){restore_weapon_shift(weapons);restore_weapon_slots(weapons);restore_weapon_mods(weapons);restore_weapon_shell(weapons);for(const auto& l:weapons.labels)show_label(l);}
     weapon_shell_status.clear();
-    weapons={};custom_glow={};weapons_sample.clear();weapon_exit_replaced=false;reset_pointer_input();
+    weapons={};mod_rows_drawing={};mod_rows_shown={};mod_rows_drawn=false;mod_rows_sample.clear();custom_glow={};weapons_sample.clear();weapon_exit_replaced=false;reset_pointer_input();
     std::lock_guard<std::mutex> lock(snapshot_mutex);if(snapshot.view==View::weapons)snapshot={};
     log(OPENRAC_LOG_INFO,"Native+ Weapons: restored native labels");
 }
@@ -1846,6 +1864,7 @@ void equipment_item_colors(int32_t item,uint32_t first,uint32_t second,uint32_t 
         const NoWeaponsIcon quiet;original_item_colors(item,first,second,tint);
     }else original_item_colors(item,first,second,tint);
     if(asking_item_colours)return;
+    if(weapons.mods_themed&&equipment_page_current(weapons.source)){mod_rows_drawing={};mod_rows_drawn=true;}
     if(item==33&&weapons.source&&equipment_page_current(weapons.source)){++custom_glow.calls;watch_custom_glow();}
     // With item_colours_entry this is only the first guess, until the next
     // refresh; writing it each tick would flicker against a later mod's colour.
@@ -1929,13 +1948,30 @@ bool editor_text_hook(int32_t text_id,int32_t result);
 bool help_text_blanked(int32_t text_id);
 bool armour_vendor_text(int32_t text_id);
 void give_back_price();
+int page_icon_slot(unsigned icon,unsigned frame);
+// A bought mod's name on the Weapons page. The game draws its icon right after,
+// still in the colour of the last weapon in the grid: see-through when Native+
+// has drawn that weapon's icon itself.
+bool weapon_mod_text(int32_t text_id,uint32_t result){
+    if(!weapons.mods_themed)return false;
+    const auto* mod=std::find_if(std::begin(mod_texts),std::end(mod_texts),[&](const ModText& m){return disc_text(m.text)==text_id;});
+    if(mod==std::end(mod_texts)||!equipment_page_current(weapons.source))return false;
+    openrac_play_status st{};
+    if(!status_now(st)||st.phase!=OPENRAC_PLAY_MENU||!weapon_identity(weapons,st))return false;
+    ModRow row;row.frame=mod->frame;
+    if(!page_text(text_id,result,row.name))row.name=say(mod->name);
+    if(hd_weapon_icons){std::lock_guard<std::mutex> lock(runtime_icons_mutex);row.icon=page_icon_slot(mod_icon,mod->frame)>=0;}
+    write_word(read_word(weapons.object+0x378+0xc),row.icon?0x00F0F0F0u:0x80F0F0F0u);
+    mod_rows_drawing[mod->row]=std::move(row);mod_rows_drawn=true;
+    return true;
+}
 int32_t equipment_text_lookup(int32_t text_id){
     give_back_price();
     if(!original_text_lookup)return 0;
     const auto result=original_text_lookup(text_id);
     if(asking_names||!blank_text||!result||uint32_t(result)==blank_text)return result;
     if(editor_text_hook(text_id,result))return int32_t(blank_text);
-    if(help_text_blanked(text_id)||armour_vendor_text(text_id))return int32_t(blank_text);
+    if(help_text_blanked(text_id)||armour_vendor_text(text_id)||weapon_mod_text(text_id,uint32_t(result)))return int32_t(blank_text);
     openrac_play_status st{};
     if(overhaul_weapons&&text_id==disc_text(0x2d4f)&&equipment_page_current(weapons.source)&&status_now(st)&&st.phase==OPENRAC_PLAY_MENU&&weapon_identity(weapons,st)){
         const bool matched=prompt_ok(uint32_t(result),"Exit");
@@ -2487,6 +2523,7 @@ void collect_tab_icons(std::vector<PageIcon>& out);
 bool hud_wanted(){return !api->setting_bool||api->setting_bool(self,"overhaul_hud");}
 void collect_page_icons(std::vector<PageIcon>& out){
     out.clear();
+    for(const auto& mod:mod_texts)out.push_back({mod_icon,mod.frame,0});
     for(View v:{View::gadgets,View::items,View::quick_select}){
         if((v==View::gadgets&&!overhaul_gadgets)||(v==View::items&&!overhaul_items)||(v==View::quick_select&&!overhaul_quick_select))continue;
         const auto* layout=native_layout(v);if(!layout)continue;
@@ -3717,6 +3754,16 @@ bool sync_weapons(const openrac_play_status& st,uint32_t source,uint32_t gui){
         shell_log(std::string(next.weapons_classic?"active: Classic shell; slots=":"active: custom shell; slots=")+(next.weapons_slots?"custom":"native")+" underlay="+(next.weapons_underlay?"native":"off")+" shift="+(next.weapons_shift?"on":"off"));
     }else if(custom_weapons_shell)shell_log("fallback: shell resources invalid or changed");
     if(!next.weapons_slots&&existing)restore_weapon_slots(weapons);
+    candidate.mods_themed=next.weapons_shell&&blank_text&&original_text_lookup&&(!next.weapons_classic||mod_rows_ready())&&
+        capture_weapon_parts(obj,weapon_mod_offsets,candidate.mods,weapons.mods,existing,candidate.mods_conflict,weapons.mods_conflict);
+    if(candidate.mods_themed){
+        for(const auto& part:candidate.mods)write_word(part.field,0);
+        if(mod_rows_drawn||!original_item_colors)mod_rows_shown=mod_rows_drawing;
+        mod_rows_drawing={};mod_rows_drawn=false;
+        next.weapon_mods=mod_rows_shown;
+        std::string rows;for(const auto& row:mod_rows_shown)if(!row.name.empty())rows+=" \""+row.name+"\" icon="+(row.icon?"Native+":"native");
+        if(rows!=mod_rows_sample){mod_rows_sample=rows;log(OPENRAC_LOG_INFO,"Native+ Weapons mods:"+(rows.empty()?" none":rows));}
+    }else if(existing)restore_weapon_mods(weapons);
     if(!next.weapons_shift&&existing)restore_weapon_shift(weapons);
     const bool requested_hd=next.weapons_shell&&api->setting_bool&&api->setting_bool(self,"weapons_hd_icons")!=0;
     bool use_hd=false;
@@ -6188,6 +6235,12 @@ void create_classic_images(){
         openrac_overlay_image img{};img.size=sizeof img;img.width=width;img.height=height;img.rgba=data.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
         classic_images[i]=api->overlay_image_create(self,&img);
     }
+    for(int open=0;open<2;++open){const auto cover=coverage(mod_row::mask(open!=0));
+        for(int i=0;i<4;++i){const auto data=rgba(cover,mod_row::w,mod_row::h,Ink(i+1),over[i]);
+            openrac_overlay_image img{};img.size=sizeof img;img.width=mod_row::w;img.height=mod_row::h;img.rgba=data.data();img.flags=OPENRAC_OVERLAY_IMAGE_SMOOTH;
+            mod_row_images[open][i]=api->overlay_image_create(self,&img);
+        }
+    }
 }
 template<size_t N> void equipment_pixels(const classic_weapons::Mask& mask,bool under_rims,std::array<std::vector<uint8_t>,N>& out);
 // Draw order of a page's panel, trim, light and shadow images.
@@ -6362,7 +6415,7 @@ template<class Images> void release_images(Images& images){
     for(auto& image:images){if(image>0&&api->overlay_image_destroy)api->overlay_image_destroy(self,image);image=-1;}
 }
 void release_equipment_art(){
-    release_images(classic_images);release_images(gadget_images);release_images(items_images);
+    release_images(classic_images);for(auto& set:mod_row_images)release_images(set);release_images(gadget_images);release_images(items_images);
     release_images(quick_select_images);release_images(help_page_images);
     help_page_images_view=View::list;
 }
@@ -7399,6 +7452,30 @@ void draw(void*,const openrac_overlay* o) {
                 const float q[]={nx(cx-hw),cy-hh,nx(cx+hw),cy-hh,nx(cx-hw),cy+hh,nx(cx+hw),cy+hh};
                 draw_icon(o,hd_weapon_images[i],q,uv,hd_weapon_tints[i],hd_weapon_outlines[i]);
             }
+        }
+        for(int i=0;i<2;++i)if(const auto& mod=s.weapon_mods[i];!mod.name.empty()){
+            namespace row=classic_weapons::mod_row;
+            constexpr float kx=512.f/1649.f,ky=448.f/928.f;
+            const float top=row::rows[i]*ky,bottom=(row::rows[i]+row::height)*ky,cy=(top+bottom)*.5f;
+            const auto& palette=weapon_palettes[s.weapon_theme];
+            if(s.weapons_classic){
+                const float l=nx((row::left-row::pad)*kx),r=nx((row::right+row::pad)*kx),t=top-row::pad*ky,b=bottom+row::pad*ky;
+                const uint32_t colours[]={(palette.classic_fill<<8)|(s.weapon_fill&255u),(palette.classic_edge<<8)|0xE8u,(palette.light<<8)|255u,(palette.shadow<<8)|255u};
+                for(int k=0;k<4;++k)p.quad(mod_row_images[mod.icon?0:1][k],l,t,r,b,colours[k]);
+            }else{
+                const float l=nx(row::left*kx),m=nx((row::left+row::well)*kx),r=nx(row::right*kx);
+                if(mod.icon)p.rect(l,top,m-l,bottom-top,s.weapon_fill);
+                p.rect(m,top,r-m,bottom-top,s.weapon_fill);
+                p.rect(l,top,r-l,1.5f,s.weapon_edge);p.rect(l,bottom-1.5f,r-l,1.5f,s.weapon_edge);
+                for(float x:{l,m,r-1.4f*native_scale})p.rect(x,top+1.5f,1.4f*native_scale,bottom-top-3,s.weapon_edge);
+            }
+            if(mod.icon&&p.has_images()){
+                std::lock_guard<std::mutex> icon_lock(runtime_icons_mutex);
+                if(const int slot=page_icon_slot(mod_icon,mod.frame);slot>=0)
+                    p.quad(hd_weapon_images[slot],nx((row::icon_x-36)*kx),cy-36*ky,nx((row::icon_x+36)*kx),cy+36*ky,white);
+            }
+            const float room=(row::text_r-row::text_l)*kx*native_scale,wide=p.width(mod.name,20);
+            p.equipment_label(nx((row::text_l+row::text_r)*.5f*kx),cy,wide>room?20*room/wide:20,white,mod.name);
         }
         p.equipment_label(nx(157+shift-(s.page_line.empty()?0:page_line_room)),35.5f,20,white,s.title,(s.page_line.empty()?145.f:92.f)*native_scale);
         page_line(nx(157+shift+page_line_offset),35.5f,page_line_width*native_scale);
