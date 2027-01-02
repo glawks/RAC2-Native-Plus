@@ -66,4 +66,77 @@ inline Mask station_marks(){
     shape({{136,34},{143,27},{154,38},{180,12},{187,19},{154,52}});
     return mask;
 }
+
+// The weapon shop, Slim Cognito's weapon mods and his ship parts (0.3.3-dev.8),
+// traced the same way. `game_y` turns a line of the game's 416 into the canvas's.
+constexpr float game_y(float y){return y*672.f/416.f;}
+constexpr Window tab_left{24,252,202,304},tab_right{566,252,744,304};
+inline void side_tab(const Frame& frame,const Window& w,bool left){
+    const float m=(w.t+w.b)*.5f;
+    const float in=left?w.r:w.l,out=left?w.l:w.r,cut=left?20.f:-20.f;
+    frame.fill(left?Shape{{in-8,m-12},{in+14,m-12},{in+14,m+12},{in-8,m+12}}:Shape{{in-14,m-12},{in+8,m-12},{in+8,m+12},{in-14,m+12}},trim);
+    frame.fill(left?Shape{{in-8,m-8},{in+14,m-8},{in+14,m+8},{in-8,m+8}}:Shape{{in-14,m-8},{in+8,m-8},{in+8,m+8},{in-14,m+8}},shadow);
+    frame.twin(left?Shape{{out,m},{out+cut,w.t},{in,w.t},{in,w.b},{out+cut,w.b}}:Shape{{in,w.t},{out+cut,w.t},{out,m},{out+cut,w.b},{in,w.b}});
+}
+inline void opening(const Frame& frame,const Window& w){frame.fill({{w.l,w.t},{w.r,w.t},{w.r,w.b},{w.l,w.b}},clear);}
+inline void strip(const Frame& frame,float t,float b,const Window& w){
+    frame.twin(popup_shell::body(48,t,720,b));
+    opening(frame,w);
+}
+constexpr Window shop_icons{92,521,676,622},shop_model{228,186,540,331},shop_bolt{351,337.5f,381,367.5f};
+constexpr float shop_name_t=414,shop_name_b=502,shop_price_y=352/1.5f;
+inline Mask weapon_shop(){
+    Mask mask(gadget_shell::w,gadget_shell::h);
+    const Frame frame{mask};
+    popup_shell::link(frame,282,148,486,176);
+    popup_shell::link(frame,282,374,486,424);
+    popup_shell::link(frame,282,492,486,518);
+    popup_shell::banner(frame,title_l,title_t,title_r,title_b);
+    side_tab(frame,tab_left,true);side_tab(frame,tab_right,false);
+    frame.twin(cut_box(210,168,558,384,14,16));
+    opening(frame,shop_model);opening(frame,shop_bolt);
+    popup_shell::banner(frame,name_l,shop_name_t,name_r,shop_name_b);
+    strip(frame,508,642,shop_icons);
+    return mask;
+}
+// Its two lines of platinum end in a bolt whose place moves with their length.
+// Both rows stay open from `mod_bolt_l` on, and the page closes them round it.
+constexpr Window mod_icons{92,500,676,624},mod_model{228,214,540,325};
+constexpr Window mod_cost{384,179,540,209},mod_got{384,329,540,359};
+constexpr float mod_name_t=397,mod_name_b=485;
+inline Mask mod_shop(){
+    Mask mask(gadget_shell::w,gadget_shell::h);
+    const Frame frame{mask};
+    popup_shell::link(frame,282,148,486,174);
+    popup_shell::link(frame,282,362,486,408);
+    popup_shell::link(frame,282,476,486,498);
+    popup_shell::banner(frame,title_l,title_t,title_r,title_b);
+    side_tab(frame,tab_left,true);side_tab(frame,tab_right,false);
+    frame.twin(cut_box(210,164,558,373,14,16));
+    opening(frame,mod_model);opening(frame,mod_cost);opening(frame,mod_got);
+    popup_shell::banner(frame,name_l,mod_name_t,name_r,mod_name_b);
+    strip(frame,488,642,mod_icons);
+    return mask;
+}
+constexpr Window ship_icons=shop_icons,ship_model{44,112,578,338},ship_pad{600,108,732,189},ship_rarity{688,26,734,74};
+constexpr float ship_title_l=72,ship_title_t=6,ship_title_r=566,ship_title_b=84;
+constexpr float ship_name_t=419,ship_name_b=505;
+inline Mask ship_shop(){
+    Mask mask(gadget_shell::w,gadget_shell::h);
+    const Frame frame{mask};
+    popup_shell::link(frame,282,390,486,430);
+    popup_shell::link(frame,282,494,486,518);
+    popup_shell::link(frame,217,74,421,100);
+    popup_shell::link(frame,628,74,700,100);
+    popup_shell::banner(frame,ship_title_l,ship_title_t,ship_title_r,ship_title_b);
+    frame.twin(cut_box(580,11,753,89,12,14));opening(frame,ship_rarity);
+    frame.twin(popup_shell::body(17,92,751,400));
+    frame.view(cut_box(34,104,586,346,12,14),cut_box(ship_model.l,ship_model.t,ship_model.r,ship_model.b,8,9));
+    frame.rim(cut_box(34,350,586,386,10,11));
+    frame.rim(cut_box(594,102,738,298,10,11));opening(frame,ship_pad);
+    frame.rim(cut_box(594,302,738,386,10,11));
+    popup_shell::banner(frame,name_l,ship_name_t,name_r,ship_name_b);
+    strip(frame,508,642,ship_icons);
+    return mask;
+}
 }
