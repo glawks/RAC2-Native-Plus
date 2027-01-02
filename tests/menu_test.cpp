@@ -2073,6 +2073,10 @@ int main(){
                   const auto t=std::find_if(d.begin(),d.end(),[](const EditorDraw& e){return e.text=="00:04";});assert(std::abs(t->x-(64.f+.75f*36.f))<.01f&&std::abs(t->y-(42.f*448.f/416.f+9.7f))<.01f);}
                  for(const auto f:fmt)assert(ram[f]==0);
                  assert(lookup_cb(0x2F14)==int32_t(fake_blank));
+                 // Past the game's cap: millions, cut to a tenth, as OpenRAC writes them.
+                 for(const auto& [bolts,text]:{std::pair<uint32_t,const char*>{9999999,"9,999,999"},{10000000,"10.0M"},{87499999,"87.4M"},{98300000,"98.3M"},{2147483647,"2147.4M"}}){
+                     row(0,bolts,1,4*3600);frame_cb(nullptr);assert(hint(3,text));}
+                 row(0,9994513,1,4*3600);
                  frame_cb(nullptr);assert(hint(3,"9,994,513"));overlay_callback(nullptr,&o);
                  // The mouse on the slots.
                  {

@@ -63,7 +63,7 @@ bool nativeplus_plksr_weights(const unsigned char** data,std::size_t* size);
 
 namespace {
 constexpr char id[] = "rac2-native-plus";
-constexpr char version[] = "0.3.3-dev.1";
+constexpr char version[] = "0.3.3-dev.2";
 const openrac_api* api = nullptr;
 openrac_mod* self = nullptr;
 int page = -1;
@@ -4917,20 +4917,24 @@ bool apply_save_slots(uint32_t source,uint32_t list,Snapshot& next,std::string& 
         const uint32_t row=card+0x30u+28u*unsigned(slot);
         const int y=top+slot*(3*line+gap);
         if(read_word(row)==~0u){put(float(left)+float(wide/2),y+line,editor_centre,empty);continue;}
-        const int ticks=int32_t(read_word(row+12)),count=std::min(int(int32_t(read_word(row+8))),99),bolts=std::min(int(int32_t(read_word(row+4))),9999999);
+        const int ticks=int32_t(read_word(row+12)),count=std::min(int(int32_t(read_word(row+8))),99),bolts=int32_t(read_word(row+4));
         int hours=ticks/216000,minutes=ticks/3600-hours*60;if(hours>99){hours=99;minutes=59;}
         const auto day=[&](unsigned i){return int(api->memory[row+20+i]);};
         std::string time,number,date,extra;
+        // Past the game's own cap of 9,999,999 OpenRAC writes millions, cut to
+        // a tenth ("87.4M"); so does Native+.
+        const int language=disc_words?int(api->memory[pal_language]):0;
+        const bool compact=bolts>9999999;
+        if(compact)number=std::to_string(bolts/1000000)+(language?",":".")+std::to_string(bolts%1000000/100000)+"M";
         if(!number_format(time_fmt,{hours,minutes},time)||
-           !(one_number||bolts<1000?number_format(plain_fmt,{bolts},number):bolts<1000000?number_format(thousands_fmt,{bolts/1000,bolts%1000},number):
-             number_format(millions_fmt,{bolts/1000000,bolts%1000000/1000,bolts%1000},number))||
+           !(compact||(one_number||bolts<1000?number_format(plain_fmt,{bolts},number):bolts<1000000?number_format(thousands_fmt,{bolts/1000,bolts%1000},number):
+             number_format(millions_fmt,{bolts/1000000,bolts%1000000/1000,bolts%1000},number)))||
            !number_format(date_fmt,{day(pal_disc?1:2),day(pal_disc?2:1),day(3)},date)||(count&&!number_format(plain_fmt,{count},extra))){why="slot "+std::to_string(slot)+" values";return false;}
         const float x=float(text_x+icon_h+6);
         put(x,y,3,time);if(count)put(float(text_x+icon_h+2+count_x),y,3,extra);
         if(one_number){
             // French writes no separator; German, Spanish and Italian a full stop.
-            const int language=disc_words?int(api->memory[pal_language]):0;
-            if(language!=words::french)for(int i=int(number.size())-3;i>0;i-=3)number.insert(size_t(i),language?millions_fmt:thousands_fmt);
+            if(!compact&&language!=words::french)for(int i=int(number.size())-3;i>0;i-=3)number.insert(size_t(i),language?millions_fmt:thousands_fmt);
             put(x+float(right),y+line,4,number);
         }else put(x,y+line,3,number);
         put(x,y+2*line,3,date);
